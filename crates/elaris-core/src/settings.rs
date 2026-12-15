@@ -1274,11 +1274,14 @@ mod tests {
         assert_eq!(settings.startup, StartupMode::RestoreSession);
 
         assert!(DownloadDirectory::custom(PathBuf::from("relative")).is_err());
+        let downloads = PathBuf::from(if cfg!(windows) {
+            r"C:\downloads"
+        } else {
+            "/tmp/downloads"
+        });
         assert_eq!(
-            DownloadDirectory::custom(std::env::temp_dir().join("downloads")),
-            Ok(DownloadDirectory::Custom(
-                std::env::temp_dir().join("downloads")
-            ))
+            DownloadDirectory::custom(downloads.clone()),
+            Ok(DownloadDirectory::Custom(downloads))
         );
     }
 
