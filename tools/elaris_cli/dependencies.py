@@ -217,9 +217,12 @@ def _verify_msvc() -> None:
         return  # A Developer Command Prompt already has them on PATH.
     program_files = os.environ.get("ProgramFiles(x86)") or os.environ.get("ProgramFiles") or r"C:\Program Files (x86)"
     vswhere = Path(program_files) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if platform.machine().lower() in {"arm64", "aarch64"}:
+        components = ["Microsoft.VisualStudio.Component.VC.Tools.ARM64", "Microsoft.VisualStudio.Component.VC.CoreBuildTools"]
+    else:
+        components = ["Microsoft.VisualStudio.Component.VC.Tools.x86.x64"]
     found = vswhere.is_file() and subprocess.run(
-        [str(vswhere), "-latest", "-products", "*",
-         "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
+        [str(vswhere), "-latest", "-products", "*", "-requires", *components, "-property", "installationPath"],
         capture_output=True, text=True, check=False,
     ).stdout.strip()
     if not found:

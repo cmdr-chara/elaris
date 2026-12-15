@@ -133,6 +133,19 @@ class SetupTests(unittest.TestCase):
                 require.assert_called_once_with("git")
                 self.assertEqual(probe.call_args.args[0][0], str(vswhere))
                 self.assertIn("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", probe.call_args.args[0])
+            with (
+                patch.dict(os.environ, {"ProgramFiles(x86)": temporary}),
+                patch.object(dependencies.platform, "system", return_value="Windows"),
+                patch.object(dependencies.platform, "machine", return_value="ARM64"),
+                patch.object(dependencies, "require"),
+                patch.object(dependencies, "command_path", return_value=None),
+                patch.object(dependencies.subprocess, "run", return_value=SimpleNamespace(stdout="C:\\BuildTools\n")) as probe,
+            ):
+                dependencies.verify_ui_system_dependencies()
+            arguments = probe.call_args.args[0]
+            self.assertIn("Microsoft.VisualStudio.Component.VC.Tools.ARM64", arguments)
+            self.assertIn("Microsoft.VisualStudio.Component.VC.CoreBuildTools", arguments)
+            self.assertNotIn("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", arguments)
 
     def test_windows_full_setup_points_to_the_interface_route(self):
         with patch.object(dependencies.platform, "system", return_value="Windows"):
