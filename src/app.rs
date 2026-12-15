@@ -34,6 +34,7 @@ pub(crate) use history::HistoryConfirm;
 pub(crate) use linux_frame::{LinuxDecorations, LinuxTitlebar};
 pub(crate) use mini::{MiniStart, is_mini_window, open_external_url, open_in_browser};
 use registry::WINDOW_REGISTRY;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use registry::native_window;
 #[cfg(target_os = "linux")]
 pub(crate) use registry::open_window_count;
@@ -84,7 +85,10 @@ mod startup;
 pub(crate) mod tab_rename;
 mod tabs;
 mod task_manager;
+#[cfg(unix)]
 pub(crate) mod termination;
+#[cfg(windows)]
+pub(crate) use crate::platform::windows::termination;
 mod transfer;
 
 #[cfg(all(test, elaris_session_probes))]

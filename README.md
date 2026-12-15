@@ -5,7 +5,7 @@
   <p>
     <a href="https://github.com/elarisbrowser/elaris/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/elarisbrowser/elaris/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-5e5dfb?style=flat" alt="GPL-3.0-only" /></a>
-    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-76b4fb?style=flat" alt="macOS and Linux" />
+    <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-76b4fb?style=flat" alt="macOS, Linux and Windows" />
     <img src="https://img.shields.io/badge/status-pre--alpha-orange?style=flat" alt="Pre-alpha" />
   </p>
 </div>
@@ -18,7 +18,7 @@
 
 ## What Elaris does
 
-Elaris pairs the Ladybird web engine with a Rust interface built on Elaris UI, a browser-focused framework derived from [Rune](https://github.com/anomalyco/rune). The browser is inspired by Arc, with vertical and horizontal tabs, live link previews (Peek), and Split View. It also has private windows, downloads, history, and session restore. macOS and Linux are the current development targets.
+Elaris pairs the Ladybird web engine with a Rust interface built on Elaris UI, a browser-focused framework derived from [Rune](https://github.com/anomalyco/rune). The browser is inspired by Arc, with vertical and horizontal tabs, live link previews (Peek), and Split View. It also has private windows, downloads, history, and session restore. macOS and Linux are the current development targets; on Windows, the interface builds and runs without the web engine.
 
 ## Quick start from source
 
@@ -29,7 +29,7 @@ git clone https://github.com/elarisbrowser/elaris.git
 cd elaris
 ```
 
-**Work on the interface:** run `./elaris setup --ui --run`. This builds and opens the browser shell without Ladybird, so it cannot load websites. On macOS, install the Xcode Command Line Tools first. Homebrew and full Xcode are not needed for this route.
+**Work on the interface:** run `./elaris setup --ui --run`. This builds and opens the browser shell without Ladybird, so it cannot load websites. On macOS, install the Xcode Command Line Tools first. Homebrew and full Xcode are not needed for this route. On Windows, install the free Build Tools for Visual Studio first and run `elaris setup --ui --run` (see [Development setup](SETUP.md#windows)).
 
 **Run the full browser:** run `./elaris setup --run`. This builds Ladybird on the first run. On macOS, install Homebrew and select Xcode 26 or newer first. On Linux, setup uses your system package manager and may need sudo. If your distro does not provide a recent Qt development kit, see the Docker option in [Development setup](SETUP.md#linux-in-docker).
 

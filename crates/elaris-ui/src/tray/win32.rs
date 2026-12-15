@@ -325,7 +325,7 @@ mod tests {
         assert!(swap_icon(&slot, ptr::null_mut()).is_none());
         assert_eq!(slot.get(), first);
 
-        let second = create_icon(&TrayIcon::rgba(16, 16, vec![255, 64, 64, 255].repeat(16 * 16)));
+        let second = create_icon(&TrayIcon::rgba(16, 16, [255, 64, 64, 255].repeat(16 * 16)));
         assert!(!second.is_null());
         let old = swap_icon(&slot, second);
         assert_eq!(old, Some(first));

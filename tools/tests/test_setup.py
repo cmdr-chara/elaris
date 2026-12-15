@@ -95,7 +95,7 @@ class SetupTests(unittest.TestCase):
     def test_ci_reaches_the_allowed_package_command_without_validating_sudo(self):
         with (
             patch.dict(os.environ, {"CI": "true"}),
-            patch.object(dependencies.os, "geteuid", return_value=1000),
+            patch.object(dependencies.os, "geteuid", return_value=1000, create=True),
             patch.object(dependencies.shutil, "which", return_value="/usr/bin/sudo"),
             patch.object(dependencies.platform, "system", return_value="Linux"),
             patch.object(dependencies, "_linux_package_manager", return_value="apt-get"),
@@ -105,6 +105,58 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(len(run.call_args_list), 2)
         self.assertEqual(run.call_args_list[0], call("sudo", "-n", "apt-get", "update"))
         self.assertEqual(run.call_args.args[:5], ("sudo", "-n", "apt-get", "install", "-y"))
+
+    def test_windows_ui_setup_checks_visual_studio_without_installing(self):
+        with (
+            patch.object(dependencies.platform, "system", return_value="Windows"),
+            patch.object(dependencies, "run") as run,
+        ):
+            dependencies.install_ui_system_dependencies()
+        run.assert_not_called()
+        with tempfile.TemporaryDirectory() as temporary:
+            vswhere = Path(temporary) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+            vswhere.parent.mkdir(parents=True)
+            vswhere.touch()
+            for found, ok in (("C:\\BuildTools\n", True), ("", False)):
+                with (
+                    patch.dict(os.environ, {"ProgramFiles(x86)": temporary}),
+                    patch.object(dependencies.platform, "system", return_value="Windows"),
+                    patch.object(dependencies, "require") as require,
+                    patch.object(dependencies, "command_path", return_value=None),
+                    patch.object(dependencies.subprocess, "run", return_value=SimpleNamespace(stdout=found)) as probe,
+                ):
+                    if ok:
+                        dependencies.verify_ui_system_dependencies()
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "Build Tools for Visual Studio"):
+                            dependencies.verify_ui_system_dependencies()
+                require.assert_called_once_with("git")
+                self.assertEqual(probe.call_args.args[0][0], str(vswhere))
+                self.assertIn("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", probe.call_args.args[0])
+
+    def test_windows_full_setup_points_to_the_interface_route(self):
+        with patch.object(dependencies.platform, "system", return_value="Windows"):
+            for step in (dependencies.install_system_dependencies, dependencies.verify_system_dependencies):
+                with self.assertRaisesRegex(SystemExit, "setup --ui"):
+                    step()
+
+    def test_windows_rustup_uses_the_msvc_installer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with (
+                patch.dict(os.environ, {"CARGO_HOME": temporary}),
+                patch.object(dependencies.platform, "system", return_value="Windows"),
+                patch.object(dependencies.platform, "machine", return_value="AMD64"),
+                patch.object(dependencies, "command_path", return_value=None),
+                patch.object(dependencies, "require") as require,
+                patch.object(dependencies, "run") as run,
+                patch.object(dependencies, "_ensure_rust_toolchain"),
+            ):
+                dependencies.install_rust_toolchain()
+        self.assertEqual(require.call_args_list[0], call("curl"))
+        download, install = run.call_args_list
+        self.assertIn("https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe", download.args)
+        self.assertTrue(install.args[0].endswith("rustup-init.exe"))
+        self.assertIn("--no-modify-path", install.args)
 
     def test_rustup_uses_configured_cargo_home_without_changing_shell_profiles(self):
         with tempfile.TemporaryDirectory() as temporary:

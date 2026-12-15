@@ -112,7 +112,7 @@ impl Host {
         } else {
             DcompHandoverPlan::None
         } {
-            DcompHandoverPlan::Create { topmost } => crate::platform::win32::hwnd(&window)
+            DcompHandoverPlan::Create { topmost } => crate::platform::win32::hwnd(window)
                 .and_then(|hwnd| {
                     crate::platform::win32::dcomp_handover::Handover::new_with_topmost(
                         hwnd as isize,

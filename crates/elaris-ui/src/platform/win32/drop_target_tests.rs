@@ -134,7 +134,7 @@ struct MockHelper {
 }
 
 impl MockHelper {
-    fn new(calls: Rc<RefCell<Vec<HelperCall>>>) -> IDropTargetHelper {
+    fn interface(calls: Rc<RefCell<Vec<HelperCall>>>) -> IDropTargetHelper {
         Self { calls, data: RefCell::new(None) }.into()
     }
 }
@@ -298,7 +298,7 @@ fn drop_target_forwards_to_helper_applies_descriptions_and_respects_effects() {
     let key = win.key();
     let guard = install_hwnd(win.hwnd()).expect("install");
     let calls = Rc::new(RefCell::new(Vec::new()));
-    set_helper_for(key, guard.token, MockHelper::new(calls.clone()));
+    set_helper_for(key, guard.token, MockHelper::interface(calls.clone()));
 
     let target: IDropTarget = Target { hwnd: key, token: guard.token }.into();
     let data = make_data_object(&["photo.png"]);
@@ -408,7 +408,7 @@ fn drag_leave_clears_description_before_notifying_helper_and_refused_drop_leaves
     let key = win.key();
     let guard = install_hwnd(win.hwnd()).expect("install");
     let calls = Rc::new(RefCell::new(Vec::new()));
-    set_helper_for(key, guard.token, MockHelper::new(calls.clone()));
+    set_helper_for(key, guard.token, MockHelper::interface(calls.clone()));
 
     let target: IDropTarget = Target { hwnd: key, token: guard.token }.into();
     let data = make_data_object(&["doc.pdf"]);
@@ -458,7 +458,7 @@ fn non_file_and_muted_drags_still_forward_none_to_helper_so_drag_image_persists(
     let key = win.key();
     let guard = install_hwnd(win.hwnd()).expect("install");
     let calls = Rc::new(RefCell::new(Vec::new()));
-    set_helper_for(key, guard.token, MockHelper::new(calls.clone()));
+    set_helper_for(key, guard.token, MockHelper::interface(calls.clone()));
 
     let target: IDropTarget = Target { hwnd: key, token: guard.token }.into();
     let empty = make_data_object(&[]);
@@ -546,7 +546,7 @@ fn consecutive_drag_enter_without_leave_cleans_up_prior_description_and_helper()
     let key = win.key();
     let guard = install_hwnd(win.hwnd()).expect("install");
     let calls = Rc::new(RefCell::new(Vec::new()));
-    set_helper_for(key, guard.token, MockHelper::new(calls.clone()));
+    set_helper_for(key, guard.token, MockHelper::interface(calls.clone()));
 
     let target: IDropTarget = Target { hwnd: key, token: guard.token }.into();
     let data1 = make_data_object(&["first.txt"]);

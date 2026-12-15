@@ -7,7 +7,13 @@ if [ -n "$cargo_home" ] && [ -d "$cargo_home/bin" ]; then
     esac
 fi
 
-ELARIS_PYTHON=${ELARIS_PYTHON:-python3}
+if [ -z "${ELARIS_PYTHON:-}" ]; then
+    # Python's Windows installer provides only `python`.
+    ELARIS_PYTHON=python3
+    if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
+        ELARIS_PYTHON=python
+    fi
+fi
 if ! command -v "$ELARIS_PYTHON" >/dev/null 2>&1; then
     printf '%s\n' "elaris: Python 3.9 or newer is required (set ELARIS_PYTHON to its path)." >&2
     exit 127

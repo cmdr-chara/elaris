@@ -86,7 +86,39 @@ fn swap(staged: &Path, target: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+/// Windows has no exchange, so the target is replaced atomically, its old file kept as a
+/// backup beside the staged one, and the backup then takes the staged name.
+#[cfg(windows)]
+fn swap(staged: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_WRITE_THROUGH, ReplaceFileW};
+
+    let wide = |path: &Path| {
+        path.as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<u16>>()
+    };
+    let displaced = staged.with_extension("displaced");
+    let (staged_w, target_w, displaced_w) = (wide(staged), wide(target), wide(&displaced));
+    // SAFETY: The three NUL-terminated paths remain valid throughout the call.
+    let replaced = unsafe {
+        ReplaceFileW(
+            target_w.as_ptr(),
+            staged_w.as_ptr(),
+            displaced_w.as_ptr(),
+            REPLACEFILE_WRITE_THROUGH,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if replaced == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    fs::rename(&displaced, staged)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -94,7 +126,7 @@ fn swap(_: &Path, _: &Path) -> io::Result<()> {
     ))
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos", windows)))]
 mod tests {
     use super::*;
 
@@ -115,12 +147,15 @@ mod tests {
             .unwrap();
         assert_eq!(fs::read(&recovery).unwrap(), b"external edit\xff");
         assert_eq!(fs::read_to_string(&target).unwrap(), "browser edit");
-        use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(recovery.parent().unwrap())
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o700);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(recovery.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
     }
 
     #[test]

@@ -78,6 +78,7 @@ pub(crate) fn performance_sources(
     })
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn native_window(id: u64) -> Option<elaris_ui::WindowHandle> {
     WINDOW_REGISTRY.get()?.lock().ok()?.get(&id).cloned()
 }

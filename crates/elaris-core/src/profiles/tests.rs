@@ -247,6 +247,7 @@ fn names_are_display_metadata_with_sane_limits() {
     assert_ne!(registry.paths(a), registry.paths(b));
 }
 
+#[cfg(unix)]
 #[test]
 fn registry_files_are_private_to_the_user() {
     use std::os::unix::fs::PermissionsExt;

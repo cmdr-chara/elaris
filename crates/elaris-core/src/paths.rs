@@ -619,6 +619,7 @@ mod resolution_tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn config_paths_follow_platform_conventions_and_xdg() {
         let home = Path::new("/home/tester");
@@ -655,6 +656,7 @@ mod resolution_tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn parses_xdg_download_directory_without_evaluating_shell_content() {
         let home = Path::new("/home/tester");

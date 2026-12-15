@@ -9,6 +9,7 @@ You need Git and Python 3.9 or newer before `./elaris` can run.
 - **macOS, interface only:** Install Apple's command-line tools with `xcode-select --install`. You don't need Homebrew or the full Xcode app.
 - **macOS, full browser:** Install [Homebrew](https://brew.sh/) and full Xcode 26 or newer, and select that Xcode installation with `xcode-select`. If you still need Git or Python, run `brew install git python`.
 - **Linux:** If Git or Python is missing, install it with apt, dnf, pacman, or zypper. Debian and Ubuntu: `sudo apt-get install git python3`. Package installation may ask for your sudo password.
+- **Windows, interface only:** Install [Git](https://git-scm.com/download/win), [Python](https://www.python.org/downloads/windows/) and the free [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the *Desktop development with C++* workload. See [Windows](#windows).
 
 If your default Python is too old, set `ELARIS_PYTHON` to the path of a newer interpreter when running the launcher.
 
@@ -63,6 +64,27 @@ If you provision dependencies yourself, see [Ladybird's build requirements](http
 ### Linux window controls
 
 On Linux, move the pointer to the top edge to reveal Elaris's custom toolbar. Set `ELARIS_LINUX_TITLEBAR=always` to keep it visible. Tiling window managers default to system decorations instead. Change this under Settings → Advanced → Window frame (restart required), or override it with `ELARIS_LINUX_DECORATIONS=system` or `ELARIS_LINUX_DECORATIONS=elaris`.
+
+## Windows
+
+Windows runs the interface only: Elaris does not build Ladybird on Windows yet, so `./elaris setup` without `--ui` stops with a message. Everything here is free; no paid Visual Studio edition or license is needed.
+
+1. Install Git, Python 3.9 or newer, and the Build Tools for Visual Studio with the *Desktop development with C++* workload (MSVC and a Windows SDK). With winget:
+
+   ```powershell
+   winget install Git.Git Python.Python.3.13
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+
+2. From Command Prompt or PowerShell in the checkout, run the `elaris.cmd` launcher (`.\elaris` in PowerShell). In Git Bash, `./elaris` works as on the other platforms.
+
+   ```powershell
+   .\elaris setup --ui --run
+   .\elaris run --ui
+   .\elaris doctor --ui
+   ```
+
+Setup installs rustup and the pinned Rust toolchain if they are missing. Choosing Elaris as the default browser happens in Windows Settings, under Apps > Default apps. Ctrl+C in the launching console quits through the normal session-saving path.
 
 ## Linux in Docker
 

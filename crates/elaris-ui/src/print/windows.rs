@@ -509,7 +509,7 @@ pub(super) mod native {
 
         // SAFETY: `hdc.0` is a valid printer DC.
         unsafe {
-            SetStretchBltMode(hdc.0, HALFTONE as i32);
+            SetStretchBltMode(hdc.0, HALFTONE);
         }
 
         for (index, page) in pages.iter().enumerate() {

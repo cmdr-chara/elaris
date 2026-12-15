@@ -3,7 +3,6 @@
 //! Unit tests for configuration parsing, validation and comment-preserving writes.
 
 use std::fs;
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use crate::address::SearchEngine;
@@ -595,15 +594,17 @@ fn parses_defaults_and_known_settings() {
     assert_eq!(defaults.settings, Settings::default());
     assert!(defaults.issues.is_empty());
 
-    let config = parse(
-        "[appearance]\ntheme = \"dark\"\n[search]\nengine = \"brave\"\n[downloads]\ndirectory = \"/tmp/files\"\n[startup]\nmode = \"blank\"\n",
-    )
+    let files = std::env::temp_dir().join("files");
+    let config = parse(&format!(
+        "[appearance]\ntheme = \"dark\"\n[search]\nengine = \"brave\"\n[downloads]\ndirectory = '{}'\n[startup]\nmode = \"blank\"\n",
+        files.display()
+    ))
     .expect("valid config parses");
     assert!(config.issues.is_empty());
     assert_eq!(config.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         config.settings.download_directory,
-        DownloadDirectory::Custom(PathBuf::from("/tmp/files"))
+        DownloadDirectory::Custom(files)
     );
     assert_eq!(config.settings.startup, StartupMode::BlankWindow);
 }
@@ -1043,9 +1044,9 @@ fn every_setting_change_round_trips_through_the_shared_model() {
         SettingsChange::PageZoom(125),
         SettingsChange::AccentColor(AccentColor::Pink),
         SettingsChange::SearchEngine("brave".to_owned()),
-        SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
-            "/tmp/elaris-downloads",
-        ))),
+        SettingsChange::DownloadDirectory(DownloadDirectory::Custom(
+            std::env::temp_dir().join("elaris-downloads"),
+        )),
         SettingsChange::HideIdleDownloadsButton(true),
         SettingsChange::Startup(StartupMode::BlankWindow),
     ] {
@@ -1058,7 +1059,7 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     assert_eq!(loaded.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         loaded.settings.download_directory,
-        DownloadDirectory::Custom(PathBuf::from("/tmp/elaris-downloads"))
+        DownloadDirectory::Custom(std::env::temp_dir().join("elaris-downloads"))
     );
     assert!(loaded.settings.hide_idle_downloads_button);
     assert_eq!(loaded.settings.startup, StartupMode::BlankWindow);

@@ -74,6 +74,7 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
+    #[cfg_attr(not(any(elaris_ui = "linux", elaris_ui = "macos")), allow(unused_mut))]
     let mut sections = vec![configuration(cx), reset(cx)];
     // Platform sections lead the page; the configuration file follows.
     #[cfg(elaris_ui = "linux")]

@@ -25,6 +25,10 @@ fn main() {
         }
     };
     println!("cargo::rustc-cfg=elaris_ui=\"{ui}\"");
+    // Windows gives the main thread 1 MiB, which a debug build's startup overflows; match Linux's 8 MiB.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
     build_channel();
     linux_update_trust();
     versions();

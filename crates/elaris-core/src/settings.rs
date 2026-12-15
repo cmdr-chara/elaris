@@ -1275,8 +1275,10 @@ mod tests {
 
         assert!(DownloadDirectory::custom(PathBuf::from("relative")).is_err());
         assert_eq!(
-            DownloadDirectory::custom(PathBuf::from("/tmp/downloads")),
-            Ok(DownloadDirectory::Custom(PathBuf::from("/tmp/downloads")))
+            DownloadDirectory::custom(std::env::temp_dir().join("downloads")),
+            Ok(DownloadDirectory::Custom(
+                std::env::temp_dir().join("downloads")
+            ))
         );
     }
 
