@@ -68,6 +68,9 @@ fn main() {
     // Matches the desktop entry's id, so Linux desktops show Elaris's name and icon for its windows.
     #[cfg(target_os = "linux")]
     elaris_ui::set_app_id("org.elarisbrowser.Elaris");
+    // Use the same icon group as Explorer (packaging/windows/elaris.rc).
+    #[cfg(all(windows, target_env = "msvc"))]
+    elaris_ui::set_app_icon_resource(1);
     let app = startup_perf::measure_once("application_setup", || {
         configure_app(App::new(app_spec(app::AppState::default, false)))
     });

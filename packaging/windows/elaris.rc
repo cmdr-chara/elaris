@@ -1,0 +1,2 @@
+// Match the window and taskbar icon selected in main.rs.
+1 ICON "packaging/windows/elaris.ico"

@@ -184,6 +184,9 @@ objc2_core_foundation_06 = { package = "objc2-core-foundation", version = "0.3.2
 objc2_core_graphics_06 = { package = "objc2-core-graphics", version = "0.3.2", features = ["CGImage", "CGWindow"] }
 objc2_app_kit_06 = { package = "objc2-app-kit", version = "0.3.2", default-features = false, features = ["NSBitmapImageRep", "NSImageRep", "objc2-core-graphics"] }
 
+[target.'cfg(windows)'.build-dependencies]
+find-msvc-tools = "0.1.15"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_System_Console"] }
 windows = { workspace = true, features = ["Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

@@ -35,6 +35,7 @@ fn main() {
     // Windows gives the main thread 1 MiB, which a debug build's startup overflows; match Linux's 8 MiB.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+        windows_icon();
     }
     build_channel();
     linux_update_trust();
@@ -76,6 +77,26 @@ fn main() {
     // Development builds load the bridge from where CMake built it.
     println!("cargo:rustc-link-arg=-Wl,-rpath,{library_dir}");
     println!("cargo:rerun-if-env-changed=ELARIS_LADYBIRD_LIB_DIR");
+}
+
+fn windows_icon() {
+    println!("cargo:rerun-if-changed=packaging/windows/elaris.rc");
+    println!("cargo:rerun-if-changed=packaging/windows/elaris.ico");
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("elaris.res");
+    // Cargo can run outside a Visual Studio developer prompt, with no SDK tools on PATH.
+    #[cfg(windows)]
+    let mut rc = find_msvc_tools::find(&std::env::var("TARGET").unwrap(), "rc.exe")
+        .unwrap_or_else(|| std::process::Command::new("rc.exe"));
+    #[cfg(not(windows))]
+    let mut rc = std::process::Command::new("llvm-rc");
+    let status = rc
+        .args(["/nologo", "/fo"])
+        .arg(&out)
+        .arg("packaging/windows/elaris.rc")
+        .status()
+        .expect("run the Windows resource compiler for the Elaris icon");
+    assert!(status.success(), "could not compile the Elaris icon");
+    println!("cargo:rustc-link-arg-bin=elaris={}", out.display());
 }
 
 /// Records which release channel the executable belongs to, for channel-specific branding.

@@ -1122,6 +1122,7 @@ dependencies = [
  "elaris-ui",
  "elaris-ui-kit",
  "elaris-updater",
+ "find-msvc-tools",
  "fontique",
  "libc",
  "objc2 0.5.3",
