@@ -17,6 +17,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Environment10,
 };
 use windows::Win32::Foundation::{E_POINTER, HWND, RECT};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::{Error, HSTRING, Interface, PCWSTR, Result};
 
 use crate::app::AppState;
@@ -37,6 +38,17 @@ struct Runtime {
     environment: Pending<ICoreWebView2Environment10>,
     windows: HashSet<u64>,
     pages: HashMap<TabId, Page>,
+    // Drop after WebView2 releases the environment and all controllers on this thread.
+    _apartment: Option<Apartment>,
+}
+
+struct Apartment;
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: each thread-local runtime balances one successful CoInitializeEx call.
+        unsafe { CoUninitialize() };
+    }
 }
 
 struct Page {
@@ -51,12 +63,23 @@ pub(crate) fn connect(window: u64, owner: Owner, profile: &ProfileServices) -> E
         let runtime = profiles.entry(owner.profile).or_insert_with(|| {
             let (engine, channels) = Engine::channels();
             engine.wake_ui_for_commands();
+            // SAFETY: this window thread owns the runtime. S_FALSE also needs a matching
+            // CoUninitialize when another component already initialized the STA.
+            let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok();
+            let (environment, apartment) = match initialized {
+                Ok(()) => (
+                    environment(&profile.paths().profile_dir.join("WebView2")),
+                    Some(Apartment),
+                ),
+                Err(error) => (Rc::new(OnceCell::from(Err(error))), None),
+            };
             Runtime {
                 engine,
                 channels,
-                environment: environment(&profile.paths().profile_dir.join("WebView2")),
+                environment,
                 windows: HashSet::new(),
                 pages: HashMap::new(),
+                _apartment: apartment,
             }
         });
         runtime.windows.insert(window);
@@ -77,7 +100,7 @@ fn environment(directory: &Path) -> Pending<ICoreWebView2Environment10> {
             engine::wake_all_windows();
             Ok(())
         }));
-    // SAFETY: winit initializes the STA for the window. The loader copies the folder and retains
+    // SAFETY: the runtime initialized this STA. The loader copies the folder and retains
     // the completion handler until it posts the result to this thread.
     if let Err(error) = unsafe {
         CreateCoreWebView2EnvironmentWithOptions(
