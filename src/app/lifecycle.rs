@@ -61,6 +61,16 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     super::fonts::scan();
     #[cfg(feature = "ladybird-bridge")]
     start_engine(state);
+    #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+    if !elaris_ui::is_headless() && std::env::var_os("ELARIS_UI_ONLY").is_none() {
+        if let Some(profile) = &state._profile {
+            let engine =
+                crate::platform::windows::connect(state.window_id, state.engine_owner(), profile);
+            state.browser.connect(engine);
+        } else {
+            state.browser.fail("Cannot open the browser profile".into());
+        }
+    }
 }
 
 /// Ladybird starts on its own thread after Rune's first frame.

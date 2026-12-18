@@ -14,6 +14,10 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         // A SIGTERM quits as the Quit command does, so the session is saved first.
         tx.quit();
     }
+    #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+    let native_changed = crate::platform::windows::poll(state, tx);
+    #[cfg(not(all(windows, not(feature = "ladybird-bridge"))))]
+    let native_changed = false;
     state.report_incomplete_quit_cleanup(tx);
     let startup_data_changed = state.poll_startup_data();
     let filter_file_import_changed = state.poll_filter_file_import(tx);
@@ -244,7 +248,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
     let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
-    let changed = deactivated_drag
+    let changed = native_changed
+        || deactivated_drag
         || swipe_interrupted
         || startup_data_changed
         || filter_file_import_changed

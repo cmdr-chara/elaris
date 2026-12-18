@@ -7,6 +7,10 @@
 pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+#[cfg(all(windows, not(feature = "ladybird-bridge")))]
+pub(crate) mod windows;
+#[cfg(windows)]
+pub(crate) mod windows_files;
 
 pub(crate) mod default_browser;
 pub(crate) mod desktop_drag;
