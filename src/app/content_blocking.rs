@@ -51,7 +51,7 @@ impl AppState {
         }
         if !self.browser.engine_ready() {
             self.content_blocking_error =
-                Some("Filter lists need the bundled Ladybird engine.".to_owned());
+                Some("Filter lists need an active browser engine.".to_owned());
             return;
         }
 
@@ -94,7 +94,7 @@ impl AppState {
             Ok((name, contents)) => {
                 if !self.browser.engine_ready() {
                     self.toasts
-                        .show(tx, "Filter lists need the bundled Ladybird engine");
+                        .show(tx, "Filter lists need an active browser engine");
                     return true;
                 }
                 let Some(tab) = self.browser.active_tab().map(crate::tab::Tab::id) else {
@@ -134,7 +134,7 @@ impl AppState {
     pub(crate) fn remove_custom_content_blocker_list(&mut self, identifier: String, tx: &mut Tx) {
         if !self.browser.engine_ready() {
             self.toasts
-                .show(tx, "Filter lists need the bundled Ladybird engine");
+                .show(tx, "Filter lists need an active browser engine");
             return;
         }
         let Some(tab) = self.browser.active_tab().map(crate::tab::Tab::id) else {

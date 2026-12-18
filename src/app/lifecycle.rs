@@ -66,6 +66,11 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
         if let Some(profile) = &state._profile {
             let engine =
                 crate::platform::windows::connect(state.window_id, state.engine_owner(), profile);
+            if let Some(tab) = state.browser.active_tab().map(|tab| tab.id()) {
+                engine
+                    .application()
+                    .send(crate::engine::Command::GetContentBlockerLists(tab));
+            }
             state.browser.connect(engine);
         } else {
             state.browser.fail("Cannot open the browser profile".into());

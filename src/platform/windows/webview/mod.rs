@@ -2,6 +2,7 @@
 
 //! WebView2 controllers and callbacks belong to the window thread. Drain the usual engine
 //! channels there, sharing one environment between the windows of a profile.
+mod blocking;
 mod events;
 mod favicon;
 mod view;
@@ -36,6 +37,7 @@ type Pending<T> = Rc<OnceCell<Result<T>>>;
 struct Runtime {
     engine: Engine,
     channels: EngineChannels,
+    blocker: blocking::Blocker,
     environment: Pending<ICoreWebView2Environment10>,
     windows: HashSet<u64>,
     pages: HashMap<TabId, Page>,
@@ -76,6 +78,7 @@ pub(crate) fn connect(window: u64, owner: Owner, profile: &ProfileServices) -> E
             };
             Runtime {
                 engine,
+                blocker: blocking::Blocker::new(profile, channels.updates.clone()),
                 channels,
                 environment,
                 windows: HashSet::new(),
@@ -146,6 +149,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         PROFILES.with_borrow_mut(|profiles| {
             let Some(runtime) = profiles.get_mut(&state.window_profile()) else { return false };
             runtime.drain();
+            runtime.blocker.poll(&state.shared);
             let Some(env) = runtime.environment.get() else { return false };
             let panes = state.browser.visible_tabs();
             let mut changed = false;
@@ -155,7 +159,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 }
                 let bounds = page_bounds(state, &panes, id);
                 let result = match env {
-                    Ok(env) => page.sync(env, hwnd, id, bounds, &runtime.channels),
+                    Ok(env) => page.sync(env, hwnd, id, bounds, &runtime.channels, &runtime.blocker),
                     Err(error) => Err(error.clone()),
                 };
                 match result {
@@ -207,6 +211,23 @@ impl Runtime {
                     }
                 }
                 Command::Shutdown => self.pages.clear(),
+                Command::GetContentBlockerLists(tab) => {
+                    self.blocker.lists(tab, blocking::Edit::Read)
+                }
+                Command::AddContentBlockerSubscription { tab, url } => {
+                    self.blocker.lists(tab, blocking::Edit::Subscribe(url));
+                }
+                Command::ImportContentBlockerList {
+                    tab,
+                    name,
+                    contents,
+                } => {
+                    self.blocker
+                        .lists(tab, blocking::Edit::Import(name, contents));
+                }
+                Command::RemoveContentBlockerList { tab, identifier } => {
+                    self.blocker.lists(tab, blocking::Edit::Remove(identifier));
+                }
                 _ => {}
             }
         }
@@ -242,6 +263,7 @@ impl Page {
         id: TabId,
         bounds: Option<RECT>,
         channels: &EngineChannels,
+        blocker: &blocking::Blocker,
     ) -> Result<Option<&View>> {
         if self.view.is_none() {
             self.view = Some(View::create(
@@ -250,6 +272,7 @@ impl Page {
                 id,
                 self.private,
                 channels.updates.clone(),
+                blocker.rules.clone(),
             )?);
         }
         let Some(ready) = self.view.as_ref().and_then(|view| view.get()) else {
@@ -257,6 +280,10 @@ impl Page {
         };
         let view = ready.as_ref().map_err(Clone::clone)?;
         view.place(hwnd, bounds)?;
+        // A first load or immediate reload after editing filters needs the new rules.
+        if !blocker.ready() {
+            return Ok(Some(view));
+        }
         for command in self.queued.drain(..) {
             view.apply(command)?;
         }

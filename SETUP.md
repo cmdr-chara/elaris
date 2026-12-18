@@ -137,7 +137,9 @@ Setup installs rustup and the pinned Rust toolchain if they are missing. You can
 
 Debug builds keep profiles under `%LOCALAPPDATA%\Elaris\development`. Set `ELARIS_DATA_DIR` to an absolute path to change it. Each profile stores WebView2 data in its own `WebView2` directory.
 
-WebView2 handles site permissions and downloads. Ladybird filtering, extensions and clearing site data in Elaris do not apply to WebView2. Browser panels temporarily hide native web content. This build cannot register as the default browser.
+Elaris filters WebView2 requests with adblock-rust. EasyList and EasyPrivacy are enabled by default. See [Content blocking](docs/content-blocking.md) for list management and Windows coverage.
+
+WebView2 handles site permissions and downloads. Ladybird extensions and clearing site data in Elaris do not apply to WebView2. Browser panels temporarily hide native web content. This build cannot register as the default browser.
 
 ## Linux in Docker
 

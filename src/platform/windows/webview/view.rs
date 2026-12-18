@@ -12,7 +12,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::IsChild;
 use windows::core::{BOOL, Error, HSTRING, Interface, Result};
 
-use super::{Pending, events};
+use super::{Pending, blocking, events};
 use crate::app::AppState;
 use crate::engine::{self, Update, ViewCommand};
 use crate::shortcuts::Shortcut;
@@ -48,9 +48,11 @@ impl View {
         id: TabId,
         private: bool,
         updates: Sender<Update>,
+        rules: blocking::Rules,
     ) -> Result<Pending<View>> {
         let pending = Pending::default();
         let ready = pending.clone();
+        let environment = env.clone();
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
             move |status, controller| {
                 let result = status.and_then(|()| {
@@ -69,6 +71,7 @@ impl View {
                         actions,
                     };
                     events::listen(&view.controller, &view.web, id, updates, sender)?;
+                    blocking::listen(&view.web, &environment, rules)?;
                     Ok(view)
                 });
                 let _ = ready.set(result);
