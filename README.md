@@ -22,10 +22,12 @@ Elaris pairs the Ladybird web engine with a Rust interface built on Elaris UI, a
 
 ## Quick start from source
 
+On Windows, the experimental build uses Microsoft Edge WebView2. See [Windows setup](SETUP.md#windows) for prerequisites and limitations.
+
 Install Git and Python 3.9 or newer, then clone the repository:
 
 ```sh
-git clone https://github.com/elarisbrowser/elaris.git
+git clone https://github.com/cmdr-chara/elaris.git
 cd elaris
 ```
 

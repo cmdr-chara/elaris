@@ -79,10 +79,10 @@ class DevEngine(unittest.TestCase):
 
     def test_host_limits(self):
         with patch.object(dev.sys, "platform", "linux"), patch.object(dev.platform, "machine", return_value="aarch64"):
-            with patch.object(os, "confstr", return_value="glibc 2.39"):
+            with patch.object(os, "confstr", return_value="glibc 2.39", create=True):
                 self.assertEqual(dev.target(), "linux-aarch64")
             for version in ("glibc 2.38", "musl 1.2"):
-                with patch.object(os, "confstr", return_value=version), self.assertRaises(ValueError):
+                with patch.object(os, "confstr", return_value=version, create=True), self.assertRaises(ValueError):
                     dev.target()
         with patch.object(dev.sys, "platform", "darwin"), patch.object(dev.platform, "machine", return_value="arm64"):
             with patch.object(dev.platform, "mac_ver", return_value=("26.1",)):
@@ -360,6 +360,7 @@ class DevEngine(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "source build not started"):
                         project._development_engine(args)
 
+    @patch.object(project.sys, "platform", "linux")
     def test_setup_decline_does_not_install_prerequisites(self):
         with patch.object(dev, "resolve", return_value=None), \
              patch.object(project.engine, "local_runtime_is_current", return_value=False), \
@@ -387,7 +388,7 @@ class DevEngine(unittest.TestCase):
         remote.assert_not_called()
         native_build.assert_not_called()
         rust_build.assert_called_once()
-        run.assert_called_once_with(str(target / "elaris"))
+        run.assert_called_once_with(str(target / ("elaris.exe" if os.name == "nt" else "elaris")))
 
     def test_existing_local_engine_must_be_complete_and_ninja_must_report_no_work(self):
         engine = project.engine

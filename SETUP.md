@@ -84,9 +84,19 @@ or prompts for a native build.
 - On Linux, the interface needs both `xkbcommon` and `wayland-client` discoverable via `pkg-config`. Rerun `./elaris setup --ui` to install missing packages, or check `PKG_CONFIG_PATH` for a custom installation. For a full build blocked by an old Qt, use [Docker](#linux-in-docker).
 - No Rust yet? You can still run `./elaris check --list` and `./elaris check --only ui-source` from a fresh clone.
 
-### Windows UI preview
+### Windows
 
-Windows support is experimental and UI-only. With Rust and the MSVC build tools installed, run `cargo run --locked` from the repository root. Move the pointer to the top edge to reveal the custom toolbar. To restore the native Windows title bar, choose Settings → Advanced → Window frame → System and restart. Debug builds keep settings and profiles under `%LOCALAPPDATA%\Elaris\development`. Set `ELARIS_DATA_DIR` to an absolute path to use a different directory.
+The experimental Windows build uses Microsoft Edge WebView2 for web content. Install Git, [Rust with the MSVC toolchain](https://rustup.rs/), Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, and the [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). From the repository root, run
+
+```powershell
+cargo run --locked -- https://example.com
+```
+
+With Python 3.9 or later you can also run `python tools/cli.py setup --run` or `python tools/cli.py run --ui` for an interface preview. For a fixed-version runtime, set `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` to the directory containing `msedgewebview2.exe`.
+
+WebView2 handles page input, downloads and site permissions. Elaris settings for Ladybird content filtering, extensions and clearing site data do not control WebView2. Browser panels temporarily hide the native web surface while open.
+
+Move the pointer to the top edge to reveal the custom toolbar. To restore the native Windows title bar, choose Settings → Advanced → Window frame → System and restart. Debug builds keep settings and profiles under `%LOCALAPPDATA%\Elaris\development`. Set `ELARIS_DATA_DIR` to an absolute path to use a different directory.
 
 ### Updating an existing checkout
 

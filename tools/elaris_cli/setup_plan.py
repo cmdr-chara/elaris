@@ -9,6 +9,9 @@ from . import dependencies, ui
 
 def _system_packages(ui_only: bool) -> None:
     system = platform.system()
+    if system == "Windows":
+        ui.info("Install MSVC with the Windows SDK, rustup and the Microsoft Edge WebView2 Runtime before setup.")
+        return
     if system == "Darwin":
         if ui_only:
             ui.info("Verify the Apple command-line tools (xcode-select --install). No Homebrew required.")
@@ -26,14 +29,16 @@ def _system_packages(ui_only: bool) -> None:
 
 
 def show(args: argparse.Namespace) -> None:
-    if platform.system() not in {"Darwin", "Linux"}:
-        raise SystemExit("elaris: setup is supported on macOS and Linux; see SETUP.md")
+    if platform.system() not in {"Darwin", "Linux", "Windows"}:
+        raise SystemExit("elaris: setup is supported on macOS, Linux and Windows; see SETUP.md")
     route = "UI only (no web pages)" if args.ui else "Full browser"
     ui.heading(f"{route} - setup preview")
-    command = ["./elaris", "setup"]
+    windows = platform.system() == "Windows"
+    needs_bridge = not args.ui and not windows
+    command = ["python", "tools/cli.py", "setup"] if windows else ["./elaris", "setup"]
     if args.ui:
         command.append("--ui")
-    if args.run and not args.ui:
+    if args.run and needs_bridge:
         ui.info("Reuse a current local Ladybird, or try a matching build less than seven days old via authenticated gh.")
         if getattr(args, "build_ladybird", False):
             command.append("--build-ladybird")
@@ -44,13 +49,13 @@ def show(args: argparse.Namespace) -> None:
         ui.info("Skip package installation; still verify the system prerequisites.")
     else:
         _system_packages(args.ui)
-    if not args.ui:
+    if needs_bridge:
         platform_tools = "Xcode 26+" if platform.system() == "Darwin" else "Qt 6.10+"
         ui.info(f"Verify CMake 3.30+, {platform_tools} and build tools.")
     pinned = dependencies.pinned_rust_channel()
     toolchains = f"stable and {pinned}" if pinned and pinned != "stable" else "stable"
     ui.info(f"Ensure rustup and Rust ({toolchains}) with rustfmt and Clippy.")
-    if not args.ui:
+    if needs_bridge:
         ui.info("Update the pinned Ladybird submodule, check its compiler and prepare its Rust toolchain.")
     if args.build or args.run:
         command.append("--run" if args.run else "--build")

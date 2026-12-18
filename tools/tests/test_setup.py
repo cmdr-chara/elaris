@@ -39,6 +39,23 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(args.jobs, "2")
         self.assertIsNone(args.url)
 
+    def test_windows_setup_launches_without_ladybird(self):
+        with (
+            patch.object(project.sys, "platform", "win32"),
+            patch.object(project, "dependencies") as prereq,
+            patch.object(project, "_development_engine") as engine,
+            patch.object(project, "run") as run,
+            patch.object(project, "launch") as launch,
+        ):
+            self.invoke(["--run"])
+        prereq.verify_ui_system_dependencies.assert_called_once_with()
+        prereq.install_rust_toolchain.assert_called_once_with()
+        engine.assert_not_called()
+        run.assert_not_called()
+        launch.assert_called_once()
+        self.assertFalse(launch.call_args.args[0].ui)
+
+    @patch.object(project.sys, "platform", "linux")
     def test_full_build_keeps_the_pinned_dependency_setup_order(self):
         calls = MagicMock()
         with (
@@ -96,7 +113,7 @@ class SetupTests(unittest.TestCase):
     def test_ci_reaches_the_allowed_package_command_without_validating_sudo(self):
         with (
             patch.dict(os.environ, {"CI": "true"}),
-            patch.object(dependencies.os, "geteuid", return_value=1000),
+            patch.object(dependencies.os, "geteuid", return_value=1000, create=True),
             patch.object(dependencies.shutil, "which", return_value="/usr/bin/sudo"),
             patch.object(dependencies.platform, "system", return_value="Linux"),
             patch.object(dependencies, "_linux_package_manager", return_value="apt-get"),
@@ -114,6 +131,7 @@ class SetupTests(unittest.TestCase):
             cargo_bin.mkdir()
             with (
                 patch.dict(os.environ, {"CARGO_HOME": temporary, "PATH": "/usr/bin"}),
+                patch.object(dependencies.platform, "system", return_value="Linux"),
                 patch.object(dependencies, "command_path", return_value=None),
                 patch.object(dependencies, "require"),
                 patch.object(dependencies, "run") as run,

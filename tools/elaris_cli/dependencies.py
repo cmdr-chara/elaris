@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from . import ui
 from .common import ROOT, command_path, require, run
 
 MACOS_PACKAGES = (
@@ -193,10 +194,10 @@ def linux_package_manager() -> str:
 
 def install_ui_system_dependencies() -> None:
     """Skip package manager and sudo on repeat runs when the UI prerequisites already work."""
-    if platform.system() == "Darwin":
-        return  # Git and the Apple command-line tools are bootstrapping prerequisites.
+    if platform.system() in {"Darwin", "Windows"}:
+        return  # The native compiler toolchain is a bootstrapping prerequisite.
     if platform.system() != "Linux":
-        raise SystemExit("elaris: UI setup is supported on macOS and Linux; see SETUP.md")
+        raise SystemExit("elaris: UI setup is supported on macOS, Linux and Windows; see SETUP.md")
     if linux_ui_ready():
         return
     manager = linux_package_manager()
@@ -234,8 +235,11 @@ def verify_ui_system_dependencies() -> None:
             raise SystemExit("elaris: install/select the Apple command-line tools with xcode-select --install")
     elif system == "Linux":
         _verify_linux_ui()
+    elif system == "Windows":
+        require("git")
+        ui.info("Windows builds require MSVC, a Windows SDK and the WebView2 Runtime. See SETUP.md.")
     else:
-        raise SystemExit("elaris: UI setup is supported on macOS and Linux; see SETUP.md")
+        raise SystemExit("elaris: UI setup is supported on macOS, Linux and Windows; see SETUP.md")
 
 
 def install_system_dependencies() -> None:
@@ -439,6 +443,8 @@ def install_rust_toolchain() -> None:
     use_cargo_bin()
 
     if not command_path("rustup"):
+        if platform.system() == "Windows":
+            raise SystemExit("elaris: install Rust with rustup-init.exe from https://rustup.rs/ and reopen the terminal")
         require("curl", "sh")
         with tempfile.TemporaryDirectory(prefix="elaris-rustup-") as temporary_directory:
             installer = Path(temporary_directory) / "rustup-init.sh"
