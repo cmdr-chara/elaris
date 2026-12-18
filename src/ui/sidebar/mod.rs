@@ -212,6 +212,20 @@ pub(crate) fn view(
         // While it peeks, the floating panel holds the body.
         .children(surface)
         .children(super::spaces::creator(state, theme, overlays));
+    // Custom backgrounds and coloured spaces already tint the whole window.
+    let look = state.look();
+    let sidebar = if state.has_spaces()
+        && look.background.is_none()
+        && look.overrides.is_empty()
+        && !cx.system_increased_contrast()
+        && let Some(space) = state.browser.spaces().get(state.browser.active_space())
+        && space.color.is_none()
+    {
+        let color = spaces::active_color(state, theme);
+        sidebar.gradient(color.alpha(theme::SIDEBAR_TINT), color.alpha(0.0))
+    } else {
+        sidebar
+    };
     let sidebar = if collapsed {
         sidebar.a11y_hidden()
     } else {
@@ -474,6 +488,8 @@ pub(in crate::ui) fn covers(state: &AppState, point: [f32; 2]) -> bool {
 /// Something the floating sidebar opened, or a tab dragged from it, keeps it over the page.
 fn peek_held(state: &AppState) -> bool {
     state.tab_drag.is_dragging()
+        || state.spaces_ui.menu_open
+        || state.spaces_ui.editor.is_some()
         || state.renaming_folder.is_some()
         || state.context_menu().is_some()
         || state.folder_style_picker().is_some()
@@ -662,11 +678,9 @@ fn search_field(
         .unwrap_or("Search or type a URL");
     let launcher = row_button(
         "omnibox-launcher",
-        address.is_none().then(|| {
-            icon(&icons::SEARCH, theme::ICON)
-                .key("search-icon")
-                .color(theme.text_muted)
-        }),
+        icon(&icons::SEARCH, theme::ICON)
+            .key("search-icon")
+            .color(theme.text_muted),
         label,
         if address.is_some() {
             theme.text
@@ -694,10 +708,10 @@ fn search_field(
     } else {
         launcher
     };
-    #[cfg(not(elaris_ui = "macos"))]
-    let launcher = {
-        let _ = native_address_glass;
+    let launcher = if native_address_glass {
         launcher
+    } else {
+        launcher.border(1.0, theme.separator)
     };
     let launcher = launcher
         .hover(theme.hover)

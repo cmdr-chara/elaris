@@ -42,8 +42,7 @@ thread_local! {
     /// Whether the system asks for more contrast. The preference is the user's, not a window's,
     /// so the view records it once per build and every theme derived after reads it.
     static INCREASED_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Whether the window's compositor blurs what is behind it (Wayland `ext_background_effect_v1`
-    /// or KDE blur). It can change while running, so the view records it once per build.
+    /// Whether the window has Wayland blur or Windows Acrylic available for this frame.
     static COMPOSITOR_BLUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -335,8 +334,7 @@ fn resolved(look: &Look, system_dark: bool) -> Theme {
     theme
 }
 
-/// Whether the interface draws glass: always on macOS, and on Linux where the compositor blurs
-/// behind the window. Elsewhere the window stays opaque whatever the setting says.
+/// Use glass on macOS or when the compositor can blur the window's backdrop.
 pub(crate) fn glass(look: &Look) -> bool {
     look.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
 }
@@ -666,11 +664,12 @@ pub(crate) const SIDEBAR_PADDING: f32 = space::S2 + space::S1 / 2.0;
 /// and the page matches the page's inset.
 pub(crate) const SIDEBAR_PAGE_PADDING: f32 = VIEWPORT_INSET;
 pub(crate) const SIDEBAR_GAP: f32 = space::S2;
+/// Fade the space colour down an otherwise neutral sidebar.
+pub(crate) const SIDEBAR_TINT: f32 = 0.11;
+pub(crate) const SIDEBAR_TILE_TINT: f32 = 0.09;
+pub(crate) const SIDEBAR_SELECTION_EDGE: f32 = 0.22;
 /// Space above and below a sidebar divider, so the divider sits close to the sections it separates.
 pub(crate) const SIDEBAR_DIVIDER_PADDING: f32 = space::S1;
-/// The "Clear" button at the end of the regular tabs' divider.
-pub(crate) const SIDEBAR_CLEAR_GAP: f32 = space::S1;
-pub(crate) const SIDEBAR_CLEAR_ICON: f32 = 12.0;
 pub(crate) const TOOLBAR_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
 pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
 pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;

@@ -12,8 +12,9 @@ use super::split::{TabRowStyle, view as split_tab_group};
 use crate::app;
 use crate::app::AppState;
 use crate::tab::{FolderId, TabId, TabSection};
-use crate::ui::components::controls::row_button;
+use crate::ui::components::controls::{keyboard_reachable, row_button};
 use crate::ui::components::hover_highlight::hovered;
+use crate::ui::components::keycap::keycaps;
 use crate::ui::components::rule::hairline;
 use crate::ui::icons;
 use crate::ui::sidebar::drag::{
@@ -143,26 +144,26 @@ pub(super) fn divider(key: &'static str, clear: bool, theme: &Theme) -> El {
         .children(clear.then(|| clear_button(theme)))
 }
 
-/// The divider's trailing button that closes every regular tab, leaving favourites open.
-fn clear_button(theme: &Theme) -> El {
-    row()
+/// The action lives in the space heading or the divider above the regular tabs.
+pub(super) fn clear_button(theme: &Theme) -> El {
+    keyboard_reachable(row())
         .key("clear-tabs")
-        .gap(theme::SIDEBAR_CLEAR_GAP)
-        .center_y()
+        .h(theme::CLOSE_BUTTON)
+        .px(theme::ROW_PADDING)
+        .center()
+        .radius(theme::COMPACT_BUTTON_RADIUS)
+        .hover(theme.hover)
+        .press(theme.press)
         .press_scale(theme::PRESS_SCALE)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .label("Clear tabs")
+        .help("Close all regular tabs")
         .hover_group()
-        .child(
-            icon(&icons::ARROW_DOWN, theme::SIDEBAR_CLEAR_ICON)
-                .color(theme.text_muted)
-                .group_color(theme.text),
-        )
         .child(
             text("Clear")
                 .font(type_::LABEL)
                 .color(theme.text_muted)
-                .group_color(theme.text)
+                .group_color(theme.danger)
                 .single_line(),
         )
         .on_press(|state: &mut AppState| state.clear_regular_tabs())
@@ -177,7 +178,23 @@ pub(super) fn new_tab_button(theme: &Theme) -> El {
         theme.text_muted,
         theme,
     )
-    .hover(theme.hover)
+    .pr(theme::ROW_PADDING)
+    .hover_group()
+    .children(crate::shortcuts::Shortcut::NewTab.binding().map(|binding| {
+        let keys = crate::shortcuts::chord_keycaps(binding.chord);
+        let hint = if keys.len() <= 2 {
+            keycaps(theme, &keys)
+        } else {
+            text(crate::shortcuts::chord_label(binding.chord))
+                .font(type_::LABEL)
+                .color(theme.text_muted)
+                .single_line()
+                .truncate()
+                .max_w(theme::SIDEBAR_MIN_WIDTH / 2.0)
+                .a11y_hidden()
+        };
+        hint.group_opacity(0.0, 1.0)
+    }))
     .on_press_tx(app::open_new_tab_omnibox)
 }
 
@@ -428,9 +445,14 @@ pub(super) fn section_rows(
             let r = theme::ROW_RADIUS;
             let (top, bottom) = (if header { r } else { 0.0 }, if last { r } else { 0.0 });
             let lit = !state.tab_drag.is_dragging() && hovered(state, &folder_key(folder));
-            let tint = theme
-                .hover
-                .alpha(if lit { theme.hover.a * 0.75 } else { 0.0 });
+            let color = state.browser.folder(folder).and_then(|entry| entry.color);
+            let tint = if color.is_some() {
+                theme.folder_ink(color).alpha(if lit { 0.15 } else { 0.09 })
+            } else {
+                theme
+                    .hover
+                    .alpha(if lit { theme.hover.a * 0.75 } else { 0.0 })
+            };
             el().key(format!("{key}-tint-{}", folder.raw()))
                 .pin(
                     Some(depth as f32 * step),
