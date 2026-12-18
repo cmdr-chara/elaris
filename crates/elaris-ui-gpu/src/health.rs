@@ -70,6 +70,7 @@ impl Removal {
             // SAFETY: a fence made on the device's D3D12 interface, only ever read.
             let fence = unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }
                 .and_then(|d| {
+                    // SAFETY: the HAL guard keeps this D3D12 device alive for CreateFence.
                     unsafe {
                         d.raw_device().CreateFence(0, windows::Win32::Graphics::Direct3D12::D3D12_FENCE_FLAG_NONE)
                     }

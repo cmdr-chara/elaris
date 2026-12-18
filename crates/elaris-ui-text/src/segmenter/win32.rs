@@ -182,8 +182,8 @@ fn word_bounds(text: &str, language: &str) -> Option<Vec<usize>> {
     // ICU's warnings are negative (a fallback or default locale, as for every dictionary
     // language) and its failures positive (`U_FAILURE`).
     if it.is_null() || status > 0 {
-        // SAFETY: an iterator ICU made despite the failure is still its to close.
         if !it.is_null() {
+            // SAFETY: an iterator ICU made despite the failure is still its to close.
             unsafe { (icu.close)(it) };
         }
         return None;
