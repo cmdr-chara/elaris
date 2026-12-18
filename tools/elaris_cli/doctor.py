@@ -107,7 +107,7 @@ def findings(*, ui_only: bool) -> list:
         attempt("disk space", _disk, "free some space or run ./elaris clean", required=False),
         attempt("build caches", _incremental_caches, "run ./elaris clean --stale --days 1", required=False),
     ]
-    if not ui_only:
+    if not ui_only and platform.system() != "Windows":
         results += [
             attempt("Ladybird checkout", _submodule, "run git submodule update --init --recursive"),
             attempt(

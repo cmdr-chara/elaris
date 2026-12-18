@@ -173,12 +173,6 @@ UI_LINUX_PACKAGES = {
 }
 
 
-_WINDOWS_ENGINE = (
-    "elaris: the full browser needs Ladybird, which Elaris does not build on Windows yet; "
-    "use the interface-only route, ./elaris setup --ui --run"
-)
-
-
 LINUX_PACKAGES = {
     "apt-get": DEBIAN_PACKAGES,
     "dnf": FEDORA_PACKAGES,
@@ -281,7 +275,7 @@ def install_system_dependencies() -> None:
         return
 
     if system == "Windows":
-        raise SystemExit(_WINDOWS_ENGINE)
+        return install_ui_system_dependencies()
     if system != "Linux":
         raise SystemExit(f"elaris: automatic setup is not supported on {system}; see SETUP.md")
 
@@ -575,7 +569,7 @@ def _ensure_rust_toolchain(channel: str) -> None:
 def verify_system_dependencies() -> None:
     system = platform.system()
     if system == "Windows":
-        raise SystemExit(_WINDOWS_ENGINE)
+        return verify_ui_system_dependencies()
     if system not in {"Darwin", "Linux"}:
         raise SystemExit(f"elaris: setup is supported on macOS and Linux, not {system}")
     if system == "Darwin":
