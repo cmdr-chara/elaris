@@ -655,21 +655,35 @@ fn drain(commands: &Receiver<Command>, mut apply: impl FnMut(Command)) -> bool {
     true
 }
 
-/// The engine thread's side of an [`Engine`] with no thread behind it, for tests to play.
-#[cfg(test)]
-pub(crate) struct FakeEngine {
+/// The receiving side of the browser's command and update channels.
+#[cfg(any(windows, test))]
+pub(crate) struct EngineChannels {
     pub(crate) commands: Receiver<Command>,
     pub(crate) updates: Sender<Update>,
 }
 
 #[cfg(test)]
+pub(crate) type FakeEngine = EngineChannels;
+
+#[cfg(any(windows, test))]
 impl Engine {
+    #[cfg(test)]
     /// Plays the engine thread restarting Ladybird.
     pub(crate) fn fake_restart(&self) {
         self.updates.restarts.fetch_add(1, Ordering::AcqRel);
     }
 
+    #[cfg(test)]
     pub(crate) fn fake() -> (Self, FakeEngine) {
+        Self::channels()
+    }
+
+    #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+    pub(crate) fn wake_ui_for_commands(&self) {
+        let _ = self.wake.set(Box::new(wake_all_windows));
+    }
+
+    pub(crate) fn channels() -> (Self, EngineChannels) {
         let (commands, received) = std::sync::mpsc::channel();
         let (sender, updates) = std::sync::mpsc::channel();
         let engine = Self {
@@ -686,11 +700,11 @@ impl Engine {
             }),
             wake: Wake::default(),
         };
-        let fake = FakeEngine {
+        let channels = EngineChannels {
             commands: received,
             updates: sender,
         };
-        (engine, fake)
+        (engine, channels)
     }
 }
 

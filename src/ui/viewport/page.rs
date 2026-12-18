@@ -308,7 +308,11 @@ pub(super) fn page(
         });
 
     #[cfg(not(feature = "ladybird-bridge"))]
-    let page = page.child(ui_only_badge(theme));
+    let page = if state.browser.engine_ready() {
+        page
+    } else {
+        page.child(ui_only_badge(theme))
+    };
 
     page
 }
