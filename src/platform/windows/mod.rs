@@ -7,4 +7,4 @@ pub(crate) mod termination;
 #[cfg(not(feature = "ladybird-bridge"))]
 mod webview;
 #[cfg(not(feature = "ladybird-bridge"))]
-pub(crate) use webview::{close_window, connect, poll};
+pub(crate) use webview::{close_window, connect, focus_chrome, poll};

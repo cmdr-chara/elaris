@@ -3,6 +3,7 @@
 //! WebView2 controllers and callbacks belong to the window thread. Drain the usual engine
 //! channels there, sharing one environment between the windows of a profile.
 mod events;
+mod favicon;
 mod view;
 
 use std::cell::{OnceCell, RefCell};
@@ -123,6 +124,16 @@ pub(crate) fn close_window(window: u64) {
             !runtime.windows.is_empty()
         });
     });
+}
+
+pub(crate) fn focus_chrome(window_id: u64) {
+    if let Some(window) = crate::app::native_window(window_id) {
+        let _ = window.with_raw_handle(|handle| {
+            if let RawWindowHandle::Win32(raw) = handle.as_raw() {
+                view::focus_parent(HWND(raw.hwnd.get() as _));
+            }
+        });
+    }
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
@@ -256,6 +267,9 @@ impl Page {
 fn page_bounds(state: &AppState, panes: &[Option<TabId>], id: TabId) -> Option<RECT> {
     // Child HWNDs sit above the compositor. Yield to browser panels while they take input.
     if state.omnibox.open
+        || (state.spaces_ui.menu_open && state.sidebar.collapsed)
+        || state.spaces_ui.editor.is_some()
+        || state.feedback.open
         || state.tab_switcher.is_some()
         || state.toolbar_customize.is_some()
         || state.context_menu().is_some()
@@ -295,4 +309,28 @@ fn device_rect([x, y, width, height]: [f32; 4], scale: f32) -> Option<RECT> {
         bottom: pixel(y + height),
     };
     (rect.left < rect.right && rect.top < rect.bottom).then_some(rect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webview_stays_visible_beside_the_space_menu_but_yields_to_overlays() {
+        let mut state = AppState::new(Some("https://example.com"));
+        state.split_rect = [260.0, 6.0, 690.0, 620.0];
+        let tab = state.browser.active_tab().unwrap().id();
+        let bounds = |state: &AppState| page_bounds(state, &[Some(tab)], tab);
+        assert!(bounds(&state).is_some());
+        state.spaces_ui.menu_open = true;
+        assert!(bounds(&state).is_some());
+        state.sidebar.collapsed = true;
+        assert!(bounds(&state).is_none());
+        state.sidebar.collapsed = false;
+        state.spaces_ui.menu_open = false;
+        state.open_space_editor(Some(state.browser.active_space()), &mut Tx::default());
+        assert!(bounds(&state).is_none());
+        state.close_space_editor();
+        assert!(bounds(&state).is_some());
+    }
 }

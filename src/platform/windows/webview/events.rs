@@ -34,6 +34,7 @@ pub(super) fn listen(
         move |update| send(Update::Tab(id, update))
     };
     let mut token = 0;
+    super::favicon::listen(web, tab.clone());
     // SAFETY: registrations and callbacks run on the controller's STA. Each getter writes a
     // fresh COM string, transferred once to take_pwstr. Close releases all registrations.
     unsafe {

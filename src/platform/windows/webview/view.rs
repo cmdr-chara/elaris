@@ -31,6 +31,16 @@ pub(super) struct View {
     actions: Receiver<Action>,
 }
 
+/// Return keyboard input to the browser only if one of its own child windows has it.
+pub(super) fn focus_parent(hwnd: HWND) {
+    // SAFETY: the caller holds the live window on its owning UI thread.
+    unsafe {
+        if IsChild(hwnd, GetFocus()).as_bool() {
+            let _ = SetFocus(Some(hwnd));
+        }
+    }
+}
+
 impl View {
     pub(super) fn create(
         env: &ICoreWebView2Environment10,
@@ -88,8 +98,8 @@ impl View {
             }
             if let Some(rect) = bounds {
                 self.controller.SetBounds(rect)?;
-            } else if IsChild(hwnd, GetFocus()).as_bool() {
-                let _ = SetFocus(Some(hwnd));
+            } else {
+                focus_parent(hwnd);
             }
             self.controller.SetIsVisible(bounds.is_some())?;
             self.bounds.set(bounds);
