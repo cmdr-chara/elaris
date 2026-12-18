@@ -253,6 +253,7 @@ fn render_exact_reference(
     out
 }
 
+#[expect(clippy::too_many_arguments, reason = "test harness mirrors run_drag_frame inputs")]
 fn run_one_drag_step<S: 'static>(
     sync: &mut DragResizeSync,
     gpu: &Gpu,
@@ -429,8 +430,8 @@ fn capacited_drag_target_matches_normal_across_overlay_layer_blur_cache_and_arme
             let expected = render_exact_reference(&gpu, &mut renderer, app.rt.core_mut(), size, format);
             let diff_pixels = seam
                 .last_pixels
-                .chunks_exact(4)
-                .zip(expected.chunks_exact(4))
+                .as_chunks::<4>().0.iter()
+                .zip(expected.as_chunks::<4>().0)
                 .filter(|(a, b)| a != b)
                 .count();
             assert_eq!(
