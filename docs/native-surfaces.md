@@ -52,14 +52,9 @@ material behind an Elaris element. It does not let a material view sample browse
 that wgpu layer and then place Elaris-rendered children above the material: Core Animation's
 ordering puts those pixels above the material view.
 
-The macOS Omnibox glass path therefore uses a transparent, noninteractive child panel to mirror
-the Elaris-rendered controls while the actual interactive elements remain in the browser window.
-This provides native backdrop sampling and avoids a second browser state, but it does create a
-separate native panel and keeps two render copies. It is not an embedded `NSGlassEffectView`
-host, and it should not be presented as one. Downloads now uses a keyed embedded glass subtree in
-the main browser window; its dimming scrim remains in the parent rendering pass. The Omnibox still
-uses the mirror until its input, focus, menus, and native stacking have been validated on this
-host.
+The centred Omnibox (including its editor and results) and Downloads use keyed embedded
+glass. Their scrims, focus, input and accessibility stay in the main window. They do not
+need a mirror window or a second browser runtime.
 
 `LayerHost` proves that Elaris UI can render genuine components—including layout and input
 handlers—into an externally provided Metal layer. The current API creates an independent runtime,
@@ -99,6 +94,12 @@ axis-aligned subtrees in back-to-front Elaris paint order. Their rectangular bou
 native draw. Ancestor clipping and interleaving with GPU siblings are outside this API.
 Use disjoint rectangles where pointer targets or fallback content could overlap. The wrapper
 passes hit testing through so Elaris still determines hover, scroll, focus and accessibility.
+
+Edit Space uses the centered dialog and an anchored `Tx::popup_menu` on macOS.
+AppKit tracks that menu above native surfaces, including glass. On platforms without
+native menus the picker and its dismissal layer follow the panel inside the dialog's
+focus scope. Escape and outside presses dismiss the picker before the dialog.
+
 The backend uses AppKit's `contentView` for the Metal child. A future `NSHostingView` could use
 the same parent attachment and geometry while supplying its own content view and responder
 routing. It would need separate rules for native hit-testing and accessibility ownership.
@@ -115,17 +116,26 @@ panels hidden, both visible at rest, and after repeated open/close cycles using 
 performance diagnostics. The project owner confirmed refraction, text and button input on
 the original prototype. Repeat those checks on this revision to validate the new frame order.
 
-Downloads uses `cx.native_glass("downloads-panel", radius, panel)` only when macOS Liquid Glass is
-enabled and system reduced transparency is off. Its keyed host supplies `NSGlassEffectView` on
-supported systems and `NSVisualEffectView` on older systems. During hosted capture, the framework
-omits the root fill, material, border, and shadows so the AppKit glass provides the panel surface;
-the regular parent pass keeps the authored themed fallback if host creation fails. The parent-pass
-dismissal scrim remains interactive at reduced opacity so it does not needlessly darken the native
-glass backdrop. Native appearance and lifecycle validation on this browser build remains pending.
-Before migrating Omnibox, validate editing, marked text, VoiceOver, and menus. Move associated
-suggestions into the hosted subtree where they must appear above glass, then remove the mirror only
-after behavior matches the shipping path. No visual or resource measurements have been collected
-for this browser integration.
+### Glass above a web page
+
+Ordinary `cx.native_glass` rejects a panel that intersects a page surface. A topmost
+Omnibox or Downloads panel can use `cx.native_glass_overlay`: the page layer stays below
+the main Metal layer, and the hosted AppKit view sits above both. When the kit draws a
+higher overlay (such as a menu or prompt), keep the panel in the parent pass so the higher
+overlay stays visible. Glass off and Reduce Transparency also use the themed parent pass.
+This does not change inline address editing or allow a surface inside the captured subtree.
+
+Check on a physical Mac before shipping:
+
+- On macOS 26 or newer, scroll a contrasting live page behind both panels with Glass on.
+  Check refraction over the real page and sidebar; compare with the debug fallback
+  `ELARIS_REMOTE_LAYERS=0`. Verify the embedded host, not just a system material in a test.
+- Resize, switch scales, enter fullscreen and repeatedly open, dismiss and hide the window.
+  Check corners, caret, result clipping, stale frames and removal of each host.
+- Check marked text, keyboard navigation, VoiceOver, outside clicks, Escape, and a menu
+  or permission prompt above the panel. No duplicate input, leaked clicks or hidden prompts.
+- Toggle Glass, Reduce Transparency and Reduce Motion. Check the older macOS visual-effect
+  fallback separately. Headless tests cannot certify native sampling or animation smoothness.
 
 ## Native controls and layout boundary
 

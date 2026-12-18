@@ -280,33 +280,13 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         | SettingsChange::KeyBindings(_) => unreachable!("lists and tables are saved above"),
         SettingsChange::PageZoom(value) => ("pages", "zoom", value.to_string()),
         SettingsChange::Autoplay(value) => ("pages", "autoplay", value.key().to_owned()),
-        SettingsChange::TabLayout(value) => {
-            ("appearance", "tab_layout", value.config_key().to_owned())
-        }
         SettingsChange::AddressBar(value) => {
             ("appearance", "address_bar", value.config_key().to_owned())
         }
-        SettingsChange::CompactTabs(value) => ("appearance", "compact_tabs", value.to_string()),
         SettingsChange::Font(value) => ("appearance", "font", value.clone()),
         SettingsChange::CollapsedToolbar(value) => {
             ("appearance", "collapsed_toolbar", value.to_string())
         }
-        SettingsChange::OpenTabOnStartup(value) => {
-            ("appearance", "open_tab_on_startup", value.to_string())
-        }
-        SettingsChange::ShowTabStripWhenEmpty(value) => {
-            ("appearance", "show_tab_strip_when_empty", value.to_string())
-        }
-        SettingsChange::HorizontalAddressBarFullWidth(value) => (
-            "appearance",
-            "horizontal_address_bar_full_width",
-            value.to_string(),
-        ),
-        SettingsChange::HorizontalFullPinnedTabs(value) => (
-            "appearance",
-            "horizontal_full_pinned_tabs",
-            value.to_string(),
-        ),
         SettingsChange::SidebarSide(value) => {
             ("appearance", "sidebar_side", value.config_key().to_owned())
         }
@@ -321,17 +301,30 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         SettingsChange::PinnedRestoreHome(value) => {
             ("pinned_tabs", "restore_pinned_page", value.to_string())
         }
+        SettingsChange::ConfirmFolderDelete(value) => {
+            ("general", "confirm_folder_delete", value.to_string())
+        }
+        SettingsChange::ShowSpaceName(value) => {
+            ("appearance", "show_space_name", value.to_string())
+        }
         SettingsChange::PinnedOtherSitesInNewTab(value) => {
             ("pinned_tabs", "other_sites_in_new_tab", value.to_string())
         }
-        SettingsChange::BookmarksBar(value) => ("appearance", "bookmarks_bar", value.to_string()),
         SettingsChange::SidebarWidth(value) => ("appearance", "sidebar_width", value.to_string()),
+        SettingsChange::FeedbackBarDismissed(value) => {
+            ("appearance", "feedback_bar_dismissed", value.to_string())
+        }
         SettingsChange::SidebarCollapsed(value) => {
             ("appearance", "sidebar_collapsed", value.to_string())
         }
         SettingsChange::PageStyle(value) => {
             ("appearance", "page_style", value.config_key().to_owned())
         }
+        SettingsChange::CompactToolbarStyle(value) => (
+            "appearance",
+            "compact_toolbar_style",
+            value.config_key().to_owned(),
+        ),
         SettingsChange::WindowDecorations(value) => {
             ("linux", "decorations", value.config_key().to_owned())
         }
@@ -399,20 +392,17 @@ pub fn write_change(path: &Path, change: &SettingsChange) -> Result<(), String> 
         || key == "grain_enabled"
         || key == "reduce_motion"
         || key == "force_dark"
-        || key == "bookmarks_bar"
         || key == "sidebar_collapsed"
-        || key == "compact_tabs"
+        || key == "feedback_bar_dismissed"
         || key == "collapsed_toolbar"
         || key == "hide_idle_button"
-        || key == "open_tab_on_startup"
-        || key == "show_tab_strip_when_empty"
-        || key == "horizontal_address_bar_full_width"
-        || key == "horizontal_full_pinned_tabs"
         || key == "show_dock_tag"
         || key == "rune_compositor"
         || key == "all_titles"
         || key == "restore_pinned_page"
         || key == "other_sites_in_new_tab"
+        || key == "confirm_folder_delete"
+        || key == "show_space_name"
     {
         Value::from(value == "true")
     } else if matches!(
@@ -566,7 +556,7 @@ fn set_value(table: &mut Table, key: &str, mut new_value: Value) {
     }
 }
 
-pub(super) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

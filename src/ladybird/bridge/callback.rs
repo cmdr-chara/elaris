@@ -34,6 +34,7 @@ pub(super) struct RawEvent {
     has_total_match_count: i32,
     width: i32,
     height: i32,
+    extension_menus: *const c_char,
 }
 
 const HISTORY_BACK: i32 = 1;
@@ -43,7 +44,6 @@ const SELECTED_TEXT: i32 = 14;
 
 pub(super) type EventCallback = unsafe extern "C" fn(*mut c_void, *const RawEvent);
 
-#[cfg(elaris_session_probes)]
 #[derive(Default)]
 pub(super) struct SessionDownloads {
     pub(super) owners: std::collections::HashMap<
@@ -56,7 +56,6 @@ pub(super) struct SessionDownloads {
     >,
 }
 
-#[cfg(elaris_session_probes)]
 impl SessionDownloads {
     fn update(
         &mut self,
@@ -79,7 +78,6 @@ impl SessionDownloads {
 }
 
 pub(super) struct CallbackState {
-    #[cfg(elaris_session_probes)]
     pub(super) downloads: SessionDownloads,
     pub(super) callback: Box<dyn FnMut(u64, Event)>,
     pub(super) panicked: bool,
@@ -131,6 +129,13 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                     can_enter_picture_in_picture: raw.value & 32 != 0,
                     in_picture_in_picture: raw.value & 64 != 0,
                 }),
+                extensions: if raw.extension_menus.is_null() {
+                    Vec::new()
+                } else {
+                    // SAFETY: The bridge lends this string for the duration of the callback.
+                    let json = unsafe { CStr::from_ptr(raw.extension_menus) }.to_string_lossy();
+                    crate::ladybird::ExtensionMenu::parse_list(&json)
+                },
                 selection: if raw.selection.is_null() {
                     String::new()
                 } else {
@@ -142,6 +147,10 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             }),
             9 => Event::Clipboard(text),
             10 => Event::ImeCaret((raw.value != 0).then_some(raw.caret)),
+            45 | 46 => match extension_event(raw, text) {
+                Some(event) => event,
+                None => return,
+            },
             44 => Event::PointerLock(raw.value != 0),
             11 => Event::NavigationCommitted(text),
             15 => Event::Peek {
@@ -269,12 +278,22 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
             },
             41 => Event::SourceTab {
                 request: raw.request_id,
+                activate: raw.value != 0,
             },
             42 => Event::ContextImage(copy_bitmap(raw, None)),
+            47 => Event::ExtensionSize {
+                width: u32::try_from(raw.value).unwrap_or_default(),
+                height: u32::try_from(raw.request_id).unwrap_or_default(),
+            },
+            28 if raw.value == 2 => Event::ExtensionPopup {
+                name: text,
+                request: raw.request_id,
+            },
             28 => Event::Popup {
                 request: raw.request_id,
                 activate: raw.value != 0,
             },
+            48 => Event::Activate,
             29 => Event::PopupClosed,
             32 => match crate::ladybird::AccessibilityEvent::parse(raw.value, &text) {
                 Some(event) => Event::Accessibility(event),
@@ -310,13 +329,8 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
                 // the default profile's history, and only by the identity-less path below.
                 let session = std::num::NonZeroU64::new(raw.request_id)
                     .map(elaris_core::context::NativeSessionId);
-                #[cfg(elaris_session_probes)]
                 if let Some(session) = session {
                     state.downloads.update(session, raw.download_id, status);
-                }
-                #[cfg(not(elaris_session_probes))]
-                if session.is_some() {
-                    return;
                 }
                 let filename = if raw.selection.is_null() {
                     "download".to_owned()
@@ -379,6 +393,31 @@ pub(super) unsafe extern "C" fn dispatch(context: *mut c_void, raw: *const RawEv
         (state.callback)(raw.view_id, event);
     }));
     state.panicked |= result.is_err();
+}
+
+fn extension_event(raw: &RawEvent, text: String) -> Option<Event> {
+    use crate::ladybird::{ExtensionButton, ExtensionPrompt, ExtensionPromptKind};
+    if raw.kind == 45 {
+        return Some(Event::Extension((raw.request_id != 0).then(|| {
+            ExtensionButton {
+                serial: raw.request_id,
+                name: text,
+                enabled: raw.value != 0,
+                icon: copy_bitmap(raw, Some(256)),
+            }
+        })));
+    }
+    let kind = match raw.value {
+        0 => return Some(Event::ExtensionPrompt(None)),
+        3 => ExtensionPromptKind::Permission,
+        4 => ExtensionPromptKind::Notice,
+        _ => return None,
+    };
+    Some(Event::ExtensionPrompt(Some(ExtensionPrompt {
+        token: raw.request_id,
+        kind,
+        message: text,
+    })))
 }
 
 fn copy_favicon(raw: &RawEvent) -> Option<Favicon> {
@@ -461,7 +500,6 @@ mod tests {
     use super::{CallbackState, RawEvent, copy_favicon, copy_snapshot, dispatch};
     use std::ffi::c_void;
 
-    #[cfg(elaris_session_probes)]
     #[test]
     fn native_session_leases_scope_equal_download_ids() {
         use super::{DownloadStatus, SessionDownloads};
@@ -519,6 +557,7 @@ mod tests {
             has_total_match_count: 0,
             width: 0,
             height: 0,
+            extension_menus: std::ptr::null(),
         }
     }
 
@@ -537,7 +576,6 @@ mod tests {
                     reply.set(Some((revision, edge_color)));
                 }
             }),
-            #[cfg(elaris_session_probes)]
             downloads: Default::default(),
             panicked: false,
         };
@@ -576,7 +614,6 @@ mod tests {
     fn callback_panics_are_contained_at_the_ffi_boundary() {
         let mut state = CallbackState {
             callback: Box::new(|_, _| panic!("callback regression test")),
-            #[cfg(elaris_session_probes)]
             downloads: Default::default(),
             panicked: false,
         };
@@ -604,6 +641,7 @@ mod tests {
             has_total_match_count: 0,
             width: 0,
             height: 0,
+            extension_menus: std::ptr::null(),
         };
         // SAFETY: Both pointers reference stack values that remain alive through the callback.
         unsafe {

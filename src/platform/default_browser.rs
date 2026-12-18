@@ -6,8 +6,17 @@
 use super::linux::default_browser as platform;
 #[cfg(target_os = "macos")]
 use super::macos::default_browser as platform;
-#[cfg(windows)]
-use super::windows::default_browser as platform;
+
+#[cfg(target_os = "windows")]
+mod platform {
+    pub(super) fn is_default() -> Option<bool> {
+        None
+    }
+
+    pub(super) fn make_default() -> Result<(), String> {
+        Err("The Windows UI-only build cannot register as a default browser.".to_owned())
+    }
+}
 
 /// Whether Elaris is the default web browser, or `None` when the system cannot say.
 pub(crate) fn is_default() -> Option<bool> {

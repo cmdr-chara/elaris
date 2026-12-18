@@ -98,12 +98,11 @@ impl History {
         if !is_history_url(url) {
             return Ok(false);
         }
-        let title = if title.is_empty() { url } else { title };
         self.connection.execute(
             "INSERT INTO history (url, title, last_visited, visit_count)
-             VALUES (?1, ?2, ?3, 1)
+             VALUES (?1, CASE WHEN ?2 = '' THEN ?1 ELSE ?2 END, ?3, 1)
              ON CONFLICT(url) DO UPDATE SET
-                 title = CASE WHEN excluded.title = '' THEN history.title ELSE excluded.title END,
+                 title = CASE WHEN ?2 = '' THEN history.title ELSE excluded.title END,
                  last_visited = excluded.last_visited,
                  visit_count = history.visit_count + 1",
             params![url, title, last_visited],
@@ -344,6 +343,25 @@ mod tests {
             .expect("entry exists");
         assert_eq!(entry.title, "Example");
         assert_eq!(entry.visit_count, 2);
+    }
+
+    #[test]
+    fn a_visit_without_a_title_keeps_the_saved_title() {
+        let temp = TempDir::new();
+        let history = History::open(&temp.file()).expect("open history");
+        history
+            .record_visit_at("https://example.com/", "Example", 10)
+            .unwrap();
+        history
+            .record_visit_at("https://example.com/", "", 20)
+            .unwrap();
+        let entry = history.entry("https://example.com/").unwrap().unwrap();
+        assert_eq!(entry.title, "Example");
+        assert_eq!(entry.visit_count, 2);
+
+        let url = "https://untitled.example/";
+        history.record_visit_at(url, "", 30).unwrap();
+        assert_eq!(history.entry(url).unwrap().unwrap().title, url);
     }
 
     #[test]

@@ -8,6 +8,7 @@ include("${ELARIS_BRIDGE_DIR}/Peek.cmake")
 function(elaris_add_ladybird_bridge)
     elaris_patch_ladybird(peek
         Libraries/LibWeb/DOM/Element.cpp
+        Libraries/LibWeb/DOM/Node.cpp
         Libraries/LibWeb/Page/EventHandler.cpp
         Libraries/LibWebView/WebContentPage.cpp
         Libraries/LibWebView/ViewImplementation.h
@@ -15,15 +16,24 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/WorkerAgentManager.cpp
         Libraries/LibWebView/WorkerAgentManager.h
         Libraries/LibWebView/WebWorkerClient.cpp
-        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session session-policies-network)
-    elaris_patch_ladybird(color-picker-cancel Libraries/LibWeb/HTML/HTMLInputElement.cpp)
+        THEN passkey-ceremony-succeeded session-broadcast view-session-header download-session session-policies-network extension-resources extension-sandboxed-resources)
+    # Only the default session owns the profile's extension registry.
+    elaris_patch_ladybird(extension-sessions
+        Libraries/LibWebView/ExtensionContentScripts.cpp
+        Libraries/LibWebView/ExtensionTabs.cpp
+        Libraries/LibWebView/ExtensionWebNavigation.cpp
+        Libraries/LibWebView/ExtensionWebRequests.cpp
+        Libraries/LibWebView/WebUI/ExtensionsUI.cpp)
+    # A frame of an extension stays transparent over a page of another color scheme, as its prompts and icons expect.
+    elaris_patch_ladybird(extension-frame-canvas Libraries/LibWeb/Painting/PaintingRustBridge.cpp)
     elaris_patch_ladybird(file-picker-document Libraries/LibWeb/Page/Page.cpp)
     elaris_patch_ladybird(external-url-host
         Libraries/LibWebView/ViewImplementation.cpp
         Libraries/LibWebView/HeadlessWebView.cpp
         Libraries/LibWebView/HeadlessWebView.h
         THEN view-session save-session session-policies-view)
-    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp)
+    # The audio and camera servers get the platform devices, not the synthetic ones a manual headless view would pick.
+    elaris_patch_ladybird(audio-output Libraries/LibWebView/HelperProcess.cpp THEN camera-source)
     # Tells the host whether a wheel event scrolled sideways, so a sideways swipe over a scroller does not go back.
     elaris_patch_ladybird(wheel-scroll-result
         Libraries/LibWebCommon/Page/EventResult.h
@@ -49,7 +59,7 @@ function(elaris_add_ladybird_bridge)
         Libraries/LibWebView/BrowsingSession.h
         Libraries/LibWebView/FileDownloader.cpp
         Libraries/LibWebView/FileDownloader.h
-        THEN renderer-session persistent-session session-permissions session-downloader session-policies)
+        THEN renderer-session persistent-session session-permissions session-downloader session-policies extension-registry)
     elaris_patch_ladybird_ipc(accessibility-text-selection-ipc Services/WebContent/WebContentServer.ipc)
     elaris_patch_ladybird(accessibility-text-selection
         Services/WebContent/ConnectionFromClient.cpp
@@ -174,9 +184,10 @@ function(elaris_add_ladybird_bridge)
         else()
             target_link_libraries(elaris_session_probes PRIVATE SQLite::SQLite3)
         endif()
+        # The shipped library carries no test-only exports.
         add_test(NAME elaris_ladybird_admission COMMAND "${CMAKE_NM}" -g $<TARGET_FILE:elaris_ladybird>)
         set_tests_properties(elaris_ladybird_admission PROPERTIES
-            PASS_REGULAR_EXPRESSION "elaris_ladybird_create_view"
+            PASS_REGULAR_EXPRESSION "elaris_ladybird_open_session_at"
             FAIL_REGULAR_EXPRESSION "elaris_ladybird_test_")
         add_executable(elaris_ladybird_smoke "${ELARIS_BRIDGE_DIR}/tests/smoke.cpp")
         target_compile_features(elaris_ladybird_smoke PRIVATE cxx_std_20)
@@ -223,6 +234,9 @@ function(elaris_add_ladybird_bridge)
                 "${CMAKE_BINARY_DIR}/elaris-download-smoke"
         )
         if(APPLE)
+            # The aggregate smoke launches a fresh engine for each persistent-session and worker phase.
+            # Allow for macOS helper startup and idle worker shutdown without changing operation deadlines.
+            set_tests_properties(elaris_ladybird_download_smoke PROPERTIES TIMEOUT 360)
             set_tests_properties(elaris_ladybird_download_smoke elaris_ladybird_session_tls PROPERTIES
                 ENVIRONMENT "DYLD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/lib:${ELARIS_VCPKG_PREFIX}/lib")
         elseif(UNIX)
@@ -282,11 +296,16 @@ function(elaris_add_ladybird_bridge)
             set_property(TARGET elaris_ladybird_engine_features APPEND PROPERTY BUILD_RPATH "${ELARIS_VCPKG_PREFIX}/lib")
             target_link_options(elaris_ladybird_engine_features PRIVATE "-Wl,-rpath,${ELARIS_VCPKG_PREFIX}/lib")
         endif()
+        set(extension_fixture "${CMAKE_BINARY_DIR}/elaris-fixture.xpi")
+        add_custom_command(TARGET elaris_ladybird_engine_features POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E tar cf "${extension_fixture}" --format=zip manifest.json popup.html popup.js frame.html frame.js inner.html inner.js icon.png
+            WORKING_DIRECTORY "${ELARIS_BRIDGE_DIR}/tests/extension")
         add_test(NAME elaris_ladybird_engine_features
             COMMAND elaris_ladybird_engine_features
                 "${LADYBIRD_SOURCE_DIR}/Base/res"
                 "${CMAKE_BINARY_DIR}/elaris-engine-features-profile"
                 "${ELARIS_BRIDGE_DIR}/tests/sample.pdf"
+                "${extension_fixture}"
         )
         if(APPLE)
             set_tests_properties(elaris_ladybird_engine_features PROPERTIES

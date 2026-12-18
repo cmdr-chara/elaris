@@ -57,17 +57,15 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     if state.browser.fullscreen_tab().is_some() {
         return [0.0, 0.0];
     }
-    let inset = if state.horizontal_tabs() {
-        state.page_inset().min(theme::HORIZONTAL_VIEWPORT_INSET)
-    } else {
-        state.page_inset()
-    };
+    let inset = state.page_inset();
     let left = if state.sidebar.collapsed || state.sidebar_on_right() {
         inset
     } else {
         state.sidebar.width
     };
-    let top = if header_above_page(state) {
+    let top = if state.compact_toolbar() {
+        inset + super::toolbar::reserved_height(state)
+    } else if header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
         inset
@@ -79,16 +77,7 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
         );
         [x, y]
     });
-    if state.horizontal_tabs() {
-        [
-            inset + offset[0],
-            crate::ui::bookmarks::horizontal_chrome_height(state)
-                + crate::ui::bookmarks::horizontal_page_gap(state)
-                + offset[1],
-        ]
-    } else {
-        [left + offset[0], top + offset[1]]
-    }
+    [left + offset[0], top + offset[1]]
 }
 
 /// How far the focused pane's right edge sits inside the split's, for overlays pinned to the

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import call, patch
 
 from cli import parser
+from elaris_cli import project
 from elaris_cli.project import _run_macos_bundle, _run_with_live_log
 
 
@@ -112,6 +113,23 @@ class RunVerboseTests(unittest.TestCase):
 
 
 class MacBundleLaunchTests(unittest.TestCase):
+    def test_development_launch_runs_bundle_executable_without_open(self) -> None:
+        url = "https://example.test/"
+        args = parser().parse_args(["run", url])
+        with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ"):
+            root = Path(directory)
+            executable = root / "ElarisDev.app/Contents/MacOS/elaris"
+            with patch.object(project, "ROOT", root), patch.object(sys, "platform", "darwin"), \
+                patch.object(project, "sync_workspace_lockfile"), \
+                patch.object(project, "_development_engine", return_value=(None, True)), \
+                patch.object(project, "_run_artifacts_are_current", return_value=True), \
+                patch.object(project, "bridge_lib_dir", return_value=directory), \
+                patch.object(project.packaging, "macos_app_bundle", return_value=executable), \
+                patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+                project.launch(args)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args.args[0], (str(executable), url))
+
     def test_non_verbose_fallback_preserves_launch_services_diagnostics(self) -> None:
         launch_services = ("open", "-W", "-a", "Elaris.app")
         direct = ("Elaris",)

@@ -45,7 +45,7 @@ def pin(args: argparse.Namespace) -> None:
 
 
 def register_commands(commands) -> None:
-    command = commands.add_parser("pin", help="Pin Ladybird to its checkout or to an upstream ref")
+    command = commands.add_parser("pin", help="Pin Ladybird to its checkout or an upstream ref")
     command.add_argument(
         "--ladybird",
         metavar="REF",

@@ -101,6 +101,7 @@ impl TextSystem {
             layout_ids: LayoutIds::default(),
             families: (String::new(), String::new()),
             chosen: 0,
+            window_families: false,
             language: None,
             language_epoch: 0,
             faces_taken: 0,

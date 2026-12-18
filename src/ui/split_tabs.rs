@@ -63,7 +63,7 @@ pub(crate) fn units(state: &AppState, section: TabSection, items: &[PreviewItem]
     }
     let tabs: HashMap<_, _> = state
         .browser
-        .tabs()
+        .shown_tabs()
         .iter()
         .map(|tab| (tab.id(), tab))
         .collect();
@@ -253,11 +253,7 @@ pub(crate) fn folded_close(state: &AppState, tab: &Tab, theme: &Theme) -> Option
 pub(crate) fn close_badge(state: &AppState, id: TabId, theme: &Theme) -> El {
     let key = format!("close-{}", id.raw());
     let hovered =
-        crate::ui::components::hover_highlight::hovered(state, &format!("tab-{}", id.raw()))
-            || crate::ui::components::hover_highlight::hovered(
-                state,
-                &crate::ui::horizontal_tabs::key(id),
-            );
+        crate::ui::components::hover_highlight::hovered(state, &format!("tab-{}", id.raw()));
     let size = theme::SPLIT_CLOSE_BADGE;
     let reach = -5.0;
     el().key(key)
@@ -291,7 +287,7 @@ pub(crate) fn back_badge(state: &AppState, id: TabId, size: f32, theme: &Theme) 
         .radius(size / 2.0)
         .fill(theme.accent)
         .border(theme::SPLIT_BADGE_RING, theme.window)
-        .child(icon(&icons::BACK, size * 0.6).color(theme.window))
+        .child(icon(&icons::RETURN, size * 0.6).color(theme.window))
         .label("Back to pinned page")
         .help("Back to pinned page")
         .scale(if grown { 1.2 } else { 1.0 })
@@ -331,7 +327,7 @@ mod tests {
     #[test]
     fn no_splits_keep_every_preview_item_in_order() {
         let mut state = AppState::new(Some("https://first.example/"));
-        let first = state.browser.tabs()[0].id();
+        let first = state.browser.shown_tabs()[0].id();
         let second = state.browser.open_tab("second.example").unwrap();
         let items = [
             PreviewItem::DropSlot(second, true),
@@ -357,7 +353,7 @@ mod tests {
     #[test]
     fn grouped_units_keep_preview_order_and_leave_drag_slots_separate() {
         let mut state = AppState::new(Some("https://first.example/"));
-        let first = state.browser.tabs()[0].id();
+        let first = state.browser.shown_tabs()[0].id();
         let second = state.browser.open_tab("second.example").unwrap();
         let third = state.browser.open_tab("third.example").unwrap();
         state.browser.begin_split(first, 0);

@@ -175,6 +175,22 @@ fn bulk_close_waits_for_every_page_and_cancels_without_removing_tabs() {
 }
 
 #[test]
+fn split_selection_excludes_tabs_moved_to_another_space() {
+    let mut state = AppState::new(Some("one.example"));
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("two.example").unwrap();
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    state.tab_selection = vec![first, second];
+    assert_eq!(state.splittable_selection(), Some(vec![first, second]));
+
+    assert!(state.browser.move_tab_to_space(second, work));
+    assert_eq!(state.splittable_selection(), None);
+    state.split_selected_tabs();
+    assert!(state.browser.displayed_split().is_none());
+    assert_eq!(state.browser.active_tab().map(Tab::id), Some(first));
+}
+
+#[test]
 fn ctrl_clicked_tabs_split_from_the_context_menu() {
     use elaris_ui::PhysicalInput;
 
@@ -462,16 +478,31 @@ fn an_engine_restart_while_a_page_decides_on_leaving_keeps_the_tab() {
 }
 
 /// Picks `label` from the context menu of tab `tab`'s sidebar row.
-fn pick_tab_menu_item(runtime: &mut elaris_ui::Runtime<AppState>, tab: TabId, label: &str) {
+fn pick_tab_submenu_item(
+    runtime: &mut elaris_ui::Runtime<AppState>,
+    tab: TabId,
+    submenu: &str,
+    label: &str,
+) {
     let center = |runtime: &elaris_ui::Runtime<AppState>,
                   pick: &dyn Fn(&elaris_ui::ElementInfo) -> bool| {
-        let [x, y, w, h] = runtime.elements().into_iter().find(pick).unwrap().rect;
+        let [x, y, w, h] = runtime
+            .elements()
+            .into_iter()
+            .find(|node| !node.exiting && pick(node))
+            .unwrap()
+            .rect;
         [x + w / 2.0, y + h / 2.0]
     };
     let key = format!("tab-{}", tab.raw());
     let [x, y] = center(runtime, &|node| node.key.as_deref() == Some(key.as_str()));
     runtime.secondary_down(x, y);
     runtime.secondary_up(x, y);
+    for frame in 1..30 {
+        runtime.frame(frame as f64 * 0.016);
+    }
+    let [sx, sy] = center(runtime, &|node| node.label.as_deref() == Some(submenu));
+    runtime.pointer_move(sx, sy);
     for frame in 1..30 {
         runtime.frame(frame as f64 * 0.016);
     }
@@ -501,12 +532,12 @@ fn split_left_and_right_add_a_pane_below_the_limit() {
     );
     runtime.frame(0.0);
 
-    pick_tab_menu_item(&mut runtime, third, "Split Right");
+    pick_tab_submenu_item(&mut runtime, third, "Split View", "Split Right");
     assert_eq!(
         runtime.state.browser.visible_tabs(),
         [Some(first), Some(second), Some(third)]
     );
-    pick_tab_menu_item(&mut runtime, fourth, "Split Left");
+    pick_tab_submenu_item(&mut runtime, fourth, "Split View", "Split Left");
     assert_eq!(
         runtime.state.browser.visible_tabs(),
         [Some(fourth), Some(first), Some(second), Some(third)]
@@ -585,7 +616,7 @@ fn closing_or_removing_a_middle_pane_keeps_the_split() {
         elaris_ui::Env::new(false, 1.0),
     );
     runtime.frame(0.0);
-    pick_tab_menu_item(&mut runtime, b, "Remove Pane");
+    pick_tab_submenu_item(&mut runtime, b, "Split View", "Remove Pane");
     assert_eq!(runtime.state.browser.visible_tabs(), [Some(a), Some(c)]);
     assert!(runtime.state.browser.tab(b).is_some());
 }
@@ -620,29 +651,71 @@ fn the_tab_menu_acts_on_the_clicked_tabs_own_split() {
     );
     runtime.frame(0.0);
 
-    pick_tab_menu_item(&mut runtime, a, "Swap Panes");
+    pick_tab_submenu_item(&mut runtime, a, "Split View", "Swap Panes");
     assert_eq!(runtime.state.browser.split_members(a), [b, a]);
     assert_eq!(runtime.state.browser.active_tab().map(Tab::id), Some(c));
 
-    let key = format!("tab-{}", c.raw());
-    let [x, y, w, h] = runtime
-        .elements()
-        .into_iter()
-        .find(|node| node.key.as_deref() == Some(key.as_str()))
-        .unwrap()
-        .rect;
-    runtime.secondary_down(x + w / 2.0, y + h / 2.0);
-    runtime.secondary_up(x + w / 2.0, y + h / 2.0);
-    for frame in 1..30 {
+    let open_split_submenu =
+        |runtime: &mut elaris_ui::Runtime<AppState>, tab: TabId| -> Vec<String> {
+            let key = format!("tab-{}", tab.raw());
+            let [x, y, w, h] = runtime
+                .elements()
+                .into_iter()
+                .find(|node| !node.exiting && node.key.as_deref() == Some(key.as_str()))
+                .unwrap()
+                .rect;
+            runtime.secondary_down(x + w / 2.0, y + h / 2.0);
+            runtime.secondary_up(x + w / 2.0, y + h / 2.0);
+            for frame in 1..30 {
+                runtime.frame(frame as f64 * 0.016);
+            }
+            let [sx, sy, sw, sh] = runtime
+                .elements()
+                .into_iter()
+                .find(|node| !node.exiting && node.label.as_deref() == Some("Split View"))
+                .expect("Split View submenu in tab context menu")
+                .rect;
+            runtime.pointer_move(sx + sw / 2.0, sy + sh / 2.0);
+            for frame in 1..30 {
+                runtime.frame(frame as f64 * 0.016);
+            }
+            runtime
+                .elements()
+                .into_iter()
+                .filter(|node| !node.exiting)
+                .filter_map(|node| node.label)
+                .collect()
+        };
+
+    // A tab outside a split opens Split View with only the creation actions.
+    let unsplit_labels = open_split_submenu(&mut runtime, c);
+    assert!(unsplit_labels.iter().any(|label| label == "Close Tab"));
+    for item in ["Split Left", "Split Right"] {
+        assert!(
+            unsplit_labels.iter().any(|label| label == item),
+            "Split View submenu should show {item}"
+        );
+    }
+    for item in ["Swap Panes", "Remove Pane", "Exit Split View"] {
+        assert!(!unsplit_labels.iter().any(|label| label == item), "{item}");
+    }
+    runtime.update(|state, _| state.dismiss_context_menu());
+    for frame in 1..15 {
         runtime.frame(frame as f64 * 0.016);
     }
-    let labels = runtime
-        .elements()
-        .into_iter()
-        .filter_map(|node| node.label)
-        .collect::<Vec<_>>();
-    assert!(labels.iter().any(|label| label == "Close Tab"));
-    for item in ["Swap Panes", "Remove Pane", "Exit Split View"] {
-        assert!(!labels.iter().any(|label| label == item), "{item}");
+
+    // A tab inside a split exposes the split-management actions inside Split View.
+    let split_labels = open_split_submenu(&mut runtime, a);
+    for item in [
+        "Split Left",
+        "Split Right",
+        "Swap Panes",
+        "Remove Pane",
+        "Exit Split View",
+    ] {
+        assert!(
+            split_labels.iter().any(|label| label == item),
+            "Split View submenu for split tab should show {item}"
+        );
     }
 }

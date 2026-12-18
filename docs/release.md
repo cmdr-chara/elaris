@@ -51,30 +51,55 @@ dependency changes monthly. Critical fixes trigger a patch release as soon as th
 the release notes name affected Elaris versions, the fixed version and the Ladybird revision. The complete cadence,
 triage priorities, pin mapping and emergency release steps are in [Ladybird security maintenance](ladybird-security-maintenance.md).
 
-## Fast rebuilds
+## Building Ladybird separately
 
-Each architecture keeps its own pair of exact caches:
+Keep using **Release** or pushing a version tag. Release calls [Build release Ladybird](../.github/workflows/release-engine.yml)
+once per target (macOS arm64, Linux x86-64 and Linux arm64). Each Elaris job links against its own runtime and
+embeds the libraries, helpers and resources in the package. There is no first-launch download.
+
+[Warm release Ladybird](../.github/workflows/warm-release-engine.yml) runs on changes to native inputs on
+`main`. To prime all three targets without building, signing or publishing Elaris, run **Actions → Warm release
+Ladybird → Run workflow** on `main`. Tags can read these caches but cannot share caches written by other tags.
+An expired cache or a changed input triggers a native build in the Ladybird workflow, not in the Elaris job.
+
+On `main`, the warmer also creates [development runtimes](../SETUP.md#work-on-the-ui-with-real-web-pages).
+It uses the existing release packagers with a small C link probe, checks relocation and launches the probe.
+If the native runtime is at most seven days old it publishes the runtime and inventory to Actions, not the probe, Elaris binary
+or signing credentials. The debug CLI checks the canonical workflow, repository, commit, run attempt, successful
+target, archive digest and a portable source/ABI fingerprint before using the files. A different target's failure
+does not invalidate an independently successful job. For partial reruns, the CLI checks the successful job for
+the artifact's own target and attempt. The build timestamp is recorded when the native build is
+exported; restoring or repackaging it never extends the age. Older builds can still be reused for releases with an
+exact key. No scheduled recompilation keeps developer downloads fresh. Developer artifacts never feed a release.
+
+Each architecture has two exact caches:
 
 - **Patched Ladybird engine.** A hit skips native compilation and restores only runtime helpers, shared
   libraries, resources and macOS signing entitlements, never CMake or Ninja state. The key covers the Ladybird pin,
   bridge and patches, native build tooling, app version embedded in LibWebView, portable CPU flags, runner ABI and
-  the Chromium HSTS preload data. Edits limited to Rust, signing, or documentation do not invalidate this cache.
+  the Chromium HSTS preload data. Rust UI edits alone reuse Ladybird. Bumping the workspace version currently
+  rebuilds it because LibWebView compiles that version into the engine.
 - **Elaris executable.** An exact hit skips the release Cargo build. The key covers the Elaris commit and channel,
   Rust toolchain and build settings, and exact native engine key. The cached binary is checked against the bridge
   bytes, executable mode, architecture and checksum. The commit is embedded in the binary, so even a docs-only commit
   needs a new Elaris executable, but should still reuse Ladybird when its inputs match.
 
-Release jobs still create fresh bundles, smoke-test the packaged browser and run the usual signing, notarization
-and packaging checks. They never cache a signed DMG, credentials, or a final bundle. Release-source checks still run.
+The native workflow receives no signing secrets. It validates cache hits before use, builds missing or rejected
+outputs from source and runs the macOS native smoke tests on cold builds. It passes a short-lived tarball to the
+Elaris job by artifact ID within the same run. That job checks the SHA-256, recomputes the key using the same
+preload bytes, validates the manifest, and refuses a mismatched handoff instead of silently recompiling Ladybird.
+Only `main` writes the shared engine cache. The warmer saves after the relocated link probe passes; a release
+build saves only after smoke-testing the packaged browser and, on Linux, checking the glibc baseline. These
+are separate checks: a successful warm build does not prove that Elaris will launch. If a warmed engine fails
+packaging, or if the handoff expired or the toolchain changed, rerun **all jobs**. A release retry bypasses
+the finished engine cache and recompiles from source using the normal compiler and dependency caches.
+Release always assembles a fresh bundle, smoke-tests it and applies the usual signing, notarization and
+publication gates.
 
-A missing, disabled or rejected exact cache falls back to building, using the usual compiler and vcpkg archives
-when available. Use **Actions → Caches** to remove a bad exact key before warming it again; GitHub cannot overwrite
-an existing key. After a Ladybird pin change, re-audit upstream mutable inputs and update the audited pin in
-`tools/elaris_cli/release_engine.py` to reenable exact caching. If the HSTS fetch is unavailable, Release still builds.
-
-Prime shared caches with a manual Release on trusted `main` without publishing. Independent tags cannot share one
-another's caches. The first run for new keys is cold, and runner/SDK or preload changes can invalidate prior caches.
-`BUILD-INFO.txt` records whether each component was built or reused and its producer run when available.
+After a Ladybird pin change, audit upstream mutable inputs and update `AUDITED_PIN` in
+`tools/elaris_cli/release_engine.py`. An unaudited pin or failed input probe forces a cold, run-only handoff:
+neither exact cache is used. To replace an invalid immutable cache, delete its key in **Actions → Caches** and
+warm again. `BUILD-INFO.txt` records the producer commit and run for each native runtime.
 
 ## Before tagging: third-party notices
 

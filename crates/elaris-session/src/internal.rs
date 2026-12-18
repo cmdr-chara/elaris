@@ -67,6 +67,7 @@ internal_pages! {
     Bookmarks => ("bookmarks", "Bookmarks", true, false, []),
     Downloads => ("downloads", "Downloads", true, true, []),
     TaskManager => ("processes", "Task Manager", true, false, []),
+    Extensions => ("extensions", "Extensions", true, false, []),
     About => ("about", "About Elaris", true, false, []),
     Privacy => ("privacy", "Privacy Notice", true, false, []),
 }
@@ -93,9 +94,14 @@ pub enum InternalRoute {
 impl InternalRoute {
     /// Parses every `elaris:` URL as native, but only recognizes registered routes. The grammar is
     /// `elaris://<page>[/<section>][?q=<filter>]`; anything else is [`Self::NotFound`], so web
-    /// content and typos never reach a page in a state it did not declare.
+    /// content and typos never reach a page in a state it did not declare. `about:extensions`, the
+    /// address of the engine's own extensions page, is the Extensions page: Elaris shows no web
+    /// page for it, so old tabs, bookmarks and typed addresses land on the native one.
     pub fn parse(address: &str) -> Option<Self> {
         let address = address.trim();
+        if address.eq_ignore_ascii_case("about:extensions") {
+            return Some(Self::Page(InternalPage::Extensions));
+        }
         let (scheme, rest) = address.split_once(':')?;
         if !scheme.eq_ignore_ascii_case("elaris") {
             return None;
@@ -264,6 +270,7 @@ mod tests {
             ("elaris://history", InternalPage::History),
             ("elaris://downloads", InternalPage::Downloads),
             ("elaris://processes", InternalPage::TaskManager),
+            ("elaris://extensions", InternalPage::Extensions),
             ("elaris://about", InternalPage::About),
             ("elaris://privacy", InternalPage::Privacy),
             ("ELARIS://settings", InternalPage::Settings),
@@ -275,6 +282,24 @@ mod tests {
             );
         }
         assert_eq!(InternalRoute::parse("https://elaris/settings"), None);
+    }
+
+    #[test]
+    fn the_engines_extensions_address_is_the_native_extensions_page() {
+        for url in ["about:extensions", " ABOUT:Extensions "] {
+            assert_eq!(
+                InternalRoute::parse(url),
+                Some(InternalRoute::Page(InternalPage::Extensions))
+            );
+        }
+        // Only that address: other about: pages and look-alikes stay the engine's.
+        for url in ["about:extensions/x", "about:extensions?q=a", "about:blank"] {
+            assert_eq!(InternalRoute::parse(url), None, "{url}");
+        }
+        assert_eq!(
+            InternalRoute::parse("about:extensions").unwrap().address(),
+            "elaris://extensions"
+        );
     }
 
     #[test]
@@ -353,6 +378,7 @@ mod tests {
             InternalPage::Bookmarks,
             InternalPage::Downloads,
             InternalPage::TaskManager,
+            InternalPage::Extensions,
             InternalPage::About,
             InternalPage::Privacy,
         ] {

@@ -7,7 +7,7 @@ These steps build Elaris from source. If you already have an alpha package, use 
 You need Git and Python 3.9 or newer before `./elaris` can run.
 
 - **macOS, interface only:** Install Apple's command-line tools with `xcode-select --install`. You don't need Homebrew or the full Xcode app.
-- **macOS, full browser:** Install [Homebrew](https://brew.sh/) and full Xcode 26 or newer, and select that Xcode installation with `xcode-select`. If you still need Git or Python, run `brew install git python`.
+- **macOS, full browser:** Install full Xcode 26 or newer and select it with `xcode-select`. Install [Homebrew](https://brew.sh/) if compiling Ladybird locally. If you still need Git or Python, run `brew install git python`.
 - **Linux:** If Git or Python is missing, install it with apt, dnf, pacman, or zypper. Debian and Ubuntu: `sudo apt-get install git python3`. Package installation may ask for your sudo password.
 - **Windows, interface only:** Install [Git](https://git-scm.com/download/win), [Python](https://www.python.org/downloads/windows/) and the free [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the *Desktop development with C++* workload. See [Windows](#windows).
 
@@ -16,8 +16,17 @@ If your default Python is too old, set `ELARIS_PYTHON` to the path of a newer in
 ## 2. Choose what to run
 
 ```sh
-git clone https://github.com/elarisbrowser/elaris.git
+git clone https://github.com/obliqueco/elaris.git
 cd elaris
+```
+
+**Not sure where to start?** For tabs, the sidebar, settings or the component gallery, start with the interface. For real websites, navigation or engine changes, use the full browser.
+
+Preview either route before installing anything. The preview shows what setup would do on this host, including system packages and possible repository changes. It does not ask for sudo, install Rust, fetch Ladybird or start a build. Remove `--dry-run` to apply it.
+
+```sh
+./elaris setup --ui --run --dry-run
+./elaris setup --run --dry-run
 ```
 
 | I want to… | Command |
@@ -27,7 +36,7 @@ cd elaris
 | Prepare the interface dependencies without building | `./elaris setup --ui` |
 | Prepare the full dependencies without building | `./elaris setup` |
 
-The interface route installs the Rust toolchain and any needed UI system packages, without checking out or compiling Ladybird. The full route also installs the engine prerequisites and initializes the pinned Ladybird submodule. On supported Linux distros, native package installation uses apt, dnf, pacman, or zypper. Local development doesn't need an Apple account, signing credentials, or a notarization run.
+The interface route installs the Rust toolchain and any needed UI system packages, without checking out or compiling Ladybird. For the full browser, only `setup --run` tries a compatible local or prebuilt engine before asking to compile Ladybird. Bare `setup` and `setup --build` go straight to source prerequisites and initialize the pinned Ladybird submodule without that prompt. On supported Linux distros, native package installation uses apt, dnf, pacman, or zypper. UI setup skips the package manager if the compiler, desktop libraries and Rust bootstrap prerequisites are already present. Local development doesn't need an Apple account, signing credentials, or a notarization run.
 
 Use `--build` instead of `--run` to prepare and build without opening a window, for example `./elaris setup --ui --build` or `./elaris setup --build`. The first full build downloads dependencies and can take a while. Both routes need internet access for first-time setup. Subsequent launches:
 
@@ -35,6 +44,50 @@ Use `--build` instead of `--run` to prepare and build without opening a window, 
 ./elaris run --ui
 ./elaris run https://example.com
 ```
+
+### Work on the UI with real web pages
+
+With [GitHub CLI](https://cli.github.com/) signed in to github.com and read access to Actions artifacts, use:
+
+```sh
+./elaris setup --run       # first time
+./elaris run               # after editing Elaris
+```
+
+A compatible Ladybird already built locally is used first, even if your Rust UI changed. Otherwise, a matching
+download lets you build only the Rust app locally. The downloads contain the pinned bridge, helpers and
+resources from a successful [main build](docs/release.md#building-ladybird-separately), not a downloaded copy of Elaris.
+Linux needs x86-64 or arm64, glibc 2.39+ and the runtime's system libraries. Apple Silicon needs macOS 26 or
+newer, at least the producer's macOS version. Keep Xcode selected for app icons and local ad-hoc signing.
+The CLI never prompts for GitHub credentials. A verified engine in `build/dev-engines/` works offline for up
+to seven days from the actual native build, not from any later artifact upload. UI-only edits do not invalidate it.
+
+Without a fresh match, the CLI asks before compiling Ladybird. This is expected on a feature branch that
+changes native inputs before a matching build exists on main. The default answer is no. Noninteractive runs
+never start the build unless you explicitly allow it:
+
+```sh
+./elaris setup --run --build-ladybird
+```
+
+Use `ELARIS_PREBUILT_ENGINE=0` to skip both downloads and verified cached engines. The CLI still reuses a
+compatible local source build, or asks before compiling if none exists. A cache refresh leaves previous
+generations intact for active launches. To reclaim space, close development builds and remove
+`build/dev-engines/` when no setup, build or run is in progress. Local engine builds
+are never overwritten by an artifact download. Bare `setup`, `setup --build`, `build`,
+`run --release` and `bundle` retain their source workflows. `--ui` never downloads an engine
+or prompts for a native build.
+
+### If setup stops
+
+- Run `./elaris doctor --ui` for the interface or `./elaris doctor` for the full browser. Fix **FAIL** items first. Warnings such as missing hot reload tools do not block a normal build.
+- On macOS, check the selected developer directory with `xcode-select -p`. For the full browser, select full Xcode rather than Command Line Tools: `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer` if Xcode is installed there.
+- On Linux, the interface needs both `xkbcommon` and `wayland-client` discoverable via `pkg-config`. Rerun `./elaris setup --ui` to install missing packages, or check `PKG_CONFIG_PATH` for a custom installation. For a full build blocked by an old Qt, use [Docker](#linux-in-docker).
+- No Rust yet? You can still run `./elaris check --list` and `./elaris check --only ui-source` from a fresh clone.
+
+### Windows UI preview
+
+Windows support is experimental and UI-only. With Rust and the MSVC build tools installed, run `cargo run --locked` from the repository root. Move the pointer to the top edge to reveal the custom toolbar. To restore the native Windows title bar, choose Settings → Advanced → Window frame → System and restart. Debug builds keep settings and profiles under `%LOCALAPPDATA%\Elaris\development`. Set `ELARIS_DATA_DIR` to an absolute path to use a different directory.
 
 ### Updating an existing checkout
 
@@ -84,7 +137,7 @@ Windows runs the interface only: Elaris does not build Ladybird on Windows yet, 
    .\elaris doctor --ui
    ```
 
-Setup installs rustup and the pinned Rust toolchain if they are missing. Choosing Elaris as the default browser happens in Windows Settings, under Apps > Default apps. Ctrl+C in the launching console quits through the normal session-saving path.
+Setup installs rustup and the pinned Rust toolchain if they are missing. This UI-only build cannot register as the default browser. Ctrl+C in the launching console quits through the normal session-saving path.
 
 ## Linux in Docker
 
@@ -144,7 +197,7 @@ Pass `--jobs N` to `setup --build`, `setup --run`, `build`, `run`, or a `linux-*
 For an isolated full-browser test, keep Elaris's data and Ladybird's profile in the same temporary directory. The explicit profile override protects the test even if your shell already points Ladybird elsewhere:
 
 ```sh
-data_dir="$(mktemp -d)"
+data_dir="$(cd "$(mktemp -d)" && pwd -P)"
 ELARIS_DATA_DIR="$data_dir" \
 ELARIS_LADYBIRD_PROFILE_DIR="$data_dir/profile" \
 ./elaris run https://example.com

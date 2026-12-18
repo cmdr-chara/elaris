@@ -237,6 +237,40 @@ fn the_sidebar_exposes_tabs_in_a_tablist_with_the_active_one_selected() {
 }
 
 #[test]
+fn the_folder_picker_is_a_named_dialog_of_radio_groups() {
+    use elaris_session::folder_style::{FolderColor, FolderIcon};
+    let mut state = AppState::new(Some("example.com"));
+    let tab = state.browser.active_tab().unwrap().id();
+    let folder = state.browser.create_folder(&[tab], "Work").unwrap();
+    state
+        .browser
+        .set_folder_icon(folder, Some(FolderIcon::Code));
+    state
+        .browser
+        .set_folder_color(folder, Some(FolderColor::Teal));
+    state.folder_style_picker = Some((folder, elaris_ui::PointerPress { x: 120.0, y: 160.0 }));
+    let runtime = scene(state, (1280.0, 800.0));
+    assert_named("folder picker", &runtime);
+    let tree = runtime.accessibility_json();
+    let dialog = key_of(&tree, "folder-style-menu");
+    assert_eq!(dialog["role"], "dialog");
+    assert_eq!(dialog["name"], "Customize \u{201c}Work\u{201d}");
+    let groups = nodes(dialog, "radio-group");
+    assert_eq!(groups.len(), 2, "{groups:?}");
+    let radios = nodes(dialog, "radio-button");
+    assert_eq!(
+        radios.len(),
+        FolderIcon::ALL.len() + 1 + FolderColor::ALL.len() + 1
+    );
+    let checked: Vec<_> = radios
+        .iter()
+        .filter(|radio| has_state(radio, "checked"))
+        .map(|radio| radio["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(checked, ["Code", "Teal"]);
+}
+
+#[test]
 fn the_window_has_landmarks_and_dimmed_navigation_keeps_its_role() {
     let runtime = window("example.com", (1280.0, 800.0));
     let tree = runtime.accessibility_json();
@@ -340,7 +374,6 @@ fn tab_reaches_the_whole_chrome_with_one_stop_for_the_tab_list() {
         "omnibox-launcher",
         "new-tab",
         "downloads-button",
-        "bookmarks-button",
         "sidebar-settings",
         "toggle-sidebar",
         "reload",

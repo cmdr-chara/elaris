@@ -157,9 +157,10 @@ fn a_session_restores_only_into_the_identity_that_saved_it() {
         assert!(window.browser.tabs().is_empty(), "{other:?}");
         window.restore_persistent_tabs(&session_of(other));
         assert!(window.browser.tabs().is_empty(), "{other:?}");
-        let window = AppState::new_window_from_session(session_of(other));
-        assert!(window.browser.tabs().is_empty(), "{other:?}");
-        assert!(window.last_saved_session.is_none(), "{other:?}");
+        assert!(
+            window.new_window_from_session(session_of(other)).is_none(),
+            "{other:?}"
+        );
     }
 }
 
@@ -214,4 +215,50 @@ fn a_refused_session_file_survives_every_later_save() {
     );
     storage.flush_on_close().unwrap();
     assert_eq!(std::fs::read(&paths.session_file).unwrap(), saved);
+}
+
+#[test]
+fn a_private_window_stores_no_permission_choice() {
+    use elaris_core::permissions::{PermissionKind, PermissionState};
+    let choice = || {
+        vec![(
+            "https://site.example".to_owned(),
+            PermissionKind::Camera,
+            PermissionState::Allow,
+        )]
+    };
+    let shared = ProfileShared::detached();
+    let mut ordinary = AppState::new_in(&shared, None);
+    let mut private = AppState::new_in(&shared, None);
+    private.make_private();
+    private.keep_permission_choices(choice());
+    assert_eq!(
+        private
+            .permission_store
+            .state("https://site.example", PermissionKind::Camera),
+        PermissionState::Ask
+    );
+    // Negative control: the same choice in an ordinary window is kept.
+    ordinary.keep_permission_choices(choice());
+    assert_eq!(
+        ordinary
+            .permission_store
+            .state("https://site.example", PermissionKind::Camera),
+        PermissionState::Allow
+    );
+}
+
+#[test]
+fn a_profile_operation_reports_why_it_failed_and_the_next_one_clears_it() {
+    let mut state = AppState::new_in(&ProfileShared::detached(), None);
+    state.profile_name.text = "Work".into();
+    state.save_profile();
+    assert!(
+        state.profile_error.is_some(),
+        "no profiles are open in a test"
+    );
+    assert_eq!(
+        state.profile_name.text, "Work",
+        "a failed create keeps what was typed"
+    );
 }

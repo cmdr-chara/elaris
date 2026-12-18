@@ -6,11 +6,13 @@ import json
 import os
 import platform
 import re
+import shlex
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import ui
+from .version import application_version
 from .common import (
     CPP_BUILD_DIR,
     ENGINE,
@@ -66,13 +68,21 @@ def configure_is_current(command: list) -> bool:
     )
 
 
-def cpp_configure(args: argparse.Namespace) -> None:
-    """Configure the bridge. A caller that passes `force=False` skips this while nothing it depends on changed."""
-    if not ENGINE.is_dir():
-        raise SystemExit("elaris: Ladybird submodule is missing; run ./elaris setup")
-    prepare_ladybird_paths()
-    require("cmake", "ninja", "rustup")
-    CPP_BUILD_DIR.parent.mkdir(parents=True, exist_ok=True)
+def configured_version_is_current() -> bool:
+    """Cargo.toml supplies a native compile definition but UI-only edits do not change it."""
+    try:
+        commands = json.loads((CPP_BUILD_DIR / "compile_commands.json").read_text())
+        expected = f'-DELARIS_APPLICATION_VERSION="{application_version(ROOT / "Cargo.toml")}"'
+        for entry in commands:
+            if Path(entry["file"]).name == "ReportSubmission.cpp":
+                return expected in shlex.split(entry["command"])
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        pass
+    return False
+
+
+def configure_command() -> list[str]:
+    """Resolve the same native build inputs for setup and the read-only freshness check."""
     triplet = vcpkg_triplet()
     if triplet is None:
         raise SystemExit(f"elaris: unsupported Ladybird bridge host: {platform.system()}/{platform.machine()}")
@@ -107,7 +117,7 @@ def cpp_configure(args: argparse.Namespace) -> None:
     # A release cache keys the exact mutable Chromium preload data it prepared ahead of time.
     hsts = os.environ.get("ELARIS_RELEASE_HSTS_DIR")
     hsts_input = [f"-DHSTS_PRELOAD_PATH={hsts}"] if hsts else []
-    command = [
+    return [
         "cmake", "-S", str(ENGINE), "-B", str(CPP_BUILD_DIR), "-G", "Ninja",
         # Ladybird's own Release preset; without a build type everything compiles unoptimised.
         "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
@@ -124,7 +134,17 @@ def cpp_configure(args: argparse.Namespace) -> None:
         f"-DHARFBUZZ_LIBRARY_RELEASE={harfbuzz}",
         f"-DHARFBUZZ_SUBSET_LIBRARY_RELEASE={harfbuzz_subset}",
     ]
-    if not getattr(args, "force", True) and configure_is_current(command):
+
+
+def cpp_configure(args: argparse.Namespace) -> None:
+    """Configure the bridge. A caller that passes `force=False` skips this while nothing it depends on changed."""
+    if not ENGINE.is_dir():
+        raise SystemExit("elaris: Ladybird submodule is missing; run ./elaris setup")
+    prepare_ladybird_paths()
+    require("cmake", "ninja", "rustup")
+    CPP_BUILD_DIR.parent.mkdir(parents=True, exist_ok=True)
+    command = configure_command()
+    if not getattr(args, "force", True) and configure_is_current(command) and configured_version_is_current():
         ui.muted("Bridge configuration is unchanged; skipping CMake.")
         return
     CONFIGURE_STAMP.unlink(missing_ok=True)
@@ -185,8 +205,8 @@ def tidy_sources(sources: list[Path]) -> None:
 def register_commands(commands) -> None:
     for name, handler, help_text in (
         ("cpp-format", cpp_format, "Check formatting of Elaris-owned C++ files"),
-        ("cpp-configure", cpp_configure, "Configure the bridge and export its compilation database"),
-        ("cpp-tidy", cpp_tidy, "Run clang-tidy using the generated bridge compilation database"),
+        ("cpp-configure", cpp_configure, "Configure the bridge and export its compile database"),
+        ("cpp-tidy", cpp_tidy, "Run clang-tidy on the bridge"),
     ):
         subcommand = commands.add_parser(name, help=help_text)
         subcommand.set_defaults(handler=handler)

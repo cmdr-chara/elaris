@@ -63,6 +63,8 @@ pub(crate) struct FocusSpec {
     pub hover_below: bool,
     /// [`crate::El::wheel_dismiss_below`].
     pub wheel_dismiss: bool,
+    /// [`crate::El::secondary_passes_below`].
+    pub secondary_below: bool,
     /// `on_set_value`: a range control's absolute value from assistive technology.
     pub set_value: Option<SetValueFn>,
     /// `on_step`: a slider's arrow and page keys.
@@ -113,6 +115,7 @@ impl crate::cold::Empty for FocusSpec {
         below: false,
         hover_below: false,
         wheel_dismiss: false,
+        secondary_below: false,
         set_value: None,
         step: None,
         step_limit: None,
@@ -129,6 +132,7 @@ pub(crate) struct ModalSpec {
     pub outside: bool,
     pub wheel_outside: bool,
     pub secondary_repost: Option<bool>,
+    pub primary_repost: bool,
     pub scope: Option<String>,
 }
 
@@ -560,6 +564,13 @@ impl El {
         self.cold_mut().focus.wheel_dismiss = enabled;
         self
     }
+    /// A secondary press on this layer (a non-modal menu's dismiss scrim) runs its
+    /// [`El::on_press`] callback and then goes to what lies under it, so a right-click outside
+    /// an open menu closes it and opens the menu for what was clicked.
+    pub fn secondary_passes_below(mut self) -> Self {
+        self.cold_mut().focus.secondary_below = true;
+        self
+    }
     /// The control a [`El::modal`] focuses when it opens, as HTML's `autofocus` attribute in a
     /// dialog: a Cancel button, say. Without one the modal focuses its first text field, else
     /// its first Tab stop, or itself under [`Cx::web_focus`](crate::Cx::web_focus).
@@ -668,21 +679,21 @@ impl El {
     /// `has_popup`, and `controls` states, and inert to assistive actions—while pointer and
     /// keyboard input stay blocked outside the modal.
     pub fn modal<S: 'static>(mut self, click_outside: bool, dismiss: impl Fn(&mut S) + 'static) -> Self {
-        self.handlers.modal = Some(ModalSpec { outside: click_outside, wheel_outside: false, secondary_repost: None, scope: None,
+        self.handlers.modal = Some(ModalSpec { outside: click_outside, wheel_outside: false, secondary_repost: None, primary_repost: false, scope: None,
             dismiss: Some(Rc::new(move |s, _| dismiss(downcast::<S>(s)))) });
         self
     }
     /// [`El::modal`] whose dismissal gets the change's [`Tx`]: a dialog that closes at once
     /// (`tx.instant()`), say.
     pub fn modal_tx<S: 'static>(mut self, click_outside: bool, dismiss: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.handlers.modal = Some(ModalSpec { outside: click_outside, wheel_outside: false, secondary_repost: None, scope: None,
+        self.handlers.modal = Some(ModalSpec { outside: click_outside, wheel_outside: false, secondary_repost: None, primary_repost: false, scope: None,
             dismiss: Some(Rc::new(move |s, tx| dismiss(downcast::<S>(s), tx))) });
         self
     }
     /// Trap focus and make the background inert while mounted, with no Escape or outside-click
     /// dismissal (as HTML's `<dialog closedby="none">`): the modal's own controls close it.
     pub fn modal_trap(mut self) -> Self {
-        self.handlers.modal = Some(ModalSpec { outside: false, wheel_outside: false, secondary_repost: None, scope: None, dismiss: None });
+        self.handlers.modal = Some(ModalSpec { outside: false, wheel_outside: false, secondary_repost: None, primary_repost: false, scope: None, dismiss: None });
         self
     }
     /// Escape closes this open surface, wherever focus is, as a web popover's light dismiss:
@@ -770,6 +781,19 @@ impl El {
         if let Some(h) = self.handlers.get_mut_if_some() && let Some(m) = &mut h.modal {
             m.secondary_repost = Some(repost);
         }
+        self
+    }
+    /// A primary click outside this dismissible modal closes it and then presses what lies
+    /// under it, as clicking outside a focused address bar closes its suggestions and still
+    /// lands. The element under both ends of the click hears its [`El::on_press`] once the
+    /// dismissal commits; a drag or a press that moves off it reaches nothing.
+    ///
+    /// Off by default, so a dialog keeps swallowing outside clicks. Only applies when outside
+    /// clicks can dismiss the modal ([`El::modal`] or [`El::modal_tx`] with
+    /// `click_outside == true`). If the dismissal leaves the modal open or opens another, the
+    /// press is dropped.
+    pub fn modal_primary_repost(mut self, enabled: bool) -> Self {
+        if let Some(h) = self.handlers.get_mut_if_some() && let Some(m) = &mut h.modal { m.primary_repost = enabled; }
         self
     }
     /// Scope this modal's isolation to the container keyed `host` (nearest enclosing ancestor of

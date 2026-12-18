@@ -8,6 +8,7 @@
 
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -114,7 +115,7 @@ pub struct Favicon {
     pub width: u32,
     pub height: u32,
     #[serde(with = "hex")]
-    pub rgba: Vec<u8>,
+    pub rgba: Arc<[u8]>,
 }
 
 impl Favicon {
@@ -130,7 +131,14 @@ impl Favicon {
         if width == 0 || height == 0 || rgba.len() != expected {
             return None;
         }
-        let scale = (width.max(height) as f32 / Self::MAX as f32).max(1.0);
+        if width.max(height) <= Self::MAX {
+            return Some(Self {
+                width,
+                height,
+                rgba: Arc::from(rgba),
+            });
+        }
+        let scale = width.max(height) as f32 / Self::MAX as f32;
         let (new_width, new_height) = (
             ((width as f32 / scale).round() as u32).max(1),
             ((height as f32 / scale).round() as u32).max(1),
@@ -147,7 +155,7 @@ impl Favicon {
         Some(Self {
             width: new_width,
             height: new_height,
-            rgba: scaled,
+            rgba: scaled.into(),
         })
     }
 }
@@ -155,6 +163,7 @@ impl Favicon {
 /// Bytes as lowercase hex, which keeps icons compact in the JSON.
 mod hex {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use std::sync::Arc;
 
     pub(super) fn encode(bytes: &[u8]) -> String {
         bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -176,8 +185,10 @@ mod hex {
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<Vec<u8>, D::Error> {
-        decode(&String::deserialize(deserializer)?).map_err(D::Error::custom)
+    ) -> Result<Arc<[u8]>, D::Error> {
+        decode(&String::deserialize(deserializer)?)
+            .map(Arc::from)
+            .map_err(D::Error::custom)
     }
 }
 

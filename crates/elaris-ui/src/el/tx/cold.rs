@@ -151,6 +151,7 @@ pub(crate) struct TxCold {
     /// `Tx::record_rewind`.
     pub(crate) rewind: Option<Option<crate::rewind::Rewind>>,
     pub(crate) font_families: Option<(String, String)>,
+    pub(crate) window_font_families: Option<(String, String)>,
     /// `Tx::set_emoji_family`: `Some(Some(name))` sets, `Some(None)` clears to system fallback.
     pub(crate) emoji_family: Option<Option<String>>,
     /// `Tx::set_script_fallback`: pending `(script, Option<family>)` updates in order.
@@ -297,6 +298,9 @@ impl TxCold {
         self.url_schemes.extend(one.url_schemes);
         self.fonts_added |= one.fonts_added;
         if one.font_families.is_some() { self.font_families = one.font_families; }
+        if one.window_font_families.is_some() {
+            self.window_font_families = one.window_font_families;
+        }
         if one.emoji_family.is_some() { self.emoji_family = one.emoji_family; }
         if one.script_fallbacks.is_some() {
             self.script_fallbacks = one.script_fallbacks;

@@ -178,7 +178,7 @@ fn fetched_pages_and_open_tabs_fill_in_what_bookmarks_lack() {
     let mut state = AppState::new(Some("https://example.com/"));
     let (engine, fake) = crate::engine::Engine::fake();
     state.browser.connect(engine);
-    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    state.bookmarks.sidebar_menu = true;
     let id = {
         let mut bookmarks = state.bookmarks();
         bookmarks
@@ -228,7 +228,7 @@ fn a_bookmark_readdressed_to_a_page_fetched_before_fetches_it_again() {
     let mut state = AppState::new(Some("https://example.com/"));
     let (engine, fake) = crate::engine::Engine::fake();
     state.browser.connect(engine);
-    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    state.bookmarks.sidebar_menu = true;
     let id = state
         .bookmarks()
         .add_link(BookmarkId::BAR, "", "https://docs.rs/", 0)
@@ -277,7 +277,7 @@ fn a_bookmark_readdressed_in_another_window_fetches_its_page_again() {
     let mut shown = AppState::new(Some("https://example.com/"));
     let (engine, fake) = crate::engine::Engine::fake();
     shown.browser.connect(engine);
-    shown.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    shown.bookmarks.sidebar_menu = true;
     let mut editing = AppState::new(Some("https://example.com/"));
     editing.bookmarks =
         crate::app::bookmarks::BookmarksState::with_list(shown.bookmarks.shared_list());
@@ -351,7 +351,7 @@ fn window_sharing(list: Option<&AppState>) -> (AppState, crate::engine::FakeEngi
     }
     let (engine, fake) = crate::engine::Engine::fake();
     state.browser.connect(engine);
-    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    state.bookmarks.sidebar_menu = true;
     (state, fake)
 }
 

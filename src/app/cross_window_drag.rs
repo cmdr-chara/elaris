@@ -3,7 +3,8 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use elaris_ui::{Drag, Tx, WindowHandle};
+use crate::platform::desktop_drag::DesktopPointer;
+use elaris_ui::{Drag, Tx};
 
 use super::{AppState, WINDOW_REGISTRY};
 use crate::tab::TabId;
@@ -179,16 +180,9 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
     if let Some(drag) = DRAG.get() {
         if drag.destination == state.window_id {
-            if drag.phase == Phase::Hovering
-                && state.horizontal_tabs()
-                && let Some(x) = state.tab_drag.edge_scroll_target(tx.clock(), drag.point)
-            {
-                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, x, 0.0);
-                tx.wake_after(Duration::ZERO);
-            }
             let target = match drag.phase {
                 Phase::Ready(target) | Phase::Submitted(target) => Some(target),
-                _ if state.horizontal_tabs() || !state.sidebar.collapsed => {
+                _ if !state.sidebar.collapsed => {
                     let favourite_splits = crate::ui::split_tabs::favourite_splits(state);
                     state.tab_drag.set_favourite_splits(favourite_splits);
                     state.sync_folder_outline();
@@ -272,9 +266,7 @@ fn expire(state: &mut AppState, tx: &mut Tx) -> bool {
             drag.point = point;
             publish(Some(drag));
         }
-        use objc2_app_kit_02::NSEvent;
-        // SAFETY: Rune polls the source window on AppKit's main thread.
-        if unsafe { NSEvent::pressedMouseButtons() } & 1 == 0 {
+        if !DesktopPointer::primary_button_down() {
             if drag.deadline.is_none() {
                 drag.deadline = Some(Instant::now() + RELEASE_EVENT_GRACE);
                 DRAG.set(Some(drag));
@@ -344,136 +336,16 @@ fn locate_pointer(source: u64, pointer: &DesktopPointer) -> Option<(u64, [f32; 2
     (hit.0 != source && hits.next().is_none()).then_some(hit)
 }
 
-#[cfg(target_os = "macos")]
-struct DesktopPointer {
-    point: objc2_foundation_02::NSPoint,
-    topmost: u32,
-}
-
-#[cfg(target_os = "macos")]
-impl DesktopPointer {
-    fn from_drag(_drag: &Drag) -> Option<Self> {
-        Self::current()
-    }
-
-    fn current() -> Option<Self> {
-        use objc2_app_kit_02::NSEvent;
-        use objc2_foundation_02::MainThreadMarker;
-
-        let main = MainThreadMarker::new()?;
-        // SAFETY: drag handlers run on AppKit's main thread.
-        let point = unsafe { NSEvent::mouseLocation() };
-        let topmost = crate::platform::macos::drag_overlay::window_below_preview(point, main);
-        Some(Self {
-            point,
-            topmost: u32::try_from(topmost).ok()?,
-        })
-    }
-
-    fn in_window(&self, window: &WindowHandle) -> Option<[f32; 2]> {
-        use elaris_ui::raw_window_handle::RawWindowHandle;
-        use objc2_app_kit_02::NSView;
-
-        if !window.is_ready() || window.window_number()? != self.topmost {
-            return None;
-        }
-        window
-            .with_raw_handle(|handle| {
-                let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-                    return None;
-                };
-                // SAFETY: Rune holds the live AppKit view throughout this main-thread callback.
-                let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-                let native = view.window()?;
-                let point =
-                    view.convertPoint_fromView(native.convertPointFromScreen(self.point), None);
-                let bounds = view.bounds();
-                let x = point.x - bounds.origin.x;
-                let y = point.y - bounds.origin.y;
-                if x < 0.0 || y < 0.0 || x >= bounds.size.width || y >= bounds.size.height {
-                    return None;
-                }
-                Some([
-                    x as f32,
-                    if view.isFlipped() {
-                        y
-                    } else {
-                        bounds.size.height - y
-                    } as f32,
-                ])
-            })
-            .ok()
-            .flatten()
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-struct DesktopPointer((i32, i32));
-
-#[cfg(not(target_os = "macos"))]
-impl DesktopPointer {
-    fn from_drag(drag: &Drag) -> Option<Self> {
-        drag.screen_point().map(Self)
-    }
-
-    fn in_window(&self, window: &WindowHandle) -> Option<[f32; 2]> {
-        if !window.is_ready() {
-            return None;
-        }
-        let placement = window.placement()?;
-        if placement.minimized {
-            return None;
-        }
-        content_point(
-            self.0,
-            placement.content_position,
-            placement.content_size,
-            placement.scale,
-        )
-    }
-}
-
-#[cfg(any(test, not(target_os = "macos")))]
-fn content_point(
-    point: (i32, i32),
-    origin: (i32, i32),
-    size: (u32, u32),
-    scale: f64,
-) -> Option<[f32; 2]> {
-    let x = f64::from(point.0) - f64::from(origin.0);
-    let y = f64::from(point.1) - f64::from(origin.1);
-    (scale.is_finite()
-        && scale > 0.0
-        && x >= 0.0
-        && y >= 0.0
-        && x < f64::from(size.0)
-        && y < f64::from(size.1))
-    .then(|| [(x / scale) as f32, (y / scale) as f32])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn converts_negative_desktop_coordinates_using_destination_scale() {
-        assert_eq!(
-            content_point((-1000, 100), (-1200, 0), (800, 600), 2.0),
-            Some([100.0, 50.0])
-        );
-        assert_eq!(
-            content_point((-400, 100), (-1200, 0), (800, 600), 2.0),
-            None
-        );
-    }
-    #[test]
-    fn horizontal_destination_uses_its_own_drop_geometry() {
+    fn destination_reads_its_own_sidebar_drop_geometry() {
         use crate::tab::{Tab, TabSection};
-        use elaris_core::settings::TabLayout;
 
         let source = AppState::new(Some("source.example"));
-        let mut destination = AppState::new(Some("destination.example"));
-        destination.set_tab_layout(TabLayout::Horizontal);
+        let destination = AppState::new(Some("destination.example"));
         let existing = destination.browser.active_tab().map(Tab::id).unwrap();
         let incoming = source.browser.active_tab().map(Tab::id).unwrap();
         let mut runtime = elaris_ui::Runtime::new(
@@ -485,7 +357,7 @@ mod tests {
         runtime.frame(0.0);
         runtime.frame(0.0);
         let [x, y, w, h] = runtime.state.tab_drag.tab_rect(existing).unwrap();
-        let point = [x + 0.75 * w, y + 0.5 * h];
+        let point = [x + 0.5 * w, y + 0.75 * h];
         let destination = &mut runtime.state;
         DRAG.set(Some(IncomingDrag {
             source: source.window_id,
@@ -496,7 +368,6 @@ mod tests {
             visual: DragVisual {
                 tab: incoming,
                 section: TabSection::Regular,
-                horizontal: false,
                 to: point,
                 to_size: [w, h],
                 settling: false,
@@ -541,7 +412,6 @@ mod tests {
             visual: DragVisual {
                 tab,
                 section: target.section,
-                horizontal: false,
                 to: [30.0, 130.0],
                 to_size: [220.0, 34.0],
                 settling: false,
@@ -554,7 +424,7 @@ mod tests {
         assert!(
             destination
                 .tab_drag
-                .preview_items(destination.browser.tabs(), target.section)
+                .preview_items(destination.browser.shown_tabs(), target.section)
                 .is_empty()
         );
         assert!(source.browser.tab(tab).is_some());

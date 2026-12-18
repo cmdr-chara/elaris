@@ -1,0 +1,19 @@
+name = "elaris-feedback"
+main = "worker.mjs"
+compatibility_date = "2026-12-14"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "FeedbackLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FeedbackLimiter"]
+
+# Keep this Worker on the account's workers.dev subdomain for alpha and beta.
+# Set GITHUB_APP_ID, GITHUB_INSTALLATION_ID, GITHUB_REPOSITORY_ID,
+# GITHUB_APP_PRIVATE_KEY and FEEDBACK_RATE_KEY with Wrangler secrets.
+# Add FEEDBACK_ENABLED = "1" only when ready to accept public reports.

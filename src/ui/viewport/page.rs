@@ -211,6 +211,8 @@ pub(super) fn page(
                     tab.dodge_hovered_link([pointer.x, pointer.y], [pointer.w, pointer.h])
                 });
             }
+            // The pointer over the page has left the floating toolbar.
+            changed |= super::toolbar::hovered(state, false, tx);
             if !changed {
                 tx.live_only();
             }
@@ -228,8 +230,11 @@ pub(super) fn page(
         .on_wheel(move |state: &mut AppState, wheel, tx| {
             if let Some(id) = id.filter(|_| !internal) {
                 // Ladybird paints the scroll. Only an existing history swipe can move
-                // or dismiss the arrow here. Starting one happens on the engine reply.
-                if state.browser.swipe().is_none() {
+                // or dismiss the arrow here, and a floating toolbar changing shape.
+                // Starting a swipe happens on the engine reply.
+                let folded = wheel.dy.abs() > wheel.dx.abs()
+                    && super::toolbar::scrolled(state, id, wheel.dy, tx);
+                if !folded && state.browser.swipe().is_none() {
                     tx.live_only();
                 }
                 if state.browser.wheel_page(id, wheel) {
@@ -336,7 +341,7 @@ fn ui_only_badge(theme: &Theme) -> El {
 /// Shows the page's frames in `pane`: Rune's GPU samples Ladybird's own surface where it can,
 /// and otherwise the engine copies each frame into pixels.
 pub(in crate::ui) fn page_surface(pane: El, surface: &crate::engine::Surface) -> El {
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let page_surface = surface
         .gpu
         .as_ref()
@@ -347,14 +352,14 @@ pub(in crate::ui) fn page_surface(pane: El, surface: &crate::engine::Surface) ->
                 .inert()
                 .native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill)
         });
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let page_surface = page_surface.unwrap_or_else(|| {
         el().key("page-pixels-surface")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .inert()
             .pixels(&surface.pixels)
     });
-    #[cfg(not(any(elaris_ui = "macos", elaris_ui = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let page_surface = el()
         .key("page-pixels-surface")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

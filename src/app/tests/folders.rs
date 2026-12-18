@@ -41,39 +41,139 @@ fn hidden_tabs(state: &AppState) -> Vec<TabId> {
 }
 
 #[test]
-fn a_collapsed_folder_hides_all_but_the_active_tab() {
+fn closing_a_folder_hides_every_tab_in_it_until_one_comes_on_screen() {
     let (mut state, tabs) = four_tabs();
     let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
     state.browser.activate_tab(tabs[1]);
     assert!(hidden_tabs(&state).is_empty());
     state.toggle_folder(folder);
-    assert_eq!(hidden_tabs(&state), [tabs[2]]);
+    assert_eq!(hidden_tabs(&state), [tabs[1], tabs[2]]);
+    state.browser.activate_tab(tabs[2]);
+    assert_eq!(hidden_tabs(&state), [tabs[1]]);
     state.browser.activate_tab(tabs[3]);
+    assert_eq!(
+        hidden_tabs(&state),
+        [tabs[1]],
+        "a peeking tab stays until the folder toggles"
+    );
+    state.toggle_folder(folder);
+    assert!(hidden_tabs(&state).is_empty());
+    state.toggle_folder(folder);
     assert_eq!(hidden_tabs(&state), [tabs[1], tabs[2]]);
 }
 
 #[test]
-fn a_collapsed_folder_keeps_the_active_split_together() {
+fn a_split_shown_from_a_closed_folder_peeks_out_whole() {
     let (mut state, tabs) = four_tabs();
-    state.browser.create_folder(&tabs[1..4], "Work").unwrap();
+    let folder = state.browser.create_folder(&tabs[1..4], "Work").unwrap();
     state.browser.activate_tab(tabs[1]);
     state.browser.place_split(tabs[1], 0);
     state.browser.place_split(tabs[2], 1);
-    let folder = state.browser.tab(tabs[1]).unwrap().folder().unwrap();
+    state.browser.activate_tab(tabs[0]);
     state.toggle_folder(folder);
+    assert_eq!(hidden_tabs(&state), [tabs[1], tabs[2], tabs[3]]);
+    state.browser.activate_tab(tabs[1]);
     assert_eq!(hidden_tabs(&state), [tabs[3]]);
 }
 
 #[test]
-fn a_collapsed_folder_keeps_a_pane_on_screen_beside_a_root_tab() {
+fn a_pane_split_with_a_root_tab_peeks_out_of_its_closed_folder() {
     let (mut state, tabs) = four_tabs();
     let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
     state.browser.activate_tab(tabs[0]);
     state.browser.place_split(tabs[0], 0);
     state.browser.place_split(tabs[1], 1);
-    state.browser.activate_tab(tabs[0]);
+    state.browser.activate_tab(tabs[3]);
     state.browser.set_folder_collapsed(folder, true);
+    state.browser.activate_tab(tabs[0]);
     assert_eq!(state.browser.visible_tabs(), [Some(tabs[0]), Some(tabs[1])]);
+    assert_eq!(hidden_tabs(&state), [tabs[2]]);
+}
+
+#[test]
+fn the_tab_on_screen_peeks_when_moved_into_a_closed_folder_but_others_do_not() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[1..2], "Work").unwrap();
+    state.toggle_folder(folder);
+    state.browser.activate_tab(tabs[3]);
+    state.move_tab_into_folder(tabs[2], folder);
+    assert_eq!(hidden_tabs(&state), [tabs[1], tabs[2]]);
+    state.move_tab_into_folder(tabs[3], folder);
+    assert_eq!(hidden_tabs(&state), [tabs[1], tabs[2]]);
+}
+
+#[test]
+fn the_tab_on_screen_peeks_when_its_folder_moves_into_a_closed_one() {
+    let (mut state, tabs) = four_tabs();
+    let inner = state.browser.create_folder(&tabs[1..2], "Inner").unwrap();
+    let outer = state.browser.create_folder(&tabs[3..4], "Outer").unwrap();
+    state.browser.activate_tab(tabs[1]);
+    state.toggle_folder(outer);
+    assert!(state.browser.move_folder(inner, Some(outer), 0));
+    assert_eq!(hidden_tabs(&state), [tabs[3]]);
+}
+
+#[test]
+fn moving_one_pane_of_a_split_leaves_its_partner_hidden_in_a_closed_folder() {
+    let (mut state, tabs) = four_tabs();
+    let closed = state.browser.create_folder(&tabs[1..2], "Closed").unwrap();
+    let other = state.browser.create_folder(&tabs[3..4], "Other").unwrap();
+    state.browser.activate_tab(tabs[0]);
+    state.browser.place_split(tabs[0], 0);
+    state.browser.place_split(tabs[1], 1);
+    state.toggle_folder(closed);
+    assert_eq!(hidden_tabs(&state), [tabs[1]]);
+    state.browser.move_into_folder(&tabs[0..1], other);
+    assert_eq!(hidden_tabs(&state), [tabs[1]]);
+}
+
+#[test]
+fn a_split_shows_its_row_when_only_its_second_pane_peeks_from_a_closed_folder() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[0..1], "Closed").unwrap();
+    state.browser.activate_tab(tabs[0]);
+    state.browser.place_split(tabs[0], 0);
+    state.browser.place_split(tabs[1], 1);
+    state.toggle_folder(folder);
+    assert_eq!(hidden_tabs(&state), [tabs[0]]);
+    state.move_tab_into_folder(tabs[1], folder);
+    assert_eq!(hidden_tabs(&state), [tabs[0]]);
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1040.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    assert!(
+        runtime
+            .find(&crate::ui::split_tabs::group_key(tabs[0]))
+            .is_some()
+    );
+}
+
+#[test]
+fn a_tab_that_leaves_a_closed_folder_stops_peeking_from_it() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
+    state.browser.activate_tab(tabs[0]);
+    state.toggle_folder(folder);
+    state.browser.activate_tab(tabs[1]);
+    state.move_tab_out_of_folder(tabs[1]);
+    state.browser.activate_tab(tabs[0]);
+    state.move_tab_into_folder(tabs[1], folder);
+    assert_eq!(hidden_tabs(&state), [tabs[2], tabs[1]]);
+    assert!(state.browser.folder(folder).unwrap().peeking.is_empty());
+}
+
+#[test]
+fn reselecting_the_hidden_tab_on_screen_peeks_it_out() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
+    state.browser.activate_tab(tabs[1]);
+    state.toggle_folder(folder);
+    assert_eq!(hidden_tabs(&state), [tabs[1], tabs[2]]);
+    state.browser.activate_tab(tabs[1]);
     assert_eq!(hidden_tabs(&state), [tabs[2]]);
 }
 
@@ -375,7 +475,7 @@ fn ungrouping_leaves_tabs_and_subfolders_in_place_one_level_up() {
 }
 
 #[test]
-fn a_collapsed_ancestor_still_shows_the_active_tab_and_the_headers_above_it() {
+fn a_tab_shown_inside_closed_nested_folders_peeks_with_the_headers_above_it() {
     let (mut state, tabs) = four_tabs();
     let outer = state.browser.create_folder(&tabs[1..4], "Outer").unwrap();
     let inner = state
@@ -386,23 +486,38 @@ fn a_collapsed_ancestor_still_shows_the_active_tab_and_the_headers_above_it() {
     state.browser.activate_tab(tabs[3]);
     state.browser.set_folder_collapsed(inner, true);
     state.browser.set_folder_collapsed(outer, true);
-    let shown: Vec<_> = state
-        .folder_outline(TabSection::Regular)
-        .into_iter()
-        .filter(|line| !line.hidden)
-        .map(|line| (line.kind, line.depth))
-        .collect();
+    let shown = |state: &AppState| -> Vec<_> {
+        state
+            .folder_outline(TabSection::Regular)
+            .into_iter()
+            .filter(|line| !line.hidden)
+            .map(|line| (line.kind, line.depth))
+            .collect()
+    };
     assert_eq!(
-        shown,
-        [
-            (LineKind::Tab(tabs[0]), 0),
-            (LineKind::Header(outer), 0),
-            (LineKind::Header(inner), 1),
-            (LineKind::Tab(tabs[3]), 2),
-        ]
+        shown(&state),
+        [(LineKind::Tab(tabs[0]), 0), (LineKind::Header(outer), 0)]
     );
+    state.browser.activate_tab(tabs[0]);
+    state.browser.activate_tab(tabs[3]);
+    let peeking = [
+        (LineKind::Tab(tabs[0]), 0),
+        (LineKind::Header(outer), 0),
+        (LineKind::Header(inner), 1),
+        (LineKind::Tab(tabs[3]), 2),
+    ];
+    assert_eq!(shown(&state), peeking);
     // Keyboard order still walks the flat tabs.
     assert_eq!(section_ids(&state, TabSection::Regular), tabs);
+    // Opening and closing the inner folder hides the tab there, while the outer folder still
+    // lets it through, so the inner header stays.
+    state.toggle_folder(inner);
+    assert_eq!(shown(&state), peeking);
+    state.toggle_folder(inner);
+    assert_eq!(shown(&state), &peeking[..3]);
+    state.toggle_folder(outer);
+    state.toggle_folder(outer);
+    assert_eq!(shown(&state), &peeking[..2]);
 }
 
 #[test]
@@ -508,6 +623,9 @@ fn cyclic_or_dangling_folder_parents_restore_at_the_root_without_losing_tabs() {
         parent,
         pinned: Some(false),
         slot: None,
+        space: None,
+        icon: None,
+        color: None,
     };
     session.folders = vec![
         folder(Some(0), vec![0]),
@@ -699,5 +817,145 @@ fn duplicating_a_folder_keeps_the_active_tab_and_leaves_copies_unloaded() {
             .browser
             .folder_tabs(copy)
             .all(|tab| tab.engine.deferred_load && !tab.engine.opened)
+    );
+}
+
+#[test]
+fn a_folder_moves_to_the_other_section_in_tab_order_but_never_pins_in_a_private_window() {
+    let (mut state, tabs) = four_tabs();
+    let folder = state.browser.create_folder(&tabs[1..3], "Work").unwrap();
+    assert!(
+        state
+            .browser
+            .move_folder_to(folder, TabSection::Pinned, None, 0)
+    );
+    let order: Vec<_> = state.browser.tabs().iter().map(Tab::id).collect();
+    assert_eq!(order, [tabs[1], tabs[2], tabs[0], tabs[3]]);
+    assert_eq!(
+        state.browser.section_tabs(TabSection::Pinned).count(),
+        2,
+        "the pinned tabs stay together at the front"
+    );
+
+    state.browser.private = true;
+    let regular = state
+        .browser
+        .create_empty_folder(TabSection::Regular, None, "Private")
+        .unwrap();
+    assert!(
+        !state
+            .browser
+            .move_folder_to(regular, TabSection::Pinned, None, 0)
+    );
+    assert_eq!(
+        state.browser.folder(regular).unwrap().section,
+        TabSection::Regular
+    );
+}
+
+#[test]
+fn folder_icons_and_colours_survive_moves_copies_and_a_session_round_trip() {
+    use elaris_session::folder_style::{FolderColor, FolderIcon};
+    let (mut state, tabs) = four_tabs();
+    state
+        .browser
+        .move_tab_to(tabs[0], TabSection::Pinned, 0)
+        .unwrap();
+    let pins = state
+        .browser
+        .create_empty_folder(TabSection::Pinned, None, "Pins")
+        .unwrap();
+    let outer = state.browser.create_folder(&tabs[2..3], "Outer").unwrap();
+    let inner = state
+        .browser
+        .create_empty_folder(TabSection::Regular, Some(outer), "Inner")
+        .unwrap();
+    let plain = state
+        .browser
+        .create_empty_folder(TabSection::Regular, None, "Plain")
+        .unwrap();
+    assert_eq!(state.browser.folder(plain).unwrap().icon, None);
+    assert_eq!(state.browser.folder(plain).unwrap().color, None);
+
+    let revision = state.browser.session_revision();
+    state.browser.set_folder_icon(pins, Some(FolderIcon::Star));
+    state
+        .browser
+        .set_folder_color(pins, Some(FolderColor::Yellow));
+    state.browser.set_folder_icon(outer, Some(FolderIcon::Work));
+    state
+        .browser
+        .set_folder_color(inner, Some(FolderColor::Teal));
+    assert_ne!(state.browser.session_revision(), revision);
+    let revision = state.browser.session_revision();
+    state.browser.set_folder_icon(outer, Some(FolderIcon::Work));
+    assert_eq!(
+        state.browser.session_revision(),
+        revision,
+        "setting the same icon saves nothing"
+    );
+
+    // A folder keeps its style when it moves, nests, crosses sections or is copied.
+    assert!(
+        state
+            .browser
+            .move_folder_to(inner, TabSection::Pinned, Some(pins), 0)
+    );
+    assert!(
+        state
+            .browser
+            .move_folder_to(inner, TabSection::Regular, None, 0)
+    );
+    assert!(state.browser.move_folder(inner, Some(outer), 0));
+    let (copy, _) = state.browser.duplicate_folder(outer).unwrap();
+    let style = |state: &AppState, name: &str| {
+        let folders: Vec<_> = state
+            .browser
+            .folders()
+            .iter()
+            .filter(|folder| folder.name == name)
+            .map(|folder| (folder.section, folder.icon, folder.color))
+            .collect();
+        folders
+    };
+    let copied = state.browser.folder(copy).unwrap();
+    assert_eq!((copied.icon, copied.color), (Some(FolderIcon::Work), None));
+    let expected = |state: &AppState| {
+        (
+            style(state, "Pins"),
+            style(state, "Outer"),
+            style(state, "Inner"),
+            style(state, "Plain"),
+        )
+    };
+    assert_eq!(
+        expected(&state),
+        (
+            vec![(
+                TabSection::Pinned,
+                Some(FolderIcon::Star),
+                Some(FolderColor::Yellow)
+            )],
+            vec![(TabSection::Regular, Some(FolderIcon::Work), None); 2],
+            vec![(TabSection::Regular, None, Some(FolderColor::Teal)); 2],
+            vec![(TabSection::Regular, None, None)],
+        )
+    );
+
+    // Through the bytes the session file holds, as a restart reads them.
+    let restart = |state: &AppState| {
+        let bytes = elaris_session::encode(&[state.session_snapshot()], true).unwrap();
+        let mut restored = AppState::new(None);
+        restored.restore_session(&elaris_session::decode(&bytes).unwrap().unwrap()[0]);
+        restored
+    };
+    assert_eq!(expected(&restart(&state)), expected(&state));
+
+    // Unset is the reset: the defaults come back and stay after a restart.
+    state.browser.set_folder_icon(pins, None);
+    state.browser.set_folder_color(pins, None);
+    assert_eq!(
+        style(&restart(&state), "Pins"),
+        [(TabSection::Pinned, None, None)]
     );
 }

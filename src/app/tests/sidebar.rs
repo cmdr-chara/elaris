@@ -4,6 +4,50 @@ use super::*;
 use elaris_core::settings::SidebarSide;
 use elaris_ui::Mods;
 
+mod close_motion;
+
+#[test]
+fn layout_submenu_stays_open_across_parent_rows_until_the_pointer_turns_away() {
+    use elaris_ui::{Env, PointerPress, Runtime};
+
+    // At the right window edge the submenu opens to the left.
+    for x in [40.0, 920.0] {
+        let mut state = AppState::new(Some("one.example"));
+        state.open_context_menu(None, PointerPress { x, y: 80.0 });
+        let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+        settle(&mut window);
+        let row = |window: &Runtime<AppState>, label: &str| {
+            window
+                .elements()
+                .into_iter()
+                .find(|item| !item.exiting && item.label.as_deref() == Some(label))
+                .unwrap()
+                .rect
+        };
+        let [left, top, width, height] = row(&window, "Browser Layout");
+        let (x, y) = (left + width / 2.0, top + height / 2.0);
+        window.pointer_move(x, y);
+        settle(&mut window);
+        let [edge, top, width, height] = row(&window, "Compact toolbar");
+        let end = if edge > x {
+            edge + 2.0
+        } else {
+            edge + width - 2.0
+        };
+        for step in 1..=10 {
+            let t = step as f32 / 10.0;
+            window.pointer_move(x + (end - x) * t, y + (top + height / 2.0 - y) * t);
+            window.frame(1.0 / 60.0);
+            assert!(window.state.open_menu_submenu.is_some(), "step {step}");
+        }
+        settle(&mut window);
+        assert!(window.state.open_menu_submenu.is_some());
+        window.pointer_move(x, y + 3.0 * height);
+        settle(&mut window);
+        assert!(window.state.open_menu_submenu.is_none());
+    }
+}
+
 #[test]
 fn favourite_tiles_fill_each_responsive_row() {
     use elaris_ui::{Env, Runtime};
@@ -342,6 +386,58 @@ fn favourite_morph_keeps_the_dragged_favicon_moving_inside_the_tile() {
     assert!(runtime.state.tab_drag.visual().is_none());
     assert!(element_rect(&runtime, &format!("favourite-{}", tab.raw())).is_some());
 }
+#[test]
+fn a_tab_dropped_in_a_later_space_stays_in_the_sidebar_as_it_settles() {
+    use elaris_ui::{Env, Runtime};
+
+    for side in [SidebarSide::Left, SidebarSide::Right] {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.sidebar_side = side;
+        let work = state.browser.create_space("Work", None, None).unwrap();
+        state.browser.focus_space(work);
+        let first = state.browser.open_tab("two.example").unwrap();
+        let second = state.browser.open_tab("three.example").unwrap();
+        let third = state.browser.open_tab("four.example").unwrap();
+        let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+        settle(&mut window);
+        let row = |id: TabId| window.presented(&format!("tab-{}", id.raw())).unwrap().0;
+        let [left, top, _, height] = row(second);
+        let [_, bottom, _, _] = row(third);
+        let x = left + 24.0;
+        let y = top + height / 2.0;
+        let drop_y = bottom + height / 2.0 + 5.0;
+
+        window.pointer_move(x, y);
+        window.pointer_down(x, y);
+        window.frame(0.0);
+        window.pointer_move(x, drop_y);
+        window.frame(1.0 / 60.0);
+        assert!(window.state.tab_drag.is_dragging());
+        window.pointer_up(x, drop_y);
+        let mut saw_card = false;
+        for _ in 0..60 {
+            window.frame(1.0 / 60.0);
+            if let Some(([card_x, ..], _)) = window.presented("tab-drag-visual") {
+                saw_card = true;
+                assert!(
+                    (card_x - left).abs() < 1.0,
+                    "{side:?} card moved from {left} to {card_x}"
+                );
+            }
+        }
+        assert_eq!(
+            window
+                .state
+                .browser
+                .space_tabs()
+                .map(Tab::id)
+                .collect::<Vec<_>>(),
+            [first, third, second]
+        );
+        assert!(saw_card && window.state.tab_drag.visual().is_none());
+    }
+}
+
 #[test]
 fn dragging_a_background_tab_reorders_live_without_activating_it() {
     use elaris_ui::{Env, Runtime};
@@ -1254,6 +1350,41 @@ fn sidebar_address_uses_native_glass_unless_transparency_is_reduced() {
     }));
 }
 
+#[test]
+fn glass_panels_yield_to_a_higher_dialog_and_recover_after_dismissal() {
+    for key in ["omnibox-panel", "downloads-panel"] {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.glass_enabled = true;
+        if key == "downloads-panel" {
+            state.downloads_open = true;
+        } else {
+            state.open_omnibox(crate::omnibox::Mode::New);
+        }
+        let mut runtime = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        );
+        runtime.set_system_reduced_transparency(false);
+        for (frame, covered) in [false, true, false].into_iter().enumerate() {
+            runtime.update(|state, _| state.quit_confirmation = covered);
+            runtime.frame(frame as f64);
+            let panel = element_rect(&runtime, key).expect("mounted panel");
+            assert!(panel[2] > 0.0 && panel[3] > 0.0, "{key} must stay mounted");
+            let glass = runtime.system_materials().iter().any(|material| {
+                material.material == elaris_ui::SystemMaterial::Glass
+                    && (material.rect[2] - panel[2]).abs() < 0.5
+            });
+            assert_eq!(
+                glass,
+                cfg!(target_os = "macos") && !covered,
+                "{key} on frame {frame}"
+            );
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn downloads_reduced_scrim_still_dismisses_and_respects_reduced_transparency() {
@@ -2162,4 +2293,329 @@ fn a_split_in_a_folder_folds_by_the_room_its_indented_row_has() {
         folded_widths += usize::from(folded);
     }
     assert!(folded_widths > 0);
+}
+
+#[test]
+fn a_pinned_row_unloads_first_then_closes_for_good_and_goes_back_only_when_away() {
+    let mut state = AppState::new(Some("https://home.example/"));
+    let pinned = state.browser.active_tab().unwrap().id();
+    let favourite = state.browser.open_tab("https://mail.example/").unwrap();
+    let regular = state.browser.open_tab("https://regular.example/").unwrap();
+    state
+        .browser
+        .move_tab_to(pinned, TabSection::Pinned, 0)
+        .unwrap();
+    state
+        .browser
+        .move_tab_to(favourite, TabSection::Favourite, 0)
+        .unwrap();
+    state.activate(pinned);
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    settle(&mut runtime);
+    let close = format!("close-{}", pinned.raw());
+    let back = format!("pinned-back-{}", pinned.raw());
+    let label = |runtime: &elaris_ui::Runtime<AppState>, key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .and_then(|element| element.label)
+    };
+    let go = |runtime: &mut elaris_ui::Runtime<AppState>, url: &'static str| {
+        runtime.update(move |state, _| state.browser.tab_mut(pinned).unwrap().url = url.into());
+        settle(runtime);
+    };
+
+    // On its pinned page, a fragment included: a "-" and no back arrow.
+    go(&mut runtime, "https://home.example/#inbox");
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Hibernate tab"));
+    assert!(element_rect(&runtime, &back).is_none());
+
+    // Away, the "-" still unloads by the setting, and the back arrow sits left of it.
+    go(&mut runtime, "https://www.google.com/search?q=astra");
+    runtime.update(move |state, _| {
+        state.browser.tab_mut(favourite).unwrap().url = "https://login.example/".into();
+    });
+    settle(&mut runtime);
+    assert_eq!(
+        label(&runtime, &close).as_deref(),
+        Some("Reset and hibernate tab")
+    );
+    let [back_x, ..] = element_rect(&runtime, &back).unwrap();
+    assert!(back_x < element_rect(&runtime, &close).unwrap()[0]);
+    assert!(
+        element_rect(&runtime, &format!("pinned-back-{}", favourite.raw())).is_none(),
+        "favourites never show a back arrow"
+    );
+    click(&mut runtime, &close);
+    let tab = runtime
+        .state
+        .browser
+        .tab(pinned)
+        .expect("the - never closes");
+    assert!(tab.asleep && !tab.left_pinned_page());
+    assert_ne!(runtime.state.browser.active_tab().unwrap().id(), pinned);
+
+    // Hibernated, the button closes it for good, wherever it is, without resetting it first.
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Close tab"));
+    go(&mut runtime, "https://www.google.com/search?q=astra");
+    assert!(element_rect(&runtime, &back).is_some());
+    assert_eq!(label(&runtime, &close).as_deref(), Some("Close tab"));
+    click(&mut runtime, &close);
+    assert!(
+        runtime.state.browser.tab(pinned).is_none(),
+        "closed for good"
+    );
+    assert_eq!(
+        runtime.state.recently_closed.last().unwrap().url,
+        "https://www.google.com/search?q=astra"
+    );
+    assert!(runtime.state.browser.tab(regular).is_some());
+}
+
+#[test]
+fn a_pinned_row_shows_a_dash_only_when_its_close_setting_does_something() {
+    use elaris_core::settings::PinnedClose;
+
+    let mut state = AppState::new(Some("https://home.example/"));
+    let pinned = state.browser.active_tab().unwrap().id();
+    let regular = state.browser.open_tab("https://regular.example/").unwrap();
+    state
+        .browser
+        .move_tab_to(pinned, TabSection::Pinned, 0)
+        .unwrap();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    let close = format!("close-{}", pinned.raw());
+    let back = format!("pinned-back-{}", pinned.raw());
+    // The close button's label and whether the back arrow shows, by setting, shown tab and URL.
+    let mut view = |behaviour, shown, url: &'static str| {
+        runtime.update(move |state, _| {
+            state.settings.pinned_close = behaviour;
+            state.browser.tab_mut(pinned).unwrap().url = url.into();
+            state.activate(if shown { pinned } else { regular });
+        });
+        settle(&mut runtime);
+        let label = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(close.as_str()))
+            .and_then(|element| element.label);
+        (label, element_rect(&runtime, &back).is_some())
+    };
+    let home = "https://home.example/";
+    let away = "https://away.example/";
+    let some = |label: &str| Some(label.to_owned());
+
+    assert_eq!(
+        view(PinnedClose::SleepSwitch, false, home),
+        (some("Hibernate tab"), false)
+    );
+    assert_eq!(
+        view(PinnedClose::SleepSwitch, false, away),
+        (some("Hibernate tab"), true)
+    );
+    assert_eq!(
+        view(PinnedClose::ResetSwitch, true, home),
+        (some("Switch away"), false)
+    );
+    assert_eq!(
+        view(PinnedClose::ResetSwitch, true, away),
+        (some("Reset and switch away"), true)
+    );
+    assert_eq!(view(PinnedClose::ResetSwitch, false, away), (None, true));
+    assert_eq!(
+        view(PinnedClose::Switch, true, away),
+        (some("Switch away"), true)
+    );
+    assert_eq!(view(PinnedClose::Switch, false, home), (None, false));
+    assert_eq!(view(PinnedClose::Reset, true, home), (None, false));
+    assert_eq!(view(PinnedClose::Reset, true, away), (None, true));
+    assert_eq!(
+        view(PinnedClose::Close, true, home),
+        (some("Close tab"), false)
+    );
+    assert_eq!(
+        view(PinnedClose::Close, true, away),
+        (some("Close tab"), true)
+    );
+}
+
+fn press_center(runtime: &mut elaris_ui::Runtime<AppState>, key: &str) {
+    let [x, y, w, h] = element_rect(runtime, key).unwrap_or_else(|| panic!("{key} shows"));
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    runtime.pointer_move(x, y);
+    runtime.frame(0.0);
+    runtime.pointer_down(x, y);
+    runtime.frame(0.0);
+    runtime.pointer_up(x, y);
+    runtime.frame(1.0 / 60.0);
+    runtime.frame(0.5);
+}
+
+#[test]
+fn a_floating_sidebar_reveals_and_runs_its_address_buttons() {
+    // A hidden toolbar floats the address with the sidebar; a kept one holds it in the toolbar.
+    for kept_toolbar in [false, true] {
+        for side in [SidebarSide::Left, SidebarSide::Right] {
+            for button in ["bookmark-star", "copy-link", "site-controls"] {
+                let mut state = AppState::new(Some("https://one.example/"));
+                state.settings.sidebar_side = side;
+                state.settings.collapsed_toolbar = kept_toolbar;
+                state.settings.reduce_motion = true;
+                state.sidebar.collapsed = true;
+                assert_eq!(state.toolbar_address_bar(), kept_toolbar);
+                assert_eq!(state.toolbar_hidden(), !kept_toolbar);
+                let mut runtime = peeking_runtime(state);
+                let case = format!("{button} kept_toolbar={kept_toolbar} {side:?}");
+                assert!(element_rect(&runtime, "sidebar-peek").is_some(), "{case}");
+                for key in ["bookmark-star", "copy-link", "site-controls"] {
+                    assert!(element_rect(&runtime, key).is_some(), "{key}: {case}");
+                }
+
+                press_center(&mut runtime, button);
+                let state = &runtime.state;
+                match button {
+                    "bookmark-star" => assert!(state.bookmarks.editor.is_some(), "{case}"),
+                    "copy-link" => assert_eq!(
+                        state
+                            .toasts
+                            .shown
+                            .last()
+                            .map(|shown| shown.toast.message.as_str()),
+                        Some("Copied address"),
+                        "{case}"
+                    ),
+                    _ => assert!(state.site_permissions_open, "{case}"),
+                }
+                assert!(element_rect(&runtime, button).is_some(), "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_floating_sidebar_hides_its_address_buttons_once_the_pointer_leaves() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.settings.collapsed_toolbar = false;
+    state.settings.reduce_motion = true;
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    assert!(element_rect(&runtime, "copy-link").is_some());
+
+    // Still floating during its keep delay, but no longer under the pointer.
+    runtime.pointer_move(800.0, 320.0);
+    runtime.frame(0.05);
+    assert!(element_rect(&runtime, "sidebar-peek").is_some());
+    assert!(element_rect(&runtime, "copy-link").is_none());
+}
+
+#[test]
+fn site_controls_keep_a_floating_sidebars_buttons_for_their_popover() {
+    let mut state = AppState::new(Some("https://one.example/"));
+    state.settings.collapsed_toolbar = false;
+    state.settings.reduce_motion = true;
+    state.sidebar.collapsed = true;
+    let mut runtime = peeking_runtime(state);
+    press_center(&mut runtime, "site-controls");
+    assert!(runtime.state.site_permissions_open);
+
+    runtime.pointer_move(800.0, 320.0);
+    settle_peek(&mut runtime, 1.0);
+    assert!(element_rect(&runtime, "sidebar-peek").is_some());
+    assert!(element_rect(&runtime, "site-controls").is_some());
+}
+
+#[test]
+fn middle_clicking_a_tab_opened_from_the_sidebar_new_tab_button_closes_it() {
+    use elaris_ui::{Env, Key, KeyEvent, PointerButton, Runtime};
+
+    let state = AppState::new(Some("one.example"));
+    let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+    settle(&mut window);
+    click(&mut window, "new-tab");
+    assert_eq!(window.state.browser.tabs().len(), 1);
+    assert!(element_rect(&window, "omnibox-panel").is_some());
+
+    window.key(KeyEvent {
+        key: Key::Text("two.example".into()),
+        mods: Mods::default(),
+    });
+    settle(&mut window);
+    window.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    settle(&mut window);
+    let opened = window.state.browser.active_tab().unwrap().id();
+    assert_eq!(window.state.browser.tabs().len(), 2);
+    assert!(element_rect(&window, "omnibox-panel").is_none());
+
+    click(&mut window, "new-tab");
+    assert_eq!(window.state.browser.tabs().len(), 2);
+    assert!(element_rect(&window, "omnibox-panel").is_some());
+
+    let [x, y, w, h] = element_rect(&window, &format!("tab-{}", opened.raw())).unwrap();
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    window.pointer_move(x, y);
+    window.button_down(x, y, PointerButton::Middle);
+    window.button_up(x, y, PointerButton::Middle);
+    settle(&mut window);
+    assert!(window.state.browser.tab(opened).is_none());
+}
+
+#[test]
+fn clicking_another_tab_while_the_omnibox_is_open_switches_to_it_and_closes_the_omnibox() {
+    use elaris_ui::{Env, Runtime};
+
+    let mut state = AppState::new(Some("one.example"));
+    let first = state.browser.active_tab().unwrap().id();
+    let second = state.browser.open_tab("two.example").unwrap();
+    let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+    settle(&mut window);
+    click(&mut window, "new-tab");
+    assert_eq!(window.state.browser.tabs().len(), 2);
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), first);
+    assert!(element_rect(&window, "omnibox-panel").is_some());
+
+    click(&mut window, &format!("tab-{}", second.raw()));
+    assert_eq!(window.state.browser.active_tab().unwrap().id(), second);
+    assert!(element_rect(&window, "omnibox-panel").is_none());
+}
+
+#[test]
+fn space_heading_opens_actions_and_can_be_hidden() {
+    let mut state = AppState::new(Some("one.example"));
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    state.browser.focus_space(work);
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::default(),
+    );
+    settle(&mut window);
+    let key = format!("space-heading-{}", work.raw());
+    assert!(element_rect(&window, &key).is_some());
+    click(&mut window, "space-actions");
+    assert!(
+        window
+            .elements()
+            .iter()
+            .any(|item| item.label.as_deref() == Some("Edit Space…"))
+    );
+    window.update(|state, _| state.set_show_space_name(false));
+    settle(&mut window);
+    assert!(!window.state.spaces_ui.menu_open);
+    assert!(element_rect(&window, &key).is_none());
+    assert!(element_rect(&window, "space-actions").is_none());
 }

@@ -87,6 +87,7 @@ def stage_prefix(prefix: Path, package: Path) -> Path:
     shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", docs / "THIRD_PARTY_NOTICES.md")
 
     # Package-owned content should be readable by all users and writable only by root.
+    package.chmod(0o755)
     for path in package.rglob("*"):
         if not path.is_symlink():
             path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
@@ -135,6 +136,7 @@ def build(prefix: Path, output: Path, version: str, arch: str) -> Path:
         private = stage_prefix(prefix, package)
         metadata = package / "DEBIAN"
         metadata.mkdir()
+        metadata.chmod(0o755)
         linked = shared_library_dependencies(work, private)
         # The Vulkan loader can be dlopen'd, and roots for HTTPS are data, not ELF dependencies.
         deps = [dependency.strip() for dependency in linked.split(",") if dependency.strip()]
@@ -148,6 +150,7 @@ def build(prefix: Path, output: Path, version: str, arch: str) -> Path:
             "Description: Elaris web browser\n A desktop web browser powered by Ladybird.\n",
             encoding="utf-8",
         )
+        (metadata / "control").chmod(0o644)
         result = work / filename
         subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "-z3", "--build", package, result], check=True)
         result.replace(output / filename)

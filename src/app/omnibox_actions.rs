@@ -31,7 +31,6 @@ pub(crate) struct SuggestionCacheKey {
     tabs_revision: u64,
     sidebar_collapsed: bool,
     search_engine: String,
-    horizontal_tabs: bool,
 }
 
 impl SuggestionCacheKey {
@@ -48,18 +47,30 @@ impl SuggestionCacheKey {
             tabs_revision: state.browser.tabs_revision(),
             sidebar_collapsed: state.sidebar.collapsed,
             search_engine: state.omnibox_engine_name().to_owned(),
-            horizontal_tabs: state.horizontal_tabs(),
         }
     }
 }
 
 impl super::AppState {
-    /// The engine the omnibox searches with: the one whose keyword was typed, or else the chosen
-    /// one. `None` when the typed one has been removed since.
+    /// The provider a plain search uses here: the one the space on screen chose, or else the
+    /// browser's. A space whose provider was removed since follows the browser's too.
+    pub(crate) fn default_search_engine(&self) -> SearchEngine {
+        self.browser
+            .spaces()
+            .get(self.browser.active_space())
+            .and_then(|space| space.search_engine.as_deref())
+            .and_then(|key| {
+                SearchEngine::from_config_key(key, &self.settings.custom_search_engines)
+            })
+            .unwrap_or(self.settings.search_engine)
+    }
+
+    /// The engine the omnibox searches with: the one whose keyword was typed, or else the space's
+    /// default. `None` when the typed one has been removed since.
     fn omnibox_engine(&self) -> Option<SearchEngine> {
         match self.omnibox.engine() {
             Some(engine) => engine.resolve(&self.settings.custom_search_engines),
-            None => Some(self.settings.search_engine),
+            None => Some(self.default_search_engine()),
         }
     }
 
@@ -83,9 +94,11 @@ impl super::AppState {
         let address = self.omnibox.input.text.clone();
         let result = match address::destination_for_input(&address) {
             Ok(Destination::Url(url)) => self.navigate_destination(&url),
-            Ok(Destination::Search(query)) => {
-                self.navigate_destination(&self.settings.search_url(&query))
-            }
+            Ok(Destination::Search(query)) => self.navigate_destination(
+                &self
+                    .settings
+                    .search_url_with(self.default_search_engine(), &query),
+            ),
             Err(error) => Err(crate::browser::Error::Address(error)),
         };
         self.address_error = result.err().map(|error| error.to_string());
@@ -261,7 +274,7 @@ impl super::AppState {
             Scope::Commands => return omnibox::command_suggestions(query),
             Scope::All | Scope::Engine => {}
         }
-        let mut suggestions = omnibox::suggestions(
+        omnibox::suggestions(
             query,
             self.browser.tabs(),
             &bookmarks,
@@ -269,11 +282,7 @@ impl super::AppState {
             key.completion.as_ref(),
             key.sidebar_collapsed,
             &key.search_engine,
-        );
-        if key.horizontal_tabs {
-            suggestions.retain(|suggestion| suggestion.action != Action::ToggleSidebar);
-        }
-        suggestions
+        )
     }
 
     fn bookmark_hints(&self) -> Rc<[omnibox::BookmarkHint]> {
@@ -426,7 +435,7 @@ impl super::AppState {
     /// Opens `url` in a new tab where the New Tab setting places it, and shows it.
     pub(crate) fn open_tab_in_front(&mut self, url: &str) -> Result<TabId, crate::browser::Error> {
         let tab = self.browser.open_tab(url)?;
-        if !self.horizontal_tabs() && self.settings.new_tab_position == NewTabPosition::Top {
+        if self.settings.new_tab_position == NewTabPosition::Top {
             self.browser.move_tab_to(tab, TabSection::Regular, 0)?;
         }
         self.browser.activate_tab(tab);

@@ -269,7 +269,7 @@ fn node_cold_meta_only(meta: ColdMeta) -> NodeCold {
         trace_name: None, trace_namespace: meta.trace_namespace, ride_bottom: None, label: None, live: Vec::new(),
         run_layout: None, tabular_layout: None, live_text_seen: None, live_placeholder: None, looping: None, loop_times: None, frame_motion: None, opacity_motion: None, lead: None,
         transition: None, transition_motion: None, enter_in_instant: false, matched: None, matched_motion: None, above: None, above_boundary: None, resolved_anchor: None, scroll: None, scroll_axes: crate::el::ScrollAxes::Y,
-        scroll_edges: crate::el::ScrollEdges::default(), wheel_scrolls: None, sticky: None, growth: None, glide: None,
+        scroll_edges: crate::el::ScrollEdges::default(), wheel_scrolls: None, sticky: None, growth: None, folds_from_bottom: false, glide: None,
         a11y: crate::el::A11y::EMPTY, pixel_aspect: meta.pixel_aspect, aspect_fit: meta.aspect_fit,
         material: None, help: None, help_icons: Vec::new(), help_cut: false, help_side: None, help_delay: None, help_anchor: None, help_open: false, data: Vec::new(),
         #[cfg(debug_assertions)]
@@ -300,7 +300,7 @@ macro_rules! node_cold_from {
             matched, matched_motion: take_field!($mode, $c.matched_motion), above, above_boundary: take_field!($mode, $c.above_boundary), resolved_anchor: None,
             scroll: $c.scroll, scroll_axes: $c.scroll_axes, scroll_edges: $c.scroll_edges,
             wheel_scrolls: take_field!($mode, $c.wheel_scrolls),
-            sticky: take_field!($mode, $c.sticky), growth: take_field!($mode, $c.growth),
+            sticky: take_field!($mode, $c.sticky), growth: take_field!($mode, $c.growth), folds_from_bottom: $c.folds_from_bottom,
             glide: $c.glide, a11y: take_field!($mode, $c.a11y),
             pixel_aspect: $m.pixel_aspect, aspect_fit: $m.aspect_fit, material: $c.material,
             help: take_field!($mode, $c.help), help_icons: take_field!($mode, $c.help_icons), help_cut: $c.help_cut, help_side, help_delay: $c.help_delay, help_anchor: take_field!($mode, $c.help_anchor), help_open: $c.help_open,

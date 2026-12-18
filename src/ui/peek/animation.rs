@@ -228,7 +228,7 @@ pub(crate) fn dismiss(state: &mut AppState, tx: &mut Tx) -> bool {
     let Some(peek) = &state.browser.peek else {
         return false;
     };
-    let animation = (!state.reduced_motion()).then(|| {
+    let animation = (peek.extension.is_none() && !state.reduced_motion()).then(|| {
         let pose = opening_pose(
             state.split_rect,
             peek.origin,

@@ -26,6 +26,9 @@ impl Browser {
             ));
         }
         let url = url_for_address(address).map_err(Error::Address)?;
+        if let Some(tab) = self.tab(id) {
+            self.decline_pending_install(tab);
+        }
         self.invalidate_find(id);
         let setup = self.view_setup();
         let tab = self
@@ -35,6 +38,7 @@ impl Browser {
             .ok_or(Error::NoSuchTab(id))?;
         let open_view = tab.is_internal();
         if open_view {
+            tab.extension_prompt = None;
             tab.internal = None;
             tab.leave_for_web();
             tab.title.clear();
@@ -52,6 +56,7 @@ impl Browser {
         if open_view || self.engine.is_none() || tab.engine.pending_load.is_some() {
             tab.engine.pending_load = Some(url);
         } else {
+            tab.note_load(&url);
             self.send(id, ViewCommand::Load(url));
         }
         self.bump_tabs_revision();
@@ -64,13 +69,16 @@ impl Browser {
         id: TabId,
         route: InternalRoute,
     ) -> Result<(), Error> {
-        let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
-        if tab.is_internal() {
-            tab.push_route(route);
-            self.bump_tabs_revision();
+        let tab = self.tab(id).ok_or(Error::NoSuchTab(id))?;
+        if !tab.is_internal() {
+            self.replace_with_internal(id, route, None);
             return Ok(());
         }
-        self.replace_with_internal(id, route, None);
+        self.decline_pending_install(tab);
+        let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
+        tab.extension_prompt = None;
+        tab.push_route(route);
+        self.bump_tabs_revision();
         Ok(())
     }
 
@@ -126,6 +134,7 @@ impl Browser {
             self.mark_session_changed();
             return Ok(());
         }
+        self.decline_pending_install(tab);
         let engine = self.engine.clone();
         let setup = self.view_setup();
         let tab = self.tab_mut(id).ok_or(Error::NoSuchTab(id))?;
@@ -140,6 +149,10 @@ impl Browser {
         } else {
             None
         };
+        // A page pinned before its favicon arrived keeps the one the tab shows on it.
+        let favicon = page
+            .favicon
+            .or_else(|| tab.favicon_data.clone().filter(|_| !tab.left_pinned_page()));
         // A fresh tab, so nothing the old page was doing (audio, dialogs, fullscreen, its last
         // frame) outlives it.
         let mut fresh = Tab::new(id, page.url.clone());
@@ -148,7 +161,7 @@ impl Browser {
         fresh.set_section(tab.section());
         fresh.set_folder(tab.folder());
         fresh.title = page.title;
-        fresh.set_favicon(page.favicon);
+        fresh.set_favicon(favicon);
         fresh.muted = tab.muted;
         fresh.zoom_override = tab.zoom_override;
         fresh.last_seen = tab.last_seen;
@@ -380,6 +393,18 @@ impl Browser {
             return false;
         };
         if tab.step_route(steps) {
+            let declined = tab.internal
+                != Some(elaris_session::internal::InternalRoute::Page(
+                    elaris_session::internal::InternalPage::Extensions,
+                ));
+            if declined {
+                if let Some(tab) = self.tab(id) {
+                    self.decline_pending_install(tab);
+                }
+                if let Some(tab) = self.tab_mut(id) {
+                    tab.extension_prompt = None;
+                }
+            }
             self.bump_tabs_revision();
             self.mark_session_changed();
         } else if steps > 0

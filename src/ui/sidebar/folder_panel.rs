@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The search panel beside a folder header. Resting the pointer on a collapsed folder opens it
-//! after the tab preview's delay, without taking focus; the folder menu's Search Folder opens it
-//! with its field focused. It lists the folder's tabs, the most recently used first, and picking
+//! after the tab preview's delay, without taking focus; clicking its field focuses it. It lists the folder's tabs, the most recently used first, and picking
 //! one shows it while the folder stays closed. Listing a tab never wakes it.
 
-use elaris_ui::tok::{radius, space, type_};
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{
     Cx, El, Key, KeyEvent, ScrollSpec, SelectionStyle, TextEdit, Transition, Tx, col, icon, row,
     text, text_input,
@@ -47,11 +46,10 @@ pub(crate) struct FolderPanel {
 }
 
 impl FolderPanel {
-    fn open(&mut self, folder: FolderId, engaged: bool, previous_focus: Option<String>) {
+    fn open(&mut self, folder: FolderId, previous_focus: Option<String>) {
         *self = Self {
             shown: Some(folder),
-            over_header: !engaged,
-            engaged,
+            over_header: true,
             previous_focus,
             ..Self::default()
         };
@@ -77,9 +75,9 @@ pub(crate) fn shown(state: &AppState) -> Option<FolderId> {
     state.sidebar.folder_panel.shown
 }
 
+/// A panel opens beside the docked sidebar, or under a folder's chip in the tab strip.
 fn allowed(state: &AppState) -> bool {
     hover::allowed(state)
-        && !state.horizontal_tabs()
         && state.renaming_folder.is_none()
         && state.renaming_tab.is_none()
         && state.browser.peek.is_none()
@@ -121,10 +119,12 @@ fn entry_key(id: TabId) -> String {
     format!("folder-panel-tab-{}", id.raw())
 }
 
-/// Follows the pointer over `folder`'s header.
+/// Follows the pointer over `folder`'s header, for its panel and the tint over its tabs.
 pub(in crate::ui) fn attach(header: El, folder: FolderId) -> El {
     header.on_hover_change(move |state: &mut AppState, inside, tx| {
         let now = tx.clock();
+        let tinted =
+            crate::ui::components::hover_highlight::update(state, &folder_key(folder), inside, tx);
         let collapsed = state
             .browser
             .folder(folder)
@@ -158,7 +158,9 @@ pub(in crate::ui) fn attach(header: El, folder: FolderId) -> El {
             panel.schedule_close(now);
         }
         wake(state, tx);
-        tx.live_only();
+        if !tinted {
+            tx.live_only();
+        }
     })
 }
 
@@ -166,20 +168,6 @@ fn wake(state: &AppState, tx: &mut Tx) {
     if let Some(due) = state.sidebar.folder_panel.due {
         tx.wake_at(due);
     }
-}
-
-/// Opens `folder`'s panel from its menu, with the search field focused. The menu that had focus
-/// is gone, so Escape gives focus to the page.
-pub(crate) fn search_folder(state: &mut AppState, folder: FolderId, tx: &mut Tx) {
-    // Asking for it by name wins over an open Find bar.
-    state.dismiss_find();
-    if !allowed(state) || !valid(state, folder, true) {
-        return;
-    }
-    state.sidebar.folder_panel.open(folder, true, None);
-    select_first(state);
-    tx.focus(INPUT, false);
-    tx.animated();
 }
 
 /// Closes the panel, giving focus back when its field had it and `restore` asks.
@@ -223,9 +211,9 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if let Some(folder) = panel.shown
         && (!allowed(state) || !valid(state, folder, panel.engaged))
     {
-        // Find and the tab switcher focus their own surface as they open; giving focus back
-        // would take it away.
-        let restore = !state.find_open && state.tab_switcher.is_none();
+        // Find, the tab switcher and the omnibox focus their own surface as they open; giving
+        // focus back would take it away.
+        let restore = !state.find_open && state.tab_switcher.is_none() && !state.omnibox.open;
         return close(state, tx, restore);
     }
     if let Some(folder) = panel.candidate
@@ -255,7 +243,8 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if let Some(folder) = panel.candidate.take()
         && panel.shown != Some(folder)
     {
-        panel.open(folder, false, tx.focused().map(str::to_owned));
+        let panel = &mut state.sidebar.folder_panel;
+        panel.open(folder, tx.focused().map(str::to_owned));
         select_first(state);
         hover::dismiss(state);
         tx.animated();
@@ -339,11 +328,11 @@ pub(in crate::ui) fn view(
         return None;
     }
     let anchor = cx.window_layout(&folder_key(folder.id))?;
-    let sidebar = cx.window_layout("sidebar")?;
+    let list = cx.window_layout("sidebar")?;
     let window = cx.layout_size("window")?;
     // A header scrolled out of the tab list has nothing to point at.
     let middle = anchor[1] + anchor[3] / 2.0;
-    if middle < sidebar[1] || middle > sidebar[1] + sidebar[3] {
+    if middle < list[1] || middle > list[1] + list[3] {
         return None;
     }
     let found = matches(state, folder.id);
@@ -353,7 +342,7 @@ pub(in crate::ui) fn view(
     let list_height = rows.min((window[1] - 2.0 * EDGE - chrome).max(ROW));
     let [x, y, width] = placement(
         window,
-        sidebar,
+        list,
         anchor,
         state.sidebar_on_right(),
         list_height + chrome,
@@ -418,12 +407,7 @@ pub(in crate::ui) fn view(
         };
         let id = *id;
         let selected = panel.selected == Some(id);
-        let entry = tab_entry(entry_key(id), tab, selected, theme).radius(radius::MD);
-        let entry = if selected {
-            entry.fill(theme.overlay_selected)
-        } else {
-            entry
-        };
+        let entry = tab_entry(entry_key(id), tab, selected, theme);
         items = items.child(
             dim_if_asleep(entry, tab)
                 .on_pointer_move_local(move |state: &mut AppState, _, tx| {
@@ -457,7 +441,6 @@ pub(in crate::ui) fn view(
         .w(width)
         .gap(space::S2)
         .radius(state.chrome_radius())
-        .shadow(8.0, 24.0, theme.overlay_shadow)
         .role("dialog")
         .label(label)
         // Keeps a press on the padding from reaching the page behind the panel.
@@ -720,6 +703,7 @@ mod tests {
         let state = &window.runtime.state;
         assert_eq!(state.browser.active_tab().unwrap().id(), alpha);
         assert!(state.browser.folder(window.folder).unwrap().collapsed);
+        assert!(crate::ui::folder_icon_open(&window.runtime, window.folder));
         assert_eq!(shown(state), None);
         assert!(asleep(&window.runtime, gamma));
     }
@@ -743,16 +727,11 @@ mod tests {
     }
 
     #[test]
-    fn search_folder_filters_by_title_or_address_and_enter_shows_the_tab_in_the_closed_folder() {
+    fn the_search_filters_by_title_or_address_and_enter_shows_the_tab_in_the_closed_folder() {
         let mut window = window((1000.0, 640.0));
         let [outside, alpha, beta, gamma] = window.tabs;
         let folder = window.folder;
-        window
-            .runtime
-            .update(move |state, tx| search_folder(state, folder, tx));
-        window.runtime.frame(0.016);
-        window.runtime.frame(0.016);
-        assert_eq!(focused(&window.runtime).as_deref(), Some(INPUT));
+        search(&mut window);
 
         press(&mut window.runtime, Key::Text("example/t".into()));
         assert_eq!(rows(&window.runtime), [beta, gamma]);
@@ -783,6 +762,7 @@ mod tests {
         assert_eq!(state.browser.active_tab().unwrap().id(), alpha);
         assert_ne!(state.browser.active_tab().unwrap().id(), outside);
         assert!(state.browser.folder(folder).unwrap().collapsed);
+        assert!(crate::ui::folder_icon_open(&window.runtime, window.folder));
         assert!(!open(&window.runtime));
         assert_eq!(
             focused(&window.runtime),
@@ -792,51 +772,10 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_menu_focuses_the_search_and_escape_gives_focus_to_the_page() {
-        let mut window = window((1000.0, 640.0));
-        let folder = window.folder;
-        let [x, y] = center(&window.runtime, &folder_key(folder));
-        window.runtime.secondary_down(x, y);
-        window.runtime.secondary_up(x, y);
-        window.runtime.frame(0.016);
-        window.runtime.frame(0.3);
-        let item = window
-            .runtime
-            .elements()
-            .into_iter()
-            .find(|element| {
-                element.role == "menuitem" && element.label.as_deref() == Some("Search Folder")
-            })
-            .unwrap();
-        let [x, y, w, h] = item.rect;
-        window.runtime.pointer_move(x + w / 2.0, y + h / 2.0);
-        window.runtime.pointer_down(x + w / 2.0, y + h / 2.0);
-        window.runtime.pointer_up(x + w / 2.0, y + h / 2.0);
-        window.runtime.frame(0.016);
-        window.runtime.frame(0.3);
-        assert!(open(&window.runtime));
-        assert_eq!(focused(&window.runtime).as_deref(), Some(INPUT));
-        press(&mut window.runtime, Key::Escape);
-        window.runtime.frame(0.016);
-        assert!(!open(&window.runtime));
-        assert_eq!(
-            focused(&window.runtime),
-            Some(crate::ui::viewport::focus_key(&window.runtime.state.browser).to_string())
-        );
-    }
-
-    #[test]
     fn a_menu_a_move_or_a_lost_folder_closes_the_panel() {
         let mut window = window((1000.0, 640.0));
         let folder = window.folder;
-        let reopen = |window: &mut Window| {
-            window
-                .runtime
-                .update(move |state, tx| search_folder(state, folder, tx));
-            window.runtime.frame(0.016);
-            window.runtime.frame(0.016);
-            assert!(open(&window.runtime));
-        };
+        let reopen = search;
 
         reopen(&mut window);
         let tab = window.tabs[0];
@@ -848,6 +787,21 @@ mod tests {
         window
             .runtime
             .update(|state, _| state.dismiss_context_menu());
+
+        reopen(&mut window);
+        window.runtime.update(move |state, _| {
+            state.open_context_menu(Some(tab), elaris_ui::PointerPress { x: 10.0, y: 10.0 });
+            state.customize_folder(folder);
+        });
+        window.runtime.frame(0.016);
+        assert!(!open(&window.runtime), "the folder picker closes the panel");
+        hover_header(&mut window);
+        window.runtime.frame(0.5);
+        window.runtime.frame(0.016);
+        assert!(!open(&window.runtime), "and keeps hover from reopening it");
+        window
+            .runtime
+            .update(|state, _| state.close_folder_style_picker());
 
         reopen(&mut window);
         window.runtime.update(move |state, _| {
@@ -874,43 +828,71 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_stays_inside_a_short_window() {
-        let mut window = window((720.0, 260.0));
+    fn renaming_a_folder_keeps_the_floating_sidebar_out() {
+        let mut window = window((1000.0, 640.0));
+        window.runtime.update(|state, _| {
+            state.sidebar.collapsed = true;
+            state.sidebar.peeking = true;
+            state.sidebar.peek_inside = true;
+        });
+        window.runtime.frame(0.016);
+        window.runtime.frame(0.5);
         let folder = window.folder;
         window
             .runtime
-            .update(move |state, tx| search_folder(state, folder, tx));
+            .update(move |state, tx| state.start_folder_rename(folder, tx));
         window.runtime.frame(0.016);
         window.runtime.frame(0.016);
-        let ([x, y, w, h], _) = window.runtime.presented(PANEL).unwrap();
-        assert!(x >= EDGE && x + w <= 720.0 - EDGE);
-        assert!(y >= EDGE && y + h <= 260.0 - EDGE + 0.5, "{y} {h}");
-    }
-
-    fn search(window: &mut Window) {
-        let folder = window.folder;
+        let field = crate::app::folders::rename_key(folder);
+        assert_eq!(focused(&window.runtime), Some(field.clone()));
+        // The pointer leaves the sidebar, which would otherwise slide out by now.
         window
             .runtime
-            .update(move |state, tx| search_folder(state, folder, tx));
-        window.runtime.frame(0.016);
-        window.runtime.frame(0.016);
-        assert_eq!(focused(&window.runtime).as_deref(), Some(INPUT));
+            .update(|state, _| state.sidebar.peek_inside = false);
+        for _ in 0..120 {
+            window.runtime.frame(0.016);
+        }
+        assert!(window.runtime.state.sidebar.peeking);
+        assert_eq!(focused(&window.runtime), Some(field));
     }
 
     #[test]
-    fn a_layout_change_closing_the_search_gives_focus_to_the_page() {
-        let mut window = window((1000.0, 640.0));
-        search(&mut window);
+    fn the_panel_stays_inside_a_short_window() {
+        let height = 260.0;
+        let mut window = window((720.0, height));
+        // The space heading can put the folder below the fold in this short window.
+        let key = folder_key(window.folder);
         window
             .runtime
-            .update(|state, _| state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal));
+            .update(|_, tx| tx.scroll_into_view_in("tabs-scroll", key));
         window.runtime.frame(0.016);
-        window.runtime.frame(0.032);
-        assert!(!open(&window.runtime));
-        assert_eq!(
-            focused(&window.runtime),
-            Some(crate::ui::viewport::focus_key(&window.runtime.state.browser).to_string())
-        );
+        window.runtime.frame(0.016);
+        hover_open(&mut window);
+        let ([x, y, w, h], _) = window.runtime.presented(PANEL).unwrap();
+        assert!(x >= EDGE && x + w <= 720.0 - EDGE);
+        assert!(y >= EDGE && y + h <= height - EDGE + 0.5, "{y} {h}");
+    }
+
+    /// Opens the panel by resting the pointer on the folder's header, coming from the page.
+    fn hover_open(window: &mut Window) {
+        window.runtime.pointer_move(900.0, 200.0);
+        window.runtime.frame(0.016);
+        hover_header(window);
+        window.runtime.frame(0.5);
+        window.runtime.frame(0.016);
+        assert!(open(&window.runtime));
+    }
+
+    /// Opens the panel by hover and clicks its field, which takes focus.
+    fn search(window: &mut Window) {
+        hover_open(window);
+        let [x, y] = center(&window.runtime, INPUT);
+        window.runtime.pointer_move(x, y);
+        window.runtime.pointer_down(x, y);
+        window.runtime.pointer_up(x, y);
+        window.runtime.frame(0.016);
+        window.runtime.frame(0.016);
+        assert_eq!(focused(&window.runtime).as_deref(), Some(INPUT));
     }
 
     #[test]

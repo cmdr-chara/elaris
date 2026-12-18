@@ -1,6 +1,8 @@
 """Remove build outputs so the next build starts from scratch."""
 
 import argparse
+import os
+import random
 import shutil
 import subprocess
 import time
@@ -15,6 +17,12 @@ LADYBIRD_OUTPUTS = (ROOT / "build", ENGINE / "Build")
 
 
 DEFAULT_STALE_DAYS = 7
+
+# Commands that build with Cargo and so may trigger an automatic clean first.
+AUTO_CLEAN_COMMANDS = frozenset({"build", "run", "bundle", "hot", "check"})
+# Each is overridable from the environment; a chance of 0 turns automatic cleaning off.
+AUTO_CLEAN_CHANCE_ENV, DEFAULT_AUTO_CLEAN_CHANCE = "ELARIS_AUTO_CLEAN_CHANCE", 0.1
+AUTO_CLEAN_MIN_GIB_ENV, DEFAULT_AUTO_CLEAN_MIN_GIB = "ELARIS_AUTO_CLEAN_MIN_GIB", 50.0
 
 
 def target_directories(root: Path = ROOT) -> list:
@@ -76,9 +84,35 @@ def clean(args: argparse.Namespace) -> None:
     ui.success("Clean complete")
 
 
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def maybe_auto_clean(command: str, *, roll: Optional[float] = None, root: Path = ROOT) -> bool:
+    """Occasionally run `cargo clean` before a build so target/ cannot grow without bound.
+
+    It fires with probability ELARIS_AUTO_CLEAN_CHANCE, and only once target/ is over ELARIS_AUTO_CLEAN_MIN_GIB, so a
+    small folder is never thrown away for nothing. Ladybird's build/ folder is not touched. A failed clean is ignored.
+    """
+    chance = _env_float(AUTO_CLEAN_CHANCE_ENV, DEFAULT_AUTO_CLEAN_CHANCE)
+    if command not in AUTO_CLEAN_COMMANDS or chance <= 0:
+        return False
+    if (random.random() if roll is None else roll) >= chance:
+        return False
+    target = root / "target"
+    gib = directory_kib(target) / 2**20 if target.is_dir() else 0
+    if gib < _env_float(AUTO_CLEAN_MIN_GIB_ENV, DEFAULT_AUTO_CLEAN_MIN_GIB):
+        return False
+    ui.warning(f"Randomly cleaning Cargo's target folder ({gib:.0f} GiB); set {AUTO_CLEAN_CHANCE_ENV}=0 to turn this off")
+    return subprocess.run(("cargo", "clean"), cwd=root, check=False).returncode == 0
+
+
 def register_commands(commands) -> None:
     subcommand = commands.add_parser(
-        "clean", help="Remove build and target folders (all of them unless --rust or --ladybird is given)"
+        "clean", help="Remove build and target folders (--rust or --ladybird for one)"
     )
     subcommand.add_argument("--rust", action="store_true", help="Remove Cargo's target folder")
     subcommand.add_argument(

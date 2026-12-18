@@ -18,7 +18,7 @@
 
 ## What Elaris does
 
-Elaris pairs the Ladybird web engine with a Rust interface built on Elaris UI, a browser-focused framework derived from [Rune](https://github.com/anomalyco/rune). The browser is inspired by Arc, with vertical and horizontal tabs, live link previews (Peek), and Split View. It also has private windows, downloads, history, and session restore. macOS and Linux are the current development targets; on Windows, the interface builds and runs without the web engine.
+Elaris pairs the Ladybird web engine with a Rust interface built on Elaris UI, a browser-focused framework derived from [Rune](https://github.com/anomalyco/rune). The browser is inspired by Arc, with vertical tabs, live link previews (Peek), and Split View. It also has private windows, downloads, history, and session restore. macOS and Linux are the current development targets; on Windows, the interface builds and runs without the web engine.
 
 ## Quick start from source
 
@@ -28,6 +28,8 @@ Install Git and Python 3.9 or newer, then clone the repository:
 git clone https://github.com/elarisbrowser/elaris.git
 cd elaris
 ```
+
+Preview the packages and steps first with `./elaris setup --ui --dry-run` (interface) or `./elaris setup --dry-run` (full browser). Nothing is installed during a preview.
 
 **Work on the interface:** run `./elaris setup --ui --run`. This builds and opens the browser shell without Ladybird, so it cannot load websites. On macOS, install the Xcode Command Line Tools first. Homebrew and full Xcode are not needed for this route. On Windows, install the free Build Tools for Visual Studio first and run `elaris setup --ui --run` (see [Development setup](SETUP.md#windows)).
 
@@ -52,7 +54,7 @@ If you find Elaris useful, you can support its development through [GitHub Spons
 
 ## License
 
-Elaris is licensed under [GPL-3.0-only](LICENSE). Contributions are welcome under the same license. See [TRADEMARKS.md](TRADEMARKS.md) for branding guidance.
+Elaris is licensed under [GPL-3.0-only](LICENSE). Contributions are welcome under the same license. See [Trademarks](docs/TRADEMARKS.md) for branding guidance.
 
 ## Star History
 

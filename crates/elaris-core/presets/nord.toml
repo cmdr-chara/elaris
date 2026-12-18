@@ -1,0 +1,12 @@
+name = "Nord"
+description = "Cool arctic slate with a frost accent."
+mode = "dark"
+accent = "#88c0d0"
+background = "#2e3440"
+background_strength = 100
+glass = false
+grain = 0
+
+[overrides]
+text = "#eceff4"
+text_muted = "#aeb8c9"

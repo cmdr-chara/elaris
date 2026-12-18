@@ -121,7 +121,7 @@ def require(*commands: str) -> None:
         raise SystemExit(f"elaris: required command(s) not found: {', '.join(missing)}")
 
 
-def prepare_ladybird_paths() -> None:
+def prepare_ladybird_paths(*, normalize_git_pointer: bool = True) -> None:
     """Use absolute submodule paths for Ladybird's shared vcpkg build tree."""
     git_pointer = ENGINE / ".git"
     if not git_pointer.exists():
@@ -141,7 +141,7 @@ def prepare_ladybird_paths() -> None:
     if git_pointer.is_file():
         if not git_pointer.is_symlink():
             expected_pointer = f"gitdir: {git_dir_path}\n"
-            if git_pointer.read_text() != expected_pointer:
+            if normalize_git_pointer and git_pointer.read_text() != expected_pointer:
                 git_pointer.write_text(expected_pointer)
         main_source_dir = git_dir_path.parent.parent
         if main_source_dir.name == ".git":

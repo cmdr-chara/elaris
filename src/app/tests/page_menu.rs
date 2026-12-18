@@ -83,6 +83,7 @@ fn link(url: &str) -> PageMenu {
         editable: false,
         selection: String::new(),
         media: None,
+        extensions: Vec::new(),
     }
 }
 
@@ -564,4 +565,29 @@ fn a_switch_toast_for_a_closed_tab_offers_no_switch() {
     runtime.frame(clock);
     assert_eq!(toast(&runtime).role, "status");
     assert_eq!(tab_to_toast(&mut runtime, &mut clock), None);
+}
+
+#[test]
+fn an_extension_item_in_the_page_menu_clicks_through_to_the_extension() {
+    use elaris::engine_api::{ExtensionMenu, ExtensionMenuItem, ExtensionMenuItemKind};
+    let (mut runtime, fake, tab) = window(false);
+    let mut menu = link("https://target.example/a");
+    menu.url.clear();
+    menu.extensions = vec![ExtensionMenu {
+        id: "blocker".to_owned(),
+        name: "Blocker".to_owned(),
+        items: vec![ExtensionMenuItem {
+            id: 41,
+            parent: None,
+            kind: ExtensionMenuItemKind::Normal,
+            title: "Block element…".to_owned(),
+            enabled: true,
+            checked: false,
+        }],
+    }];
+    open_menu(&mut runtime, &fake, tab, menu);
+    assert!(labels(&runtime).contains(&"Block element…".to_owned()));
+    choose(&mut runtime, "Block element…");
+    let sent: Vec<_> = fake.commands.try_iter().collect();
+    assert!(sent.contains(&Command::View(tab, ViewCommand::ExtensionMenuItem(41))));
 }

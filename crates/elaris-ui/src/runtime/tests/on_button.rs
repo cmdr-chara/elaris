@@ -487,3 +487,144 @@ fn synthetic_back_forward_press_release_pair_reaches_on_button_and_pointer_butto
         [PointerButton::Back, PointerButton::Forward, PointerButton::Back, PointerButton::Forward],
     );
 }
+
+#[test]
+fn middle_press_outside_a_modal_dismisses_it_and_reaches_what_lies_under() {
+    #[derive(Default)]
+    struct S { open: bool, closes: u32, hits: u32 }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let mut root = col().w_full().h_full().child(
+            el().key("bg").absolute(0.0, 0.0).size(120.0, 60.0).on_middle_press(|s: &mut S, _| s.hits += 1),
+        );
+        if s.open {
+            root = root.child(
+                el().key("scrim").absolute(0.0, 0.0).w_full().h_full().child(
+                    el().key("modal").absolute(200.0, 0.0).size(140.0, 120.0)
+                        .modal(true, |s: &mut S| { s.open = false; s.closes += 1; }),
+                ),
+            );
+        }
+        root
+    }
+    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.button_down(50.0, 30.0, PointerButton::Middle);
+    rt.button_up(53.0, 30.0, PointerButton::Middle);
+    assert_eq!(rt.pointer(), Some((53.0, 30.0)));
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 1, 1));
+
+    // A cancelled press still dismisses, but its late release reaches nothing.
+    rt.update(|s, tx| { s.open = true; tx.instant(); });
+    rt.frame(0.0);
+    rt.button_down(50.0, 30.0, PointerButton::Middle);
+    rt.cancel_pointer();
+    rt.button_up(50.0, 30.0, PointerButton::Middle);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 2, 1));
+}
+
+#[test]
+fn primary_press_outside_a_modal_reaches_what_lies_under_only_when_it_opts_in() {
+    #[derive(Default)]
+    struct S { open: bool, repost: bool, closes: u32, hits: u32 }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let mut root = col().w_full().h_full().child(
+            el().key("bg").absolute(0.0, 0.0).size(120.0, 60.0).on_press(|s: &mut S| s.hits += 1),
+        );
+        if s.open {
+            root = root.child(
+                el().key("scrim").absolute(0.0, 0.0).w_full().h_full().child(
+                    el().key("modal").absolute(200.0, 0.0).size(140.0, 120.0)
+                        .modal(true, |s: &mut S| { s.open = false; s.closes += 1; })
+                        .modal_primary_repost(s.repost),
+                ),
+            );
+        }
+        root
+    }
+    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.pointer_down(50.0, 30.0);
+    rt.pointer_up(50.0, 30.0);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 1, 0));
+
+    rt.update(|s, tx| { s.open = true; s.repost = true; tx.instant(); });
+    rt.frame(0.0);
+    rt.pointer_down(50.0, 30.0);
+    rt.pointer_up(52.0, 30.0);
+    assert_eq!(rt.pointer(), Some((52.0, 30.0)));
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 2, 1));
+
+    // A drag across the element is no click.
+    rt.update(|s, tx| { s.open = true; tx.instant(); });
+    rt.frame(0.0);
+    rt.pointer_down(10.0, 30.0);
+    rt.pointer_move(80.0, 30.0);
+    rt.pointer_up(80.0, 30.0);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.closes, rt.state.hits), (false, 3, 1));
+}
+
+#[test]
+fn a_lost_release_after_a_primary_repost_leaves_the_next_click_alone() {
+    #[derive(Default)]
+    struct S { open: bool, bg: u32, other: u32 }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let mut root = col().w_full().h_full()
+            .child(el().key("bg").absolute(0.0, 0.0).size(120.0, 60.0).on_press(|s: &mut S| s.bg += 1))
+            .child(el().key("other").absolute(0.0, 100.0).size(120.0, 60.0).on_press(|s: &mut S| s.other += 1));
+        if s.open {
+            root = root.child(
+                el().key("scrim").absolute(0.0, 0.0).w_full().h_full().child(
+                    el().key("modal").absolute(200.0, 0.0).size(140.0, 120.0)
+                        .modal(true, |s: &mut S| s.open = false)
+                        .modal_primary_repost(true),
+                ),
+            );
+        }
+        root
+    }
+    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.pointer_down(50.0, 30.0);
+    rt.frame(0.0);
+    rt.pointer_down(50.0, 130.0);
+    rt.pointer_up(50.0, 130.0);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.bg, rt.state.other), (false, 0, 1));
+}
+
+#[test]
+fn a_primary_repost_over_link_text_reaches_nothing() {
+    use crate::{Link, TextStyle, rich};
+    #[derive(Default)]
+    struct S { open: bool, hits: u32, links: u32 }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let mut root = col().w_full().h_full().child(
+            el().key("bg").absolute(0.0, 0.0).size(200.0, 60.0).on_press(|s: &mut S| s.hits += 1).child(
+                rich("Open docs", Vec::new()).key("text").font(TextStyle::new(14.0, 400.0).lh(20.0)).w(200.0)
+                    .link(Link::new(0..9, "https://docs.example"))
+                    .on_link(|s: &mut S, _, _| s.links += 1),
+            ),
+        );
+        if s.open {
+            root = root.child(
+                el().key("scrim").absolute(0.0, 0.0).w_full().h_full().child(
+                    el().key("modal").absolute(250.0, 0.0).size(140.0, 120.0)
+                        .modal(true, |s: &mut S| s.open = false)
+                        .modal_primary_repost(true),
+                ),
+            );
+        }
+        root
+    }
+    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.pointer_down(10.0, 10.0);
+    rt.pointer_up(10.0, 10.0);
+    rt.frame(0.0);
+    assert_eq!((rt.state.open, rt.state.hits, rt.state.links), (false, 0, 0));
+}

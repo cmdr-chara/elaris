@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Folder snapshots: a folder's subtree, its place and what its tabs show, enough to build it
-//! again from new tabs. Duplicate Folder builds one just past the original, and Close Folder and
-//! Tabs keeps one for its Undo, so both share one way of copying folders.
+//! again from new tabs. Duplicate Folder builds one just past the original, and Delete Folder
+//! keeps one for its Undo, so both share one way of copying folders.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -184,6 +184,7 @@ impl Browser {
         let id = self.build_folder_tree(snapshot, snapshot.root, &copies);
         let parent = snapshot.parent.filter(|parent| {
             self.folder_section(*parent) == Some(section)
+                && self.folder_space(*parent) == self.active_space()
                 && self.folder_depth(*parent) + snapshot.height(snapshot.root) <= MAX_FOLDER_DEPTH
         });
         let container = self.container_mut(section, parent);
@@ -237,6 +238,7 @@ impl Browser {
         self.folders.push(Folder {
             id,
             children,
+            peeking: Vec::new(),
             ..source
         });
         id

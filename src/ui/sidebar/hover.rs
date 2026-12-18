@@ -77,14 +77,19 @@ impl Hover {
 }
 
 pub(in crate::ui) fn allowed(state: &AppState) -> bool {
+    !state.sidebar.collapsed && unobstructed(state)
+}
+
+/// The window has focus and no drag, menu or other surface is in the way.
+pub(in crate::ui) fn unobstructed(state: &AppState) -> bool {
     state.browser.window_focused()
-        && (state.horizontal_tabs() || !state.sidebar.collapsed)
         && !state.tab_drag.is_dragging()
         && state.split_preview.is_none()
         && !state.omnibox.open
         && !state.find_open
         && state.tab_switcher.is_none()
         && state.context_menu().is_none()
+        && state.folder_style_picker().is_none()
         && !state.page_menu.open()
         && !state.site_permissions_open
         && !state.downloads_open
@@ -104,7 +109,7 @@ pub(in crate::ui) fn attach(tab: El, id: TabId) -> El {
             .tab(id)
             .map(crate::tab::Tab::section)
             .is_some_and(|section| {
-                let key = crate::ui::sidebar::tabs::tab_key(state, id, section);
+                let key = crate::ui::sidebar::tabs::tab_key(id, section);
                 hover_highlight::update(state, &key, inside, tx)
             });
         if inside && allowed(state) && eligible(state, id) {

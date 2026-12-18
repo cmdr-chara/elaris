@@ -12,6 +12,7 @@ mod fetch;
 mod find;
 mod navigation;
 mod sleep;
+mod spaces;
 mod tabs;
 mod views;
 

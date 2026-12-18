@@ -70,5 +70,45 @@ class AdoptRuneTests(unittest.TestCase):
         self.assertEqual(rewrite_patch("Subject: x\n\ndiff --git a/www/a b/www/a\n--- a/www/a\n+++ b/www/a\n"), "")
 
 
+    def test_new_deleted_and_renamed_files_keep_valid_git_headers(self):
+        patch = """From abc Mon Sep 17 00:00:00 2001
+Subject: [PATCH] move files
+
+diff --git a/crates/rune/src/new.rs b/crates/rune/src/new.rs
+new file mode 100644
+index 000..111
+--- /dev/null
++++ b/crates/rune/src/new.rs
+@@ -0,0 +1 @@
++pub fn new() {}
+diff --git a/crates/rune/src/old.rs b/crates/rune/src/old.rs
+deleted file mode 100644
+index 222..000
+--- a/crates/rune/src/old.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-pub fn old() {}
+diff --git a/crates/rune/src/a.rs b/crates/rune/src/b.rs
+similarity index 100%
+rename from crates/rune/src/a.rs
+rename to crates/rune/src/b.rs
+diff --git a/crates/rune/src/c.rs b/crates/rune/src/d.rs
+similarity index 100%
+copy from crates/rune/src/c.rs
+copy to crates/rune/src/d.rs
+"""
+        result = rewrite_patch(patch)
+        self.assertIn("--- /dev/null\n+++ b/crates/elaris-ui/src/new.rs\n", result)
+        self.assertIn("--- a/crates/elaris-ui/src/old.rs\n+++ /dev/null\n", result)
+        self.assertIn(
+            "rename from crates/elaris-ui/src/a.rs\nrename to crates/elaris-ui/src/b.rs\n",
+            result,
+        )
+        self.assertIn(
+            "copy from crates/elaris-ui/src/c.rs\ncopy to crates/elaris-ui/src/d.rs\n",
+            result,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

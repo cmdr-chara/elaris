@@ -216,11 +216,23 @@ fn card(state: &AppState, tab: &Tab, theme: &Theme, origin: [f32; 2]) -> Option<
         .disabled(!armed)
         .on_press(move |state| answer(state, Some(false)))
         .build(&kit);
-    let actions = col()
+    let mut actions = col()
         .w_full()
         .gap(space::S1)
-        .child(col().w_full().child(allow))
-        .child(col().w_full().child(block));
+        .child(col().w_full().child(allow));
+    // A private session already forgets its decisions when it ends.
+    if !state.browser.private && kind.allows_while_visiting() {
+        let visiting = Button::new("Allow while visiting")
+            .disabled(!armed)
+            .on_press(move |state: &mut AppState| {
+                state
+                    .browser
+                    .send(id, ViewCommand::AllowPermissionWhileVisiting { request_id });
+            })
+            .build(&kit);
+        actions = actions.child(col().w_full().child(visiting));
+    }
+    let actions = actions.child(col().w_full().child(block));
     Some(
         PromptCard::new("website-permission", "Website permission", theme, origin)
             .mark(Mark::Tile(permission_glyph(kind)))

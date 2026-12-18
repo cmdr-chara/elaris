@@ -173,7 +173,7 @@ pub(in crate::ui) fn tab_drag_handler(
                 && state
                     .browser
                     .tab(id)
-                    .is_some_and(|tab| crate::ui::tab_name::inline(state, tab))
+                    .is_some_and(crate::ui::tab_name::inline)
             {
                 // A double click on a tab that shows its title opens its name field.
                 state.start_tab_rename(id, tx);
@@ -182,9 +182,9 @@ pub(in crate::ui) fn tab_drag_handler(
     })
 }
 
-/// Drags a folder whole by its header. It stays in its section and never enters another
-/// folder, and it does not leave the window.
-pub(super) fn folder_drag_handler(row: El, folder: FolderId) -> El {
+/// Drags a folder whole by its header, into another folder or between pinned and regular
+/// tabs. It does not leave the window.
+pub(in crate::ui) fn folder_drag_handler(row: El, folder: FolderId) -> El {
     row.on_drag(move |state: &mut AppState, drag, tx| match drag.phase {
         elaris_ui::Phase::Down => {
             hover::dismiss(state);
@@ -228,8 +228,12 @@ pub(super) fn folder_drag_handler(row: El, folder: FolderId) -> El {
             if let Some(drop) = drop
                 && let Some(folder) = drop.folder
             {
-                let slot = drop.target.slot.unwrap_or(usize::MAX);
-                if state.browser.move_folder(folder, drop.target.folder, slot) {
+                let target = drop.target;
+                let slot = target.slot.unwrap_or(usize::MAX);
+                if state
+                    .browser
+                    .move_folder_to(folder, target.section, target.folder, slot)
+                {
                     haptics::play(Haptic::Tap);
                     state.persist_session_if_changed();
                 }

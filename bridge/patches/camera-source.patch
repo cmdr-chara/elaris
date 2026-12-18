@@ -1,0 +1,13 @@
+--- a/Libraries/LibWebView/HelperProcess.cpp
++++ b/Libraries/LibWebView/HelperProcess.cpp
+@@ -500,7 +500,9 @@
+     auto const& browser_options = WebView::Application::browser_options();
+ 
+     Vector<ByteString> arguments;
+-    if (browser_options.headless_mode.has_value())
++    // Elaris embeds the engine as a headless view but has a real window, so only its other headless modes get the
++    // synthetic camera.
++    if (browser_options.headless_mode.has_value() && browser_options.headless_mode != HeadlessMode::Manual)
+         arguments.append("--headless"sv);
+ 
+     return launch_server_process_for<CameraServerControlClient>(owner_child_id, is_private, "ladybird-camera"sv, arguments, CameraServer::sandbox_policy());

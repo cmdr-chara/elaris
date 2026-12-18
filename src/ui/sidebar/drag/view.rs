@@ -103,10 +103,14 @@ impl TabDragState {
                     lines = outline::prune(&lines, &pressed.members, pressed.folder);
                 }
                 let target = dragging
-                    .target
+                    .shown
                     .filter(|target| dragging.valid && target.section == section);
                 match target {
                     _ if self.outside => None,
+                    // Keep the held row in place while the header alone marks the drop.
+                    Some(target) if dragging.header.is_some() => {
+                        same.then_some((target, PreviewItem::SourceSlot(pressed.tab)))
+                    }
                     Some(target) => Some((target, PreviewItem::DropSlot(pressed.tab, same))),
                     None if same => Some((pressed.source, PreviewItem::SourceSlot(pressed.tab))),
                     None => None,
@@ -159,7 +163,6 @@ impl TabDragState {
             Some(Gesture::Dragging(dragging)) => Some(DragVisual {
                 tab: dragging.pressed.tab,
                 section: dragging.pressed.source.section,
-                horizontal: self.horizontal,
                 to: [
                     dragging.pressed.pointer[0] - dragging.pressed.grab[0],
                     dragging.pressed.pointer[1] - dragging.pressed.grab[1],
@@ -174,7 +177,6 @@ impl TabDragState {
                 } else {
                     settling.target_section
                 },
-                horizontal: self.horizontal,
                 to: if settling.start_pending {
                     settling.from
                 } else {

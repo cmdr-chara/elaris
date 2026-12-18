@@ -60,6 +60,14 @@ pub enum SessionKind {
 }
 
 impl BrowsingContextId {
+    /// The key a host view of this context is opened and routed by.
+    pub fn key(self) -> ContextKey {
+        match self {
+            Self::Persistent(profile, container) => ContextKey::Persistent(profile, container),
+            Self::Ephemeral(profile, _) => ContextKey::Private(profile),
+        }
+    }
+
     pub fn kind(self) -> SessionKind {
         match self {
             Self::Persistent(..) => SessionKind::Regular,

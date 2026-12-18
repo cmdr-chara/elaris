@@ -1,0 +1,10 @@
+name = "Aurora"
+description = "Violet fading into teal, with a little grain."
+mode = "dark"
+accent = "pink"
+background = "#3b1c72"
+gradient_to = "#0b4a63"
+background_strength = 80
+glass = true
+tint = 30
+grain = 25

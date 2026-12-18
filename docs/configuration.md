@@ -7,6 +7,8 @@ Invalid entries are reported on the Settings
 page and skipped; the rest of the file still applies.
 See [profile migrations](profile-migrations.md) for how Elaris handles older or newer config files.
 
+Looks and per-space colours live in `theme.toml`; see [Themes](themes.md).
+
 ## Clear browsing data on quit
 
 Under **Settings → Privacy & security → Clear on quit**, select the categories Elaris
@@ -52,13 +54,12 @@ Private windows start from the browser default and keep their own changes until 
 
 ## Toolbar buttons
 
-Right-click the sidebar or tab strip and choose **Customize Toolbar…**. The page turns into a
+Right-click the sidebar and choose **Customize Toolbar…**. The page turns into a
 palette of buttons: drag one onto the toolbar to add it, drag a placed one to move it, and drag it
 back to the palette to hide it. **Reset** brings back the defaults.
 
-The toolbar has two areas. With vertical tabs, `start` is the row atop the sidebar and `end` is
-the row below the tabs. With horizontal tabs, `start` sits before the address bar and `end` after
-it. Both layouts share the same lists, saved in `[toolbar]`:
+The toolbar has two areas: `start` is the row atop the sidebar and `end` is the row below the
+tabs. Both are saved in `[toolbar]`:
 
 ```toml
 [toolbar]
@@ -76,9 +77,8 @@ is never narrower than its rows need.
 An area left out of the file keeps its default buttons, except those the other area lists. A button
 listed in both areas stays in `start`.
 
-The horizontal toolbar has no sidebar to toggle, and a spacer there is a small fixed gap. A hidden
-sidebar always keeps its toggle atop the window. A mini window shows only back, forward and
-reload.
+A hidden sidebar always keeps its toggle atop the window. A mini window shows only back, forward
+and reload.
 
 ## Custom search engines
 
@@ -199,7 +199,7 @@ to one of `mod+1` to `mod+8` takes precedence over tab selection.
 |---|---|
 | `new_window` | `mod+n` |
 | `new_private_window` | `mod+shift+n` |
-| `new_tab` | `mod+t` |
+| `new_tab` | `mod+t` (shows or hides the omnibox for a new tab; the tab opens when an address is committed) |
 | `reopen_closed_tab` | `mod+shift+t` |
 | `open_file` | `mod+o` |
 | `close_tab` | `mod+w` |
@@ -230,7 +230,6 @@ to one of `mod+1` to `mod+8` takes precedence over tab selection.
 | `bookmark_all_tabs` | `mod+shift+d` |
 | `open_bookmarks` | `mod+alt+b` |
 | `search_bookmarks` | `mod+shift+o` |
-| `toggle_bookmarks_bar` | `mod+shift+b` |
 | `open_task_manager` | none |
 | `add_split_pane` | `mod+\` |
 | `add_split_pane_below` | `mod+shift+\` |

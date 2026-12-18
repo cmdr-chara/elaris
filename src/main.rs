@@ -33,6 +33,19 @@ static FIRST_UI_FRAME_DRAWN: AtomicBool = AtomicBool::new(false);
 
 fn main() {
     startup_perf::start();
+    // Direct development launches bypass macOS bundle handoff. Keep independent
+    // data directories available for side-by-side runs.
+    #[cfg(all(target_os = "macos", debug_assertions, feature = "ladybird-bridge"))]
+    if let Ok(paths) = elaris_core::paths::Paths::resolve() {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        let mut key = DefaultHasher::new();
+        paths.application_dir.hash(&mut key);
+        paths.profile_dir.hash(&mut key);
+        if !elaris_ui::single_instance(&format!("elaris-dev-{:x}", key.finish())) {
+            return;
+        }
+    }
     // AppState opens this argument in the main window. Dispatching it again as an
     // external link would load and composite the same page in a second window.
     if let Some(page) = elaris_ui::extra_args().first() {
@@ -65,6 +78,7 @@ fn main() {
         #[cfg(elaris_ui = "macos")]
         {
             platform::macos::customize::install(&mut app);
+            platform::macos::folder_style::install(&mut app);
             platform::macos::site_controls::install(&mut app);
         }
         app
@@ -79,8 +93,11 @@ fn main() {
             });
         }
         start_window_workers(app_handle.clone());
-        let wake_handle = app_handle.clone();
-        app::termination::install(move || wake_handle.wake());
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        {
+            let wake_handle = app_handle.clone();
+            app::termination::install(move || wake_handle.wake());
+        }
     });
     app.run();
     startup_perf::write_report();
@@ -118,7 +135,7 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
         .on_key_capture(ui::focus_regions::capture)
         .window_options(WindowOptions {
             transparent: true,
-            #[cfg(elaris_ui = "linux")]
+            #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
             borderless: app::LinuxDecorations::current() == app::LinuxDecorations::Elaris,
             ..WindowOptions::default()
         })
@@ -131,6 +148,13 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
         });
     #[cfg(elaris_ui = "macos")]
     let app = app.titlebar(ui::theme::native_titlebar(ui::theme::HEADER_HEIGHT, 0.0));
+    // The Win32 custom frame retains resizing and Snap. Elaris draws the buttons itself.
+    #[cfg(target_os = "windows")]
+    let app = if app::LinuxDecorations::current() == app::LinuxDecorations::Elaris {
+        app.titlebar(elaris_ui::Titlebar::new(ui::theme::HEADER_HEIGHT).controls(false))
+    } else {
+        app
+    };
     #[cfg(elaris_ui = "linux")]
     let app = {
         let app_handle = app.handle();
@@ -188,6 +212,7 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
         })
         .on_ime(ui::viewport::ime)
         .on_focus(app::on_window_focus)
+        .on_window_geometry(app::AppState::on_window_geometry)
         .on_close_request(app::AppState::close_requested)
         .on_accessibility_active(|state, active, _| state.browser.set_accessibility(active))
         .on_accessibility_action(|state, request, _| {
@@ -216,7 +241,9 @@ fn start_window_workers(handle: elaris_ui::AppHandle<app::AppState>) {
         #[cfg(target_os = "macos")]
         menu::register_window(state.window_id, menu_handle);
         for session in restored {
-            open_browser_window_with_session(session);
+            if let Some(window) = state.new_window_from_session(session) {
+                queue_browser_window(window, None);
+            }
         }
     });
 }
@@ -224,6 +251,14 @@ fn start_window_workers(handle: elaris_ui::AppHandle<app::AppState>) {
 /// Queues a full browser window in Rune's current event loop turn.
 pub(crate) fn open_browser_window() {
     queue_browser_window(app::AppState::new_window(), None);
+}
+
+/// Queues a full browser window of `profile`, or says why it cannot open.
+pub(crate) fn open_browser_window_for_profile(
+    profile: elaris_core::context::ProfileId,
+) -> Result<(), String> {
+    queue_browser_window(app::AppState::new_window_for_profile(profile)?, None);
+    Ok(())
 }
 
 /// Queues a private browser window in Rune's current event loop turn.
@@ -246,13 +281,9 @@ pub(crate) fn open_mini_window(start: app::MiniStart) {
     queue_browser_window(app::AppState::new_mini_window(start), None);
 }
 
-fn open_browser_window_with_session(session: elaris_session::Session) {
-    queue_browser_window(app::AppState::new_window_from_session(session), None);
-}
-
 fn queue_browser_window(
     state: app::AppState,
-    placement: Option<app::detach::Placement>,
+    placement: Option<platform::desktop_drag::Placement>,
 ) -> (elaris_ui::WindowHandle, elaris_ui::AppHandle<app::AppState>) {
     let key = format!("elaris-window-{}", state.window_id);
     let window_id = state.window_id;

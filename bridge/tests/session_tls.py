@@ -75,7 +75,8 @@ class Proxy(BaseHTTPRequestHandler):
         if "Cookie" in self.headers:
             self.send_error(403)
             return
-        owner = self.path.split("/")[-1]
+        # One of two fixed values, chosen here rather than copied from the request.
+        owner = "alpha" if self.path.endswith("/alpha") else "beta"
         body = b"""<!doctype html><link rel="icon" href="data:,"><script>
             fetch("/challenge").then(r => {
                 if (r.status === 407) document.title = "proxy:" + document.cookie.split("=")[1];

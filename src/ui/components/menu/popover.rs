@@ -13,7 +13,10 @@ use crate::ui::theme::{self, Theme};
 pub(crate) struct Popover {
     key: String,
     trigger: Option<El>,
+    at: Option<([f32; 4], f32)>,
+    return_to: Option<String>,
     title: Option<String>,
+    label: Option<String>,
     body: Option<El>,
     open: bool,
     side: Side,
@@ -26,7 +29,10 @@ impl Popover {
         Self {
             key: key.into(),
             trigger: None,
+            at: None,
+            return_to: None,
             title: None,
+            label: None,
             body: None,
             open: false,
             side: Side::Bottom,
@@ -40,8 +46,28 @@ impl Popover {
         self
     }
 
+    /// Opens at a window point, such as where a context menu was, rather than beside a trigger,
+    /// and hands focus to the control keyed `return_to` when it closes.
+    pub(crate) fn at(self, x: f32, y: f32, return_to: impl Into<String>) -> Self {
+        self.beside([x, y, 0.0, 0.0], 0.0, return_to)
+    }
+
+    /// Opens beside a window rect `[x, y, w, h]`, `gap` away on the [`Popover::placement`]
+    /// side, and hands focus to the control keyed `return_to` when it closes.
+    pub(crate) fn beside(mut self, rect: [f32; 4], gap: f32, return_to: impl Into<String>) -> Self {
+        self.at = Some((rect, gap));
+        self.return_to = Some(return_to.into());
+        self
+    }
+
     pub(crate) fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// Names a popover that has no title for assistive technology.
+    pub(crate) fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -66,10 +92,25 @@ impl Popover {
         self
     }
 
+    /// [`Popover::on_close`] whose Escape also closes it once focus has left it, as a menu's does.
+    pub(crate) fn on_close_anywhere<S: 'static>(
+        self,
+        close: impl Fn(&mut S) + Clone + 'static,
+    ) -> Self {
+        let mut popover = self.on_close(close.clone());
+        if let Some((scrim, inside)) = popover.dismiss.take() {
+            let anywhere: Apply =
+                Box::new(move |panel| inside(panel).on_escape(move |state, _| close(state)));
+            popover.dismiss = Some((scrim, anywhere));
+        }
+        popover
+    }
+
     pub(crate) fn build(mut self, state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> El {
         let reduced = state.reduced_motion();
         let stagger = theme::OVERLAY_ROW_STAGGER;
         let title = self.title.take();
+        let label = self.label.take();
         let body = self.body.take();
         let key = self.key.clone();
         let side = self.side;
@@ -77,11 +118,11 @@ impl Popover {
             key: self.key.clone(),
             trigger: self.trigger.take(),
             open: self.open,
-            at: None,
+            at: self.at,
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
-            return_to: None,
+            return_to: self.return_to.take(),
         };
         anchored.attach(layer, |origin| {
             let mut content = col()
@@ -101,6 +142,7 @@ impl Popover {
                             stagger
                         })
                         .transition(theme::overlay_row_transition(reduced, side))
+                        .animated_changes()
                         .child(
                             text(title)
                                 .font(type_::TITLE)
@@ -121,10 +163,11 @@ impl Popover {
                             stagger
                         })
                         .transition(theme::overlay_row_transition(reduced, side))
+                        .animated_changes()
                         .child(body),
                 );
             }
-            surface(
+            let panel = surface(
                 &key,
                 "dialog",
                 theme::MENU_MIN_WIDTH,
@@ -132,7 +175,11 @@ impl Popover {
                 theme.overlay_panel,
                 theme,
                 content,
-            )
+            );
+            match label {
+                Some(label) => panel.label(label),
+                None => panel,
+            }
         })
     }
 }

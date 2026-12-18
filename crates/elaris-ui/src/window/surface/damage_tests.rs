@@ -118,6 +118,25 @@ fn damage_bounds_contain_exact_drawn_pixels_and_tighten_overestimates() {
     assert!(tighter.contains(&"effect_bleed16"), "tighter: {tighter:?}");
 }
 
+fn changed(old: &[Instance], new: &[Instance], size: (u32, u32), s: &mut Scratch) -> Area {
+    compare_and_record(&mut old.to_vec(), new, size, s)
+}
+
+#[test]
+fn damage_keeps_an_exact_baseline_even_when_the_change_is_clipped_or_shifts_a_suffix() {
+    let mut last = Vec::new();
+    let mut scratch = Scratch::default();
+    let a = Instance::zeroed();
+    let mut b = a;
+    b.rect[0] = -0.0;
+    let mut c = a;
+    c.rect[0] = -42.0;
+    for next in [&[a, b, c][..], &[a, a, c], &[a, a, c], &[a, b, a, c], &[a, c], &[c, a], &[]] {
+        compare_and_record(&mut last, next, (100, 100), &mut scratch);
+        assert_eq!(bytemuck::cast_slice::<_, u8>(&last), bytemuck::cast_slice::<_, u8>(next));
+    }
+}
+
 #[test]
 fn changed_order_check_handles_inserts_deletes_duplicates_and_reorders() {
     let r = |x: f32| Instance {

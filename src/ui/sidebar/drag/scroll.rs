@@ -22,14 +22,9 @@ impl TabDragState {
 
     pub(crate) fn edge_scroll_target(&mut self, now: f64, pointer: [f32; 2]) -> Option<f32> {
         let viewport = self.viewport?;
-        let axis = usize::from(!self.horizontal);
-        let start = viewport[axis];
-        let end = start + viewport[axis + 2];
-        if self.horizontal && !(viewport[1]..=viewport[1] + viewport[3]).contains(&pointer[1]) {
-            self.last_scroll_tick = None;
-            return None;
-        }
-        let position = pointer[axis];
+        let start = viewport[1];
+        let end = start + viewport[3];
+        let position = pointer[1];
         let edge = theme::TAB_DRAG_SCROLL_EDGE;
         let top_pressure = ((start + edge - position) / edge).clamp(0.0, 1.0);
         let bottom_pressure = ((position - (end - edge)) / edge).clamp(0.0, 1.0);

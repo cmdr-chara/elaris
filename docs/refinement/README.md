@@ -31,7 +31,7 @@ These are real 2× GPU offscreen captures with glass disabled. They show fixture
 | Private New Tab | [![Private New Tab before](before/private-narrow-light.png)](before/private-narrow-light.png) | [![Private New Tab after](after/private-narrow-light.png)](after/private-narrow-light.png) |
 | Narrow split | [![Narrow split before](before/split-narrow-light.png)](before/split-narrow-light.png) | [![Narrow split after](after/split-narrow-light.png)](after/split-narrow-light.png) |
 
-Additional captures include [favourites and pinned tabs](after/tabs-wide-dark.png), [horizontal navigation](after/horizontal-wide-light.png), [shortcuts](after/cheatsheet-narrow-dark.png), [confirmation](after/confirm-narrow-dark.png), [Peek controls](after/peek-wide-light.png), and the [compact](after/gallery-narrow-light.png) and [wide](after/gallery-wide-dark.png) galleries.
+Additional captures include [favourites and pinned tabs](after/tabs-wide-dark.png), [shortcuts](after/cheatsheet-narrow-dark.png), [confirmation](after/confirm-narrow-dark.png), [Peek controls](after/peek-wide-light.png), and the [compact](after/gallery-narrow-light.png) and [wide](after/gallery-wide-dark.png) galleries.
 
 The first pass reduced secondary text contrast too far on dark active tabs. Restoring the foreground and reducing the accent overlay fixed the contrast checks. The narrow split exposed overlapping category icons. The strip now preserves target widths and scrolls. At the smallest split size, part of each page still requires horizontal scrolling. A dedicated compact category chooser would reduce that travel.
 

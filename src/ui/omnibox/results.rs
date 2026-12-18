@@ -12,18 +12,30 @@ use elaris_ui::{El, ScrollSpec, col, el, icon, row, text};
 /// Rows inside the toolbar dropdown sit in from its edge, so their own padding gives way to keep
 /// their icons and text on the lines of the field above.
 fn row_padding(state: &AppState) -> f32 {
-    if state.toolbar_address_bar() {
-        theme::HORIZONTAL_EDIT_PADDING - theme::TOOLBAR_RESULTS_PADDING
+    if state.inline_omnibox() {
+        theme::TOOLBAR_EDIT_PADDING - theme::TOOLBAR_RESULTS_PADDING
     } else {
         theme::ROW_PADDING
     }
 }
 
 fn row_radius(state: &AppState) -> f32 {
-    if state.toolbar_address_bar() {
+    if state.inline_omnibox() {
         theme::TOOLBAR_INNER_RADIUS
     } else {
         state.chrome_radius()
+    }
+}
+
+/// Fit whole options when the window is short. Retain the available scroll area even
+/// when it is too small for one full option.
+fn list_height(available: f32, row: f32) -> f32 {
+    let pitch = row + theme::TAB_GAP;
+    let rows = ((available + theme::TAB_GAP) / pitch).floor();
+    if rows < 1.0 {
+        available.max(0.0)
+    } else {
+        rows * pitch - theme::TAB_GAP
     }
 }
 
@@ -33,20 +45,20 @@ pub(super) fn results(
     theme: &Theme,
     results_limit: f32,
 ) -> El {
+    let height = if state.inline_omnibox() {
+        theme::ROW_HEIGHT
+    } else {
+        theme::OMNIBOX_ROW_HEIGHT
+    };
     let results = col()
         .key("omnibox-results")
         .w_full()
-        .max_h(results_limit.max(0.0))
+        .max_h(list_height(results_limit, height))
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
         .role("listbox")
         .label("Suggestions");
-    let height = if state.toolbar_address_bar() {
-        theme::ROW_HEIGHT
-    } else {
-        theme::OMNIBOX_ROW_HEIGHT
-    };
     let mut rows = Vec::with_capacity(suggestions.len());
     for (index, suggestion) in suggestions.iter().enumerate() {
         rows.push(
@@ -89,18 +101,15 @@ fn result_row(
     };
     let choice = suggestion.clone();
     let key = format!("omnibox-result-{index}");
-    let reduced = state.reduced_motion();
     let recent_url = match &suggestion.action {
         Action::VisitRecent(url) if suggestion.section == Section::Recent => Some(url.clone()),
         _ => None,
     };
     let mut result = controls::result_row(theme, selected, row_radius(state))
         .key(key)
-        .enter_delay(theme::overlay_row_delay(index, reduced))
-        .transition(theme::overlay_row_transition(
-            reduced,
-            elaris_ui::Side::Bottom,
-        ))
+        // The panel owns the entrance. A filtered result must appear at its hit target
+        // immediately, including when switching scopes with the keyboard.
+        .transition(elaris_ui::Transition::none())
         .h(height)
         .px(row_padding(state))
         .gap(theme::ROW_GAP)
@@ -135,13 +144,16 @@ fn result_row(
     let mut content = row().grow(1.0).min_w(0.0).gap(theme::ROW_GAP).center_y();
     content = content.child(
         text(&suggestion.title)
-            .font(type_::BODY)
+            .font(theme::row_type(selected))
             .color(theme.text)
             .single_line()
             .truncate()
             .shrink(),
     );
-    if !suggestion.detail.is_empty() {
+    // A list of commands usually repeats the same category. Show it on the active command
+    // only, while keeping every category in the accessible name above.
+    let command = matches!(suggestion.action, Action::RunCommand(_));
+    if !suggestion.detail.is_empty() && (!command || selected) {
         let detail = text(&suggestion.detail)
             .font(type_::LABEL)
             .color(theme.text_muted)
@@ -149,7 +161,13 @@ fn result_row(
             .truncate()
             .grow(1.0)
             .min_w(0.0);
-        content = content.child(detail);
+        content = content.child(if command {
+            detail.align(elaris_ui::Align::End)
+        } else {
+            detail
+        });
+    } else if caps.is_some() {
+        content = content.child(el().grow(1.0).min_w(0.0));
     }
     if let Some(caps) = caps {
         content = content.child(keycaps(theme, &caps));
@@ -209,7 +227,8 @@ fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme) -> El {
                     OpenFile => &icons::FOLDER,
                     Close | ClosePinnedTab => &icons::CLOSE,
                     SleepTab => &icons::BED,
-                    BackToPinnedPage | Back => &icons::BACK,
+                    BackToPinnedPage => &icons::RETURN,
+                    Back => &icons::BACK,
                     Forward => &icons::FORWARD,
                     CopyAddress => &icons::COPY,
                     Reload | ReloadBypassingCache => &icons::RELOAD,
@@ -217,9 +236,7 @@ fn glyph_for(state: &AppState, suggestion: &Suggestion, theme: &Theme) -> El {
                     OpenHistory => &icons::HISTORY,
                     OpenSettings => &icons::SETTINGS,
                     OpenDownloads => &icons::DOWNLOAD,
-                    BookmarkPage | BookmarkAllTabs | OpenBookmarks | ToggleBookmarksBar => {
-                        &icons::STAR
-                    }
+                    BookmarkPage | BookmarkAllTabs | OpenBookmarks => &icons::STAR,
                     Find | FindNext | FindPrevious | SearchBookmarks | FocusOmnibox => {
                         &icons::SEARCH
                     }
@@ -238,6 +255,18 @@ mod tests {
     use super::*;
     use elaris_ui::{Cx, Env, Runtime};
     use std::sync::OnceLock;
+
+    #[test]
+    fn visible_results_end_on_a_complete_option() {
+        for height in [theme::OMNIBOX_ROW_HEIGHT, theme::ROW_HEIGHT] {
+            let two = height * 2.0 + theme::TAB_GAP;
+            assert_eq!(list_height(-1.0, height), 0.0);
+            assert_eq!(list_height(height / 2.0, height), height / 2.0);
+            assert_eq!(list_height(two - 1.0, height), height);
+            assert_eq!(list_height(two, height), two);
+            assert_eq!(list_height(two + height / 2.0, height), two);
+        }
+    }
 
     static RECENT_SUGGESTION: OnceLock<Suggestion> = OnceLock::new();
 

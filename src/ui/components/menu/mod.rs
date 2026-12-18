@@ -79,8 +79,66 @@ pub(crate) struct Menu {
 pub(crate) enum Entry {
     Item(Box<MenuItem>),
     Separator,
-    Label(String),
-    Submenu(String, Vec<MenuItem>),
+    /// A muted heading over the rows after it, stepped in by its levels.
+    Label(String, usize),
+    Submenu(Box<Submenu>),
+}
+
+/// A row that opens a panel of its own beside the menu, with its own rows and, for a long list,
+/// a field above them that stays put while they scroll.
+/// The rows under a menu's search field. Its Down key focuses this, which lands on the first
+/// row that can be picked.
+pub(crate) const SEARCH_RESULTS: &str = "menu-search-results";
+
+pub(crate) struct Submenu {
+    title: String,
+    entries: Vec<Entry>,
+    search: Option<El>,
+}
+
+impl Submenu {
+    pub(crate) fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            entries: Vec::new(),
+            search: None,
+        }
+    }
+
+    pub(crate) fn item(mut self, item: MenuItem) -> Self {
+        self.entries.push(Entry::Item(Box::new(item)));
+        self
+    }
+
+    pub(crate) fn items(self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        items.into_iter().fold(self, Self::item)
+    }
+
+    /// A row that opens a further panel. Only a platform menu shows more than one level, so a
+    /// window menu's rows inside it are not reachable.
+    pub(crate) fn nested(mut self, submenu: Submenu) -> Self {
+        self.entries.push(Entry::Submenu(Box::new(submenu)));
+        self
+    }
+
+    pub(crate) fn separator(mut self) -> Self {
+        self.entries.push(Entry::Separator);
+        self
+    }
+
+    /// A field above the rows, such as a search field, that stays put while they scroll.
+    pub(crate) fn search(mut self, field: El) -> Self {
+        self.search = Some(field);
+        self
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
 }
 
 /// A menu at a window point, such as where a secondary press landed. Clear the point in
@@ -138,17 +196,25 @@ impl Menu {
     }
 
     pub(crate) fn submenu(
-        mut self,
+        self,
         title: impl Into<String>,
         items: impl IntoIterator<Item = MenuItem>,
     ) -> Self {
-        self.entries
-            .push(Entry::Submenu(title.into(), items.into_iter().collect()));
+        self.nested(Submenu::new(title).items(items))
+    }
+
+    pub(crate) fn nested(mut self, submenu: Submenu) -> Self {
+        self.entries.push(Entry::Submenu(Box::new(submenu)));
         self
     }
 
-    pub(crate) fn group_label(mut self, label: impl Into<String>) -> Self {
-        self.entries.push(Entry::Label(label.into()));
+    pub(crate) fn group_label(self, label: impl Into<String>) -> Self {
+        self.nested_label(label, 0)
+    }
+
+    /// A group label stepped in by `levels`, as [`MenuItem::indent`] steps in a row.
+    pub(crate) fn nested_label(mut self, label: impl Into<String>, levels: usize) -> Self {
+        self.entries.push(Entry::Label(label.into(), levels));
         self
     }
 
@@ -262,7 +328,7 @@ impl Menu {
             .iter()
             .map(|entry| match entry {
                 Entry::Separator => 1.0 + 2.0 * theme::MENU_SEPARATOR_GAP,
-                Entry::Item(_) | Entry::Label(_) | Entry::Submenu(..) => theme::MENU_ROW_HEIGHT,
+                Entry::Item(_) | Entry::Label(..) | Entry::Submenu(..) => theme::MENU_ROW_HEIGHT,
             })
             .sum();
         let header_height = if self.header.is_some() {
@@ -297,7 +363,7 @@ impl Menu {
             key: self.key.clone(),
             trigger: self.trigger.take(),
             open: self.open,
-            at: self.at,
+            at: self.at.map(|(x, y)| ([x, y, 0.0, 0.0], 0.0)),
             side: self.side,
             align: self.align,
             dismiss: self.dismiss.take(),
@@ -319,6 +385,9 @@ pub(crate) fn panel(
 ) -> El {
     let (origin, side) = placement;
     let reduced = state.reduced_motion();
+    let reserve_icon = entries
+        .iter()
+        .any(|entry| matches!(entry, Entry::Item(item) if item.has_icon()));
     let items = entries
         .iter()
         .filter(|entry| matches!(entry, Entry::Item(_)))
@@ -337,7 +406,7 @@ pub(crate) fn panel(
                     .delay(item_index, items)
                     .min(theme::OVERLAY_ROW_MAX_DELAY);
                 item_index += 1;
-                item.build(key, index, delay, side, state, theme)
+                item.build(key, index, (delay, side), reserve_icon, state, theme)
             }
             Entry::Separator => el()
                 .key(format!("{key}-sep{index}"))
@@ -348,10 +417,11 @@ pub(crate) fn panel(
                 .mr(theme::MENU_ROW_PADDING)
                 .fill(theme.separator)
                 .a11y_hidden(),
-            Entry::Label(label) => row()
+            Entry::Label(label, levels) => row()
                 .key(format!("{key}-label{index}"))
                 .h(theme::MENU_ROW_HEIGHT)
                 .px(theme::MENU_ROW_PADDING)
+                .pl(theme::MENU_ROW_PADDING + levels as f32 * theme::MENU_INDENT)
                 .center_y()
                 .child(
                     text(label)
@@ -359,10 +429,17 @@ pub(crate) fn panel(
                         .color(theme.text_muted)
                         .a11y_hidden(),
                 ),
-            Entry::Submenu(title, _) => submenu::trigger_row(key, index, title, state, theme),
+            Entry::Submenu(nested) => {
+                submenu::trigger_row(key, index, &nested, reserve_icon, state, theme)
+            }
         });
     }
-    let rows = kit_popover::fit_scroll(col().key("rows").items_stretch().children(rows));
+    let rows_key = if search.is_some() {
+        SEARCH_RESULTS
+    } else {
+        "rows"
+    };
+    let rows = kit_popover::fit_scroll(col().key(rows_key).items_stretch().children(rows));
     let rows = match search {
         // A searchable list can be long, so it scrolls past a few rows.
         Some(field) => col()
@@ -437,8 +514,10 @@ pub(crate) fn escape(state: &mut AppState) -> bool {
         }
     } else if state.bookmarks.editor.is_some() {
         state.close_bookmark_editor();
-    } else if state.sidebar.overflow_menu_open {
-        state.sidebar.overflow_menu_open = false;
+    } else if state.profile_editor {
+        state.close_profile_editor();
+    } else if state.profile_actions_menu.is_some() {
+        state.profile_actions_menu = None;
     } else if state.downloads_open {
         state.downloads_open = false;
     } else if state.open_dropdown.take().is_none() {

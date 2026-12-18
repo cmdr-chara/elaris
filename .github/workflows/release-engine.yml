@@ -1,0 +1,208 @@
+name: Build release Ladybird
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: macos-arm64, linux-x86_64 or linux-aarch64
+        type: string
+        required: true
+      warm:
+        description: Prime the shared main cache without packaging an app
+        type: boolean
+        default: false
+    outputs:
+      key:
+        value: ${{ jobs.engine.outputs.key }}
+      save-key:
+        value: ${{ jobs.engine.outputs.save-key }}
+      artifact-id:
+        value: ${{ jobs.engine.outputs.artifact-id }}
+      sha256:
+        value: ${{ jobs.engine.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Ladybird (${{ inputs.target }})
+    runs-on: ${{ inputs.target == 'macos-arm64' && 'macos-26' || inputs.target == 'linux-x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 300
+    outputs:
+      key: ${{ steps.engine-key.outputs.key }}
+      save-key: ${{ steps.engine-key.outputs.cacheable == 'true' && steps.build.outcome == 'success' && steps.engine-cache.outputs.cache-hit != 'true' && steps.engine-key.outputs.key || '' }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.archive.outputs.sha256 }}
+    env:
+      ELARIS_LINUX_ARCH: ${{ inputs.target == 'linux-x86_64' && 'x86_64' || 'aarch64' }}
+      ELARIS_BASELINE_CPU: "1"
+      ELARIS_JOBS: ${{ inputs.target == 'macos-arm64' && '2' || '4' }}
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NODIRECT: "true"
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - name: Verify native target
+        env:
+          ELARIS_ENGINE_TARGET: ${{ inputs.target }}
+        run: |
+          case "$ELARIS_ENGINE_TARGET" in
+            macos-arm64) test "$(uname -sm)" = "Darwin arm64"; echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV" ;;
+            linux-x86_64|linux-aarch64) test "$(uname -sm)" = "Linux $ELARIS_LINUX_ARCH" ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/release-setup-linux
+        id: linux
+        if: runner.os == 'Linux'
+      - uses: ./.github/actions/release-setup-macos
+        id: macos
+        if: runner.os == 'macOS'
+
+      - name: Identify exact Ladybird build inputs
+        id: engine-key
+        shell: bash
+        run: |
+          key="$(python3 -m tools.elaris_cli.release_engine prepare)"
+          if [ -n "$key" ]; then
+            echo "cacheable=true" >> "$GITHUB_OUTPUT"
+          else
+            # An unaudited pin or unavailable probe can still build, never reuse.
+            key="$(python3 -m tools.elaris_cli.release_engine run-key)"
+          fi
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Require a reusable fingerprint when prewarming
+        if: inputs.warm && steps.engine-key.outputs.cacheable != 'true'
+        run: |
+          echo "::error::No cacheable Ladybird key. Check the pin and input probe above."
+          exit 1
+
+      - name: Restore exact Ladybird release outputs
+        id: engine-cache
+        # A full release retry must be able to recover from a warm runtime that
+        # passed its link probe but failed a downstream packaged-browser check.
+        if: steps.engine-key.outputs.cacheable == 'true' && (inputs.warm || github.run_attempt == '1')
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: build/release-engine-cache
+          key: ${{ steps.engine-key.outputs.key }}
+
+      - name: Reuse only a complete runtime for this exact key
+        id: validated
+        if: steps.engine-cache.outputs.cache-hit == 'true'
+        env:
+          KEY: ${{ steps.engine-key.outputs.key }}
+        run: |
+          if python3 -m tools.elaris_cli.release_engine validate "$KEY"; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Rejected Ladybird cache. Rebuilding from source."
+          fi
+
+      - name: Restore Ladybird compiler and vcpkg archives
+        id: native-cache
+        if: steps.validated.outputs.hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .release-ccache
+            .git/modules/Build/caches/vcpkg-binary-cache
+          key: ${{ steps.linux.outputs.prefix || steps.macos.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.linux.outputs.prefix || steps.macos.outputs.prefix }}-
+
+      - name: Compile the pinned engine, Elaris bridge and helpers
+        id: build
+        if: steps.validated.outputs.hit != 'true'
+        shell: bash
+        run: |
+          ccache --zero-stats
+          mkdir -p build/release-engine-inputs
+          export ELARIS_RELEASE_HSTS_DIR="$GITHUB_WORKSPACE/build/release-engine-inputs"
+          if [ "$RUNNER_OS" = macOS ]; then
+            ./elaris engine build --tests
+          else
+            ./elaris engine build
+          fi
+
+      - name: Smoke test macOS Ladybird runtime and helpers on native builds
+        if: runner.os == 'macOS' && steps.build.outcome == 'success'
+        run: ctest --test-dir build/cpp-ladybird --output-on-failure --no-tests=error -R '^elaris_ladybird_(admission|smoke|engine_features|download_smoke)$'
+
+      - name: Export runtime files only
+        if: steps.build.outcome == 'success'
+        env:
+          KEY: ${{ steps.engine-key.outputs.key }}
+        run: python3 -m tools.elaris_cli.release_engine export "$KEY"
+
+      - name: Package and test a relocatable developer runtime
+        if: inputs.warm && github.ref == 'refs/heads/main'
+        id: development
+        shell: bash
+        env:
+          KEY: ${{ steps.engine-key.outputs.key }}
+          RESTORE: ${{ steps.validated.outputs.hit }}
+        run: |
+          args=()
+          if [ "$RESTORE" = true ]; then args+=(--restore); fi
+          python3 -m tools.elaris_cli.dev_engine "$KEY" "${args[@]}"
+
+      - name: Save a warmed engine only after its relocation and launch checks
+        if: inputs.warm && github.ref == 'refs/heads/main' && steps.development.outputs.name != '' && steps.build.outcome == 'success' && steps.engine-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: build/release-engine-cache
+          key: ${{ steps.engine-key.outputs.key }}
+
+      - name: Share the developer runtime with authenticated contributors
+        if: steps.development.outputs.name != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.development.outputs.name }}
+          path: build/dev-engine-upload
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Archive the runtime with its exact preload input
+        if: ${{ !inputs.warm }}
+        id: archive
+        shell: bash
+        run: |
+          # Tar preserves executable modes and library symlinks across Actions jobs.
+          cd build
+          files=(release-engine-cache)
+          preload=release-engine-inputs/transport_security_state_static.json
+          if [ -f "$preload" ]; then files+=("$preload"); fi
+          tar -cf - "${files[@]}" | gzip -1 > "$RUNNER_TEMP/engine.tar.gz"
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/engine.tar.gz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Hand off only to the matching Elaris job
+        id: upload
+        if: ${{ !inputs.warm }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-engine-${{ inputs.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/engine.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Report compiler cache hits
+        if: always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        continue-on-error: true
+        run: ccache --show-stats
+
+      - name: Save Ladybird compiler and vcpkg archives
+        if: always() && github.ref == 'refs/heads/main' && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .release-ccache
+            .git/modules/Build/caches/vcpkg-binary-cache
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}

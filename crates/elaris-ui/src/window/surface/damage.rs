@@ -185,26 +185,29 @@ impl Damage {
         // Pending GPU fills with no new rasterizations mean existing glyph slots were queued for
         // refill (e.g. `rows_uploaded` or `refill_gpu_masks`) while their instance bytes stay put.
         let glyph_refill = atlas.pending_fills && atlas.rasterized == prev_rasterized;
-        let (now, why) = match (
+        let full = match (
             in_place && !whole_frames,
             clear[3] == 1.0,
             prev_shape.is_some_and(|s| s.size == size && s.clear == clear && s.swap == swap),
             prev_shape.is_some_and(|s| s.atlas_resets == atlas.resets),
             !glyph_refill,
         ) {
-            (false, _, _, _, _) => (Area::All, if whole_frames { "whole frames" } else { "not in place" }),
-            (_, false, _, _, _) => (Area::All, "translucent clear"),
-            (_, _, false, _, _) => (Area::All, "new size, colour or swap chain"),
-            (_, _, _, false, _) => (Area::All, "glyph atlas reset"),
-            (_, _, _, _, false) => (Area::All, "glyph atlas fill"),
-            _ => {
-                let (now, why, seen) = classify_changed(&self.last, instances, size, atlas, prev_rasterized, &mut self.scratch);
-                self.seen = seen;
-                (now, why)
-            }
+            (false, _, _, _, _) => Some(if whole_frames { "whole frames" } else { "not in place" }),
+            (_, false, _, _, _) => Some("translucent clear"),
+            (_, _, false, _, _) => Some("new size, colour or swap chain"),
+            (_, _, _, false, _) => Some("glyph atlas reset"),
+            (_, _, _, _, false) => Some("glyph atlas fill"),
+            _ => None,
         };
-        self.last.clear();
-        self.last.extend_from_slice(instances);
+        let (now, why) = if let Some(why) = full {
+            self.last.clear();
+            self.last.extend_from_slice(instances);
+            (Area::All, why)
+        } else {
+            let (now, why, seen) = classify_and_record(&mut self.last, instances, size, atlas, prev_rasterized, &mut self.scratch);
+            self.seen = seen;
+            (now, why)
+        };
         self.shape = Some(shape);
         self.atlas_rasterized = atlas.rasterized;
         match now {
@@ -235,15 +238,16 @@ impl Damage {
         for &i in patched { self.last[i as usize] = instances[i as usize]; }
     }
 }
-fn classify_changed(
-    last: &[Instance],
+
+fn classify_and_record(
+    last: &mut Vec<Instance>,
     instances: &[Instance],
     size: (u32, u32),
     atlas: GlyphAtlas,
     prev_rasterized: u64,
     scratch: &mut Scratch,
 ) -> (Area, &'static str, Option<[u32; 4]>) {
-    let now = changed(last, instances, size, scratch);
+    let now = compare_and_record(last, instances, size, scratch);
     let seen = match &now { Area::Rects(r) => r.iter().copied().reduce(join), Area::All | Area::Many => None };
     let (out, why) = match now {
         Area::Rects(r) if r.is_empty() && (atlas.dirty_rows || atlas.pending_fills || atlas.rasterized != prev_rasterized) => {
@@ -327,12 +331,12 @@ impl PresentDamage {
         let prev_rasterized = self.atlas_rasterized;
         let glyph_refill = input.atlas.pending_fills && input.atlas.rasterized == prev_rasterized;
         let now = if prev_shape.is_some_and(|s| s == shape) && !glyph_refill {
-            classify_changed(&self.last, instances, input.size, input.atlas, prev_rasterized, &mut self.scratch).0
+            classify_and_record(&mut self.last, instances, input.size, input.atlas, prev_rasterized, &mut self.scratch).0
         } else {
+            self.last.clear();
+            self.last.extend_from_slice(instances);
             Area::All
         };
-        self.last.clear();
-        self.last.extend_from_slice(instances);
         self.shape = Some(shape);
         self.atlas_rasterized = input.atlas.rasterized;
         match now {
@@ -455,10 +459,25 @@ pub(super) struct Scratch {
     clip_stack: Vec<[u32; 4]>,
 }
 
-fn changed(old_full: &[Instance], new_full: &[Instance], size: (u32, u32), s: &mut Scratch) -> Area {
+fn compare_and_record(old_full: &mut Vec<Instance>, new_full: &[Instance], size: (u32, u32), s: &mut Scratch) -> Area {
     fn bytes(i: &Instance) -> &[u8] { bytemuck::bytes_of(i) }
     let start = old_full.iter().zip(new_full).take_while(|(a, b)| bytes(a) == bytes(b)).count();
+    if start == old_full.len() && start == new_full.len() { return Area::Rects(Vec::new()); }
     let end = old_full[start..].iter().rev().zip(new_full[start..].iter().rev()).take_while(|(a, b)| bytes(a) == bytes(b)).count();
+    let area = changed_middle(old_full, new_full, start, end, size, s);
+    // Reuse the byte comparison, not the damage rects: even a clipped change must be recorded.
+    // When lengths differ the common suffix moved, so rewrite it along with the changed middle.
+    if old_full.len() == new_full.len() {
+        let stop = new_full.len() - end;
+        old_full[start..stop].copy_from_slice(&new_full[start..stop]);
+    } else {
+        old_full.truncate(start);
+        old_full.extend_from_slice(&new_full[start..]);
+    }
+    area
+}
+
+fn changed_middle(old_full: &[Instance], new_full: &[Instance], start: usize, end: usize, size: (u32, u32), s: &mut Scratch) -> Area {
     let (old, new) = (&old_full[start..old_full.len() - end], &new_full[start..new_full.len() - end]);
     // Per distinct instance: how many more the old list has than the new, and one of them.
     s.counts.clear();

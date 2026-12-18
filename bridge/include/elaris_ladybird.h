@@ -40,7 +40,7 @@ typedef enum {
     ELARIS_LADYBIRD_PERMISSION_SAVED = 25,
     ELARIS_LADYBIRD_PERMISSION_USE = 26, /* Permission key in text, visible flag in value. */
     ELARIS_LADYBIRD_WEB_FULLSCREEN = 27, /* Whether the page entered element fullscreen. */
-    ELARIS_LADYBIRD_POPUP = 28,          /* Pending popup handle in request_id, activation in value. */
+    ELARIS_LADYBIRD_POPUP = 28,          /* request_id holds the popup. 0 background, 1 active, 2 extension. */
     ELARIS_LADYBIRD_POPUP_CLOSED = 29,
     /* URL in text, initiator origin in destination, application in selection. Value 1 asks to open the
      * link, 2 reports that it cannot be opened, and 0 clears the notice. */
@@ -86,11 +86,58 @@ typedef enum {
     /* The page asked to lock the pointer (value 1), or its lock ended (value 0). Answer a request with
      * elaris_ladybird_answer_pointer_lock. */
     ELARIS_LADYBIRD_POINTER_LOCK = 44,
+    /* A reset (request_id 0), then one name and RGBA icon per extension load serial. */
+    ELARIS_LADYBIRD_EXTENSION = 45,
+    /* Prompt kind in value, plain text in text, reply token in request_id. */
+    ELARIS_LADYBIRD_EXTENSION_PROMPT = 46,
+    /* Preferred popup size in CSS pixels. Width in value, height in request_id. */
+    ELARIS_LADYBIRD_EXTENSION_SIZE = 47,
+    ELARIS_LADYBIRD_ACTIVATE = 48,
 } ElarisLadybirdEventKind;
+
+typedef enum {
+    ELARIS_EXTENSION_CLICK = 1,
+    ELARIS_EXTENSION_REMOVE = 2,
+    ELARIS_EXTENSION_ACCEPT = 4,
+    ELARIS_EXTENSION_DISMISS = 5,
+} ElarisExtensionAction;
+
+typedef enum {
+    ELARIS_EXTENSION_CLOSED = 0,
+    ELARIS_EXTENSION_PERMISSION = 3,
+    ELARIS_EXTENSION_NOTICE = 4,
+} ElarisExtensionPrompt;
+
+/* A click or removal names a load serial. A prompt reply names the prompt token. */
+int32_t elaris_ladybird_extension(ElarisLadybirdView*, int32_t action, uint64_t token);
+
+typedef enum {
+    ELARIS_EXTENSION_LIST = 0,
+    ELARIS_EXTENSION_ENABLE = 1,
+    ELARIS_EXTENSION_DISABLE = 2,
+    ELARIS_EXTENSION_UNINSTALL = 3,
+    ELARIS_EXTENSION_OPTIONS = 4,
+    ELARIS_EXTENSION_INSTALL = 5,
+    ELARIS_EXTENSION_ANSWER_ACCEPT = 6,
+    ELARIS_EXTENSION_ANSWER_DECLINE = 7,
+} ElarisExtensionManagement;
+
+/* The extensions page's one door to the installed extensions. It does the action, then writes the installed list to
+ * *out_json as {"extensions": [{"id", "name", "version", "enabled", "loaded", "update_pending", "removal_pending",
+ * "has_options", "permissions": [{"heading", "lines"}]}], "prompt": {"kind", "request", "message"}}. "permissions" is
+ * missing for an extension whose package can't be read. "prompt" is there when the action needs the user: kind
+ * "install" is an install to answer with ANSWER_ACCEPT or ANSWER_DECLINE and the request; kind "notice" is what went
+ * wrong, or what takes effect later. `argument` is the extension ID, or the package path for INSTALL; `request`
+ * names the install for an answer. An install that is not answered here is declined, so only this call can install.
+ * OPTIONS needs a website open in the default session to open the tab from. Free the string with
+ * elaris_ladybird_free_string(). */
+int32_t elaris_ladybird_manage_extensions(ElarisLadybird*, int32_t action, char const* argument, uint64_t request,
+                                          char** out_json);
 
 /* Permission event text is the origin and selection is the permission key.
  * Prompt value 1 is a question, 2 is an OS denial notice, and 0 clears the prompt.
- * Saved value 1 is Allow and 2 is Block. */
+ * Saved value 1 is Allow and 2 is Block. Reply choice 0 dismisses, 1 allows, 2 blocks and 3 allows while the
+ * site is in use, which saves nothing. */
 int32_t elaris_ladybird_reply_to_permission(ElarisLadybirdView*, uint64_t request_id, int32_t choice);
 /* Replace the ordinary session's site decisions with rows of [origin, key, choice]. */
 int32_t elaris_ladybird_set_permissions(ElarisLadybird*, char const* json);
@@ -165,6 +212,9 @@ typedef struct {
     int32_t has_total_match_count;
     int32_t width;
     int32_t height;
+    /* CONTEXT_MENU: what extensions add to the menu, as JSON [{"id","name","items":[{"id","parent","type","title",
+     * "enabled","checked"}]}], each item after its parent. Null when there is none. */
+    const char* extension_menus;
 } ElarisLadybirdEvent;
 
 typedef void (*ElarisLadybirdEventCallback)(void* context, const ElarisLadybirdEvent* event);
@@ -366,6 +416,34 @@ int32_t elaris_ladybird_suspend_downloads(ElarisLadybird* bridge);
 int32_t elaris_ladybird_create_view(ElarisLadybird* bridge, uint64_t view_id, ElarisLadybirdView** out_view);
 /* Creates a view in the shared private session. Its cookies, storage and cache never reach disk. */
 int32_t elaris_ladybird_create_private_view(ElarisLadybird*, uint64_t view_id, ElarisLadybirdView** out_view);
+/* Opens a native session in the data and cache roots a profile owns, both absolute. The roots must belong to this user
+ * and not be in use; a busy or replaced one is refused. Returns the session's number in id. */
+int32_t elaris_ladybird_open_session_at(ElarisLadybird*, char const* data, char const* cache, uint64_t* id);
+/* Creates a view in a native session, with the host's view_id on every event it raises. */
+int32_t elaris_ladybird_session_view(ElarisLadybird*, uint64_t id, uint64_t view_id, ElarisLadybirdView** out_view);
+/* Closes a session once no view or transfer uses it. Returns 1 while its helpers are still stopping; call again after
+ * pumping. */
+int32_t elaris_ladybird_close_session(ElarisLadybird*, uint64_t id);
+/* What a session does with prompts, by JSON: the permissions it blocks, a site's decision, force dark, autoplay and
+ * content blocking. A session blocks every prompt until its profile's policy arrives. */
+int32_t elaris_ladybird_set_session_permission_defaults(ElarisLadybird*, uint64_t id, char const* json);
+int32_t elaris_ladybird_set_session_site_permission(ElarisLadybird*, uint64_t id, char const* site, char const* key,
+                                                    int32_t choice);
+int32_t elaris_ladybird_set_session_force_dark(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
+int32_t elaris_ladybird_set_session_autoplay(ElarisLadybird*, uint64_t id, int32_t default_policy, char const* json);
+int32_t elaris_ladybird_set_session_content_blocking(ElarisLadybird*, uint64_t id, int32_t enabled, char const* json);
+/* Clears a session's data while its views stay open; other sessions are untouched. */
+int32_t elaris_ladybird_clear_session_data(ElarisLadybird*, uint64_t id, int64_t since_ms, int32_t flags,
+                                           uint64_t request_id);
+/* Transfers in a session's own network context. They never reach another session's history or directory. */
+int32_t elaris_ladybird_session_start_download(ElarisLadybird*, uint64_t session_id, char const* url,
+                                               char const* suggested_filename, char const* directory,
+                                               uint64_t* download_id);
+int32_t elaris_ladybird_session_start_download_to(ElarisLadybird*, uint64_t session_id, char const* url,
+                                                  char const* destination, uint64_t* download_id);
+int32_t elaris_ladybird_pause_session_download(ElarisLadybird*, uint64_t session_id, uint64_t download_id,
+                                               int32_t pause);
+int32_t elaris_ladybird_cancel_session_download(ElarisLadybird*, uint64_t session_id, uint64_t download_id);
 enum {
     ELARIS_LADYBIRD_CLEAR_CACHE = 1,
     ELARIS_LADYBIRD_CLEAR_SITE_DATA = 2,
@@ -505,6 +583,9 @@ int32_t elaris_ladybird_peek_context_target(ElarisLadybirdView*, uint64_t reques
 /* Raises ELARIS_LADYBIRD_CONTEXT_IMAGE with the image the context menu `request` was opened on. A menu
  * whose CONTEXT_MENU value has bit 128 set has one. */
 int32_t elaris_ladybird_copy_context_image(ElarisLadybirdView*, uint64_t request);
+/* Clicks the extension item `item_id` of the last context menu of the view, with `modifiers` as the bits of
+ * Web::UIEvents::KeyModifier. */
+int32_t elaris_ladybird_click_extension_menu_item(ElarisLadybirdView*, uint64_t item_id, uint32_t modifiers);
 /* Applies a media context menu action to the media the menu was opened on. */
 typedef enum {
     ELARIS_LADYBIRD_MEDIA_TOGGLE_PLAY = 1,

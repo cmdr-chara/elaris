@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Shape, Transition, Tx, el, icon, row, text};
+use elaris_ui::{El, PopupItem, PopupMenu, Shape, Transition, Tx, col, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::site_controls::{
@@ -14,6 +14,9 @@ use crate::ui::site_control_style as design;
 use crate::ui::theme::{self, Theme};
 use elaris_core::permissions::{AutoplayPolicy, PermissionKind, PermissionState};
 use elaris_core::settings::SiteForceDark;
+
+/// The overflow button's key, which its menu anchors to.
+const MORE_KEY: &str = "site-controls-overflow";
 
 /// Where the controls send their edits, so the same panel drives the app's state or a native
 /// popover's copy of it.
@@ -32,20 +35,12 @@ pub(crate) struct Panel<'a> {
 /// `child` on the panel the Rune popover draws; a native popover draws its own.
 #[cfg(not(elaris_ui = "macos"))]
 pub(super) fn shell(theme: &Theme, reduced_motion: bool, child: El) -> El {
-    crate::ui::components::widgets::block_pointer(elaris_ui::col())
+    let frame = crate::ui::components::widgets::block_pointer(col())
         .key("site-controls-popover")
         .w(design::WIDTH)
         .padding(design::PADDING)
-        .gap(0.0)
-        .radius(design::OUTER_RADIUS)
-        .continuous_corners()
-        .fill(theme.overlay_panel)
-        .border(1.0, theme.overlay_border)
-        .shadow(
-            theme::MENU_SHADOW_Y,
-            theme::MENU_SHADOW_BLUR,
-            theme.overlay_shadow,
-        )
+        .gap(0.0);
+    crate::ui::components::surface::popover(frame, design::OUTER_RADIUS, theme.overlay_panel, theme)
         .transition(theme::overlay_reveal(reduced_motion))
         .token_motion(if reduced_motion {
             elaris_ui::Spring::NONE
@@ -68,6 +63,22 @@ pub(crate) fn content<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     match page {
         SiteControlsPage::Main => main_page(panel, apply),
         SiteControlsPage::Security => security_page(theme, site, apply),
+        SiteControlsPage::Extension(serial) => subpage(
+            theme,
+            site,
+            "Extension",
+            apply,
+            choices_list(
+                theme,
+                "extension-menu",
+                vec![(
+                    "Remove Extension".into(),
+                    false,
+                    SiteControlEvent::RemoveExtension(serial),
+                )],
+                apply,
+            ),
+        ),
         SiteControlsPage::More => more_page(theme, site, apply),
     }
     .key(format!("site-controls-page-{}", page_key(page)))
@@ -79,14 +90,17 @@ fn page_key(page: SiteControlsPage) -> &'static str {
         SiteControlsPage::Main => "main",
         SiteControlsPage::Security => "security",
         SiteControlsPage::More => "more",
+        SiteControlsPage::Extension(_) => "extension",
     }
 }
 
 fn main_page<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
     let Panel { site, theme, .. } = *panel;
-    let mut main = elaris_ui::col().w_full().gap(0.0);
-    main = main.child(action_tiles(panel, apply));
-
+    let main = col().w_full().gap(0.0).child(action_tiles(panel, apply));
+    let main = match &site.extensions {
+        Some(buttons) => main.child(extensions(theme, buttons, apply)),
+        None => main,
+    };
     if site.origin.is_none() {
         let message = if site.url.is_some() {
             "Elaris pages do not use website permissions."
@@ -96,57 +110,51 @@ fn main_page<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
         return main.child(note(message, theme).mt(design::SECTION_GAP));
     }
 
-    main = main.child(
-        row()
-            .key("site-controls-heading")
-            .h(design::CAPTION_HEIGHT)
-            .px(design::INSET)
-            .mt(design::SECTION_GAP / 2.0)
-            .center_y()
-            .child(
-                text("Permissions")
-                    .font(design::CAPTION)
-                    .color(theme.text_muted)
-                    .role("heading"),
-            ),
-    );
-    if site.permissions_ready {
-        for (kind, permission) in listed_permissions(site) {
-            main = main.child(permission_row(theme, kind, permission, apply).mb(design::ROW_GAP));
-        }
+    let permissions = if site.permissions_ready {
+        control_group().children(
+            listed_permissions(site)
+                .map(|(kind, permission)| permission_row(theme, kind, permission, apply)),
+        )
     } else {
-        main = main.child(note(
+        note(
             "Private permissions are available when the page is ready.",
             theme,
-        ));
-    }
-    main = main
-        .child(
-            row()
-                .key("site-controls-appearance-heading")
-                .h(design::CAPTION_HEIGHT)
-                .px(design::INSET)
-                .mt(design::SECTION_GAP / 2.0)
-                .center_y()
-                .child(
-                    text("Appearance")
-                        .font(design::CAPTION)
-                        .color(theme.text_muted)
-                        .role("heading"),
-                ),
         )
-        .child({
-            let mut appearance = elaris_ui::col()
-                .w_full()
-                .gap(design::ROW_GAP)
-                .child(force_dark_row(theme, site, apply));
-            if !site.private {
-                appearance = appearance.child(autoplay_row(theme, site, apply));
-            }
-            appearance
-        });
-    main.child(separator(theme).my(design::SECTION_GAP / 2.0))
+    };
+    let mut page_preferences = control_group().child(force_dark_row(theme, site, apply));
+    if !site.private {
+        page_preferences = page_preferences.child(autoplay_row(theme, site, apply));
+    }
+
+    let heading = if site.private {
+        "Private site settings"
+    } else {
+        "Settings"
+    };
+    main.child(section_title("site-controls-heading", heading, theme))
+        .child(permissions)
+        .child(page_preferences.mt(design::SECTION_GAP / 2.0))
+        .child(separator(theme).my(design::SECTION_GAP / 2.0))
         .child(site_footer(theme, site, apply))
+}
+
+fn section_title(key: &'static str, title: &'static str, theme: &Theme) -> El {
+    row()
+        .key(key)
+        .h(design::CAPTION_HEIGHT)
+        .px(design::INSET / 2.0)
+        .mt(design::SECTION_GAP / 2.0)
+        .center_y()
+        .child(
+            text(title)
+                .font(design::CAPTION)
+                .color(theme.text)
+                .role("heading"),
+        )
+}
+
+fn control_group() -> El {
+    col().w_full().gap(design::ROW_GAP)
 }
 
 /// `button` sending `event` when pressed.
@@ -154,56 +162,68 @@ fn press<S: 'static>(button: El, apply: Apply<S>, event: SiteControlEvent) -> El
     button.on_press_tx(move |state: &mut S, tx: &mut Tx| apply(state, event, tx))
 }
 
-/// The site's host and connection status at the bottom of its controls.
+/// The browser's committed origin and connection status, separate from page content.
 fn site_footer<S: 'static>(
     theme: &Theme,
     presentation: &SiteControlPresentation,
     apply: Apply<S>,
 ) -> El {
-    let (status, glyph) = connection(presentation);
+    let (status, glyph, icon_color) = connection(presentation, theme);
+    let origin = origin_label(presentation);
+    // Keep the host and port legible in the compact row. The scheme stays in the full
+    // accessible label, tooltip, and Security page.
+    let authority = origin
+        .split_once("://")
+        .map_or(origin, |(_, authority)| authority);
+    let badge = if presentation.https_scheme {
+        "Secure"
+    } else {
+        "Not secure"
+    };
     let chip = row()
         .key("site-security-chip")
         .h_full()
         .grow(1.0)
+        .max_w(design::CONNECTION_MAX_WIDTH)
         .min_w(0.0)
         .px(design::INSET)
         .gap(design::ICON_GAP)
         .center_y()
         .radius(design::INNER_RADIUS)
+        .fill(theme.overlay_control)
         .hover(theme.hover)
         .press(theme.press)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .label(format!("{}, {status}", hostname(presentation)))
-        .help("Show connection security details")
-        .help_side(elaris_ui::Side::Top)
+        .label(format!("{origin}, {status}"))
+        .help(origin.to_owned())
         .role("button")
         .focusable(true)
-        .child(icon(glyph, design::ROW_GLYPH).color(theme.icon))
-        .child(title_stack(hostname(presentation), status, theme))
-        .child(icon(&icons::CHEVRON_RIGHT, 11.0).color(theme.text_muted));
+        .child(icon(glyph, design::ROW_GLYPH).color(icon_color))
+        .child(title_stack(badge, authority, theme));
     let more = header_button(
-        "site-controls-overflow",
+        MORE_KEY,
         "More site actions",
         &icons::MORE,
-        design::HEADER_HEIGHT,
+        design::OVERFLOW_SIZE,
         theme,
-    );
+    )
+    .radius(design::OVERFLOW_SIZE / 2.0)
+    .fill(theme.overlay_control);
     row()
         .key("site-controls-footer")
         .w_full()
-        .h(design::HEADER_HEIGHT)
-        .gap(design::ROW_GAP)
+        .h(design::FOOTER_HEIGHT)
         .center_y()
+        .justify_between()
         .child(press(
             chip,
             apply,
             SiteControlEvent::Page(SiteControlsPage::Security),
         ))
-        .child(press(
-            more,
-            apply,
-            SiteControlEvent::Page(SiteControlsPage::More),
-        ))
+        .child(more.on_press_tx({
+            let site = presentation.clone();
+            move |state: &mut S, tx: &mut Tx| open_more(tx, &site, apply, state)
+        }))
 }
 
 /// An icon button for the panel. The panel also runs in the native popover, whose state is not the
@@ -263,7 +283,7 @@ fn subpage<S: 'static>(
     elaris_ui::col()
         .w_full()
         .gap(0.0)
-        .child(page_header(theme, title, hostname(presentation), apply))
+        .child(page_header(theme, title, origin_label(presentation), apply))
         .child(separator(theme).my(design::SECTION_GAP / 2.0))
         .child(body)
 }
@@ -273,7 +293,7 @@ fn security_page<S: 'static>(
     presentation: &SiteControlPresentation,
     apply: Apply<S>,
 ) -> El {
-    let (status, glyph) = connection(presentation);
+    let (status, glyph, icon_color) = connection(presentation, theme);
     let description = if presentation.https_scheme {
         "Your information, such as passwords and payment details, is encrypted when sent to this site."
     } else {
@@ -282,11 +302,13 @@ fn security_page<S: 'static>(
     let body = row()
         .key("site-security-status")
         .w_full()
+        .radius(design::INNER_RADIUS)
+        .fill(theme.overlay_control)
         .px(design::INSET)
         .py(design::SECTION_GAP)
         .gap(design::ICON_GAP)
         .items_start()
-        .child(icon(glyph, design::ROW_GLYPH).color(theme.icon))
+        .child(icon(glyph, design::ROW_GLYPH).color(icon_color))
         .child(
             elaris_ui::col()
                 .grow(1.0)
@@ -304,25 +326,74 @@ fn security_page<S: 'static>(
     subpage(theme, presentation, "Security", apply, body)
 }
 
-/// The actions on the more page.
-fn more_choices(site: &SiteControlPresentation) -> Vec<(String, bool, SiteControlEvent)> {
-    let mut actions = Vec::new();
+/// The actions behind the overflow button, in groups the native menu separates.
+fn more_groups(site: &SiteControlPresentation) -> Vec<Vec<(String, bool, SiteControlEvent)>> {
+    let choice = |label: &str, event| (label.to_owned(), false, event);
+    let mut site_actions = Vec::new();
     if !site.private || site.permissions_ready {
         let label = if site.private {
             "Reset private permissions for this site"
         } else {
             "Reset settings for this site"
         };
-        actions.push((label.to_owned(), false, SiteControlEvent::Reset));
+        site_actions.push(choice(label, SiteControlEvent::Reset));
     }
     if site.url.is_some() {
-        actions.push((
-            "Copy page address".to_owned(),
-            false,
-            SiteControlEvent::CopyAddress,
-        ));
+        site_actions.push(choice("Copy page address", SiteControlEvent::CopyAddress));
     }
-    actions
+    vec![
+        vec![choice("Clear Cache", SiteControlEvent::ClearCache)],
+        site_actions,
+        vec![choice(
+            "All Site Settings",
+            SiteControlEvent::Action(SiteControlAction::Settings),
+        )],
+    ]
+}
+
+/// The actions on the more page.
+fn more_choices(site: &SiteControlPresentation) -> Vec<(String, bool, SiteControlEvent)> {
+    more_groups(site).into_iter().flatten().collect()
+}
+
+/// Opens the overflow actions as the platform's menu below the overflow button. Where the
+/// platform has none, it opens the more page.
+fn open_more<S: 'static>(
+    tx: &mut Tx,
+    site: &SiteControlPresentation,
+    apply: Apply<S>,
+    state: &mut S,
+) {
+    if cfg!(test) || !elaris_ui::popup_menu_supported() {
+        apply(state, SiteControlEvent::Page(SiteControlsPage::More), tx);
+        return;
+    }
+    let mut menu = PopupMenu::new();
+    let mut events = Vec::new();
+    for group in more_groups(site)
+        .into_iter()
+        .filter(|group| !group.is_empty())
+    {
+        if !events.is_empty() {
+            menu = menu.separator();
+        }
+        for (label, _, event) in group {
+            menu = menu.item(PopupItem::new(events.len().to_string(), label));
+            events.push(event);
+        }
+    }
+    tx.popup_menu(
+        menu,
+        MORE_KEY,
+        move |state: &mut S, picked: Option<&str>, tx: &mut Tx| {
+            let event = picked
+                .and_then(|id| id.parse::<usize>().ok())
+                .and_then(|index| events.get(index).copied());
+            if let Some(event) = event {
+                apply(state, event, tx);
+            }
+        },
+    );
 }
 
 /// The permissions the main page lists: a private window lists only those it can change.
@@ -341,36 +412,38 @@ fn listed_permissions(
 pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> f32 {
     use crate::ui::components::rule::HAIRLINE;
 
-    let rows = |count: usize| {
-        count as f32 * design::ROW_HEIGHT + count.saturating_sub(1) as f32 * design::ROW_GAP
+    let rows = |count: usize, row_height: f32| {
+        count as f32 * row_height + count.saturating_sub(1) as f32 * design::ROW_GAP
     };
+    let extensions = site.extensions.as_ref().map_or(0.0, |buttons| {
+        let rows = (buttons.len() + 1).div_ceil(design::EXTENSION_COLUMNS);
+        design::SECTION_GAP / 2.0
+            + design::CAPTION_HEIGHT
+            + rows as f32 * design::EXTENSION_HEIGHT
+            + (rows - 1) as f32 * design::ACTION_GAP
+    });
     let rule = HAIRLINE + design::SECTION_GAP;
     let subpage = |body: f32| design::HEADER_HEIGHT + rule + body;
     match page {
         SiteControlsPage::Main if site.origin.is_none() => {
-            design::ACTION_HEIGHT + design::SECTION_GAP + design::NOTE_HEIGHT
+            design::ACTION_HEIGHT + extensions + design::SECTION_GAP + design::NOTE_HEIGHT
         }
         SiteControlsPage::Main => {
             let permissions = if site.permissions_ready {
-                listed_permissions(site).count() as f32
-                    * (design::CYCLE_ROW_HEIGHT + design::ROW_GAP)
+                rows(listed_permissions(site).count(), design::CYCLE_ROW_HEIGHT)
             } else {
                 design::NOTE_HEIGHT
             };
-            let appearance = if site.private {
-                design::CYCLE_ROW_HEIGHT
-            } else {
-                design::CYCLE_ROW_HEIGHT * 2.0 + design::ROW_GAP
-            };
+            let preferences = rows(if site.private { 1 } else { 2 }, design::CYCLE_ROW_HEIGHT);
             design::ACTION_HEIGHT
+                + extensions
                 + design::SECTION_GAP / 2.0
                 + design::CAPTION_HEIGHT
                 + permissions
                 + design::SECTION_GAP / 2.0
-                + design::CAPTION_HEIGHT
-                + appearance
+                + preferences
                 + rule
-                + design::HEADER_HEIGHT
+                + design::FOOTER_HEIGHT
         }
         SiteControlsPage::Security => subpage(
             design::SECTION_GAP * 2.0
@@ -378,7 +451,8 @@ pub(crate) fn height(site: &SiteControlPresentation, page: SiteControlsPage) -> 
                 + design::ROW_GAP * 2.0
                 + design::EXPLANATION_HEIGHT,
         ),
-        SiteControlsPage::More => subpage(rows(more_choices(site).len())),
+        SiteControlsPage::Extension(_) => subpage(design::ROW_HEIGHT),
+        SiteControlsPage::More => subpage(rows(more_choices(site).len(), design::ROW_HEIGHT)),
     }
 }
 
@@ -490,19 +564,18 @@ fn note(message: &str, theme: &Theme) -> El {
         .h(design::NOTE_HEIGHT)
 }
 
-fn hostname(presentation: &SiteControlPresentation) -> &str {
-    presentation
-        .origin
-        .as_deref()
-        .and_then(|origin| origin.rsplit("//").next())
-        .unwrap_or("This site")
+fn origin_label(presentation: &SiteControlPresentation) -> &str {
+    presentation.origin.as_deref().unwrap_or("This site")
 }
 
-fn connection(presentation: &SiteControlPresentation) -> (&'static str, &'static elaris_ui::Icon) {
+fn connection(
+    presentation: &SiteControlPresentation,
+    theme: &Theme,
+) -> (&'static str, &'static elaris_ui::Icon, elaris_ui::Color) {
     if presentation.https_scheme {
-        ("Connection is secure", &icons::LOCK)
+        ("Connection is secure", &icons::LOCK, theme.icon)
     } else {
-        ("Connection is not secure", &icons::INFO)
+        ("Connection is not secure", &icons::INFO, theme.danger)
     }
 }
 
@@ -522,30 +595,38 @@ fn action_tiles<S: 'static>(panel: &Panel, apply: Apply<S>) -> El {
         let glyph = match action {
             SiteControlAction::CopyUrl => controls::confirm_glyph(
                 "site-action-copy",
-                &icons::COPY,
-                design::GLYPH,
+                &icons::LINK,
+                design::ACTION_GLYPH,
                 confirmed,
                 theme,
                 reduced,
             ),
             SiteControlAction::DuplicateTab => {
-                icon(&icons::DUPLICATE, design::GLYPH).color(theme.text)
+                icon(&icons::DUPLICATE, design::ACTION_GLYPH).color(theme.text)
             }
-            SiteControlAction::Reload => icon(&icons::RELOAD, design::GLYPH).color(theme.text),
+            SiteControlAction::Reload => {
+                icon(&icons::RELOAD, design::ACTION_GLYPH).color(theme.text)
+            }
             SiteControlAction::Settings => {
-                icon(&icons::SITE_CONTROLS, design::GLYPH).color(theme.text)
+                icon(&icons::SITE_CONTROLS, design::ACTION_GLYPH).color(theme.text)
             }
         };
         let tile = el()
             .key(format!("site-action-{}", action as usize))
-            .w((design::WIDTH - design::PADDING * 2.0 - design::ACTION_GAP * 3.0) / 4.0)
+            .grow(1.0)
             .h(design::ACTION_HEIGHT)
             .center()
             .radius(design::INNER_RADIUS)
-            .fill(theme.overlay_control)
-            .hover(theme.overlay_control_hover)
+            .fill(design::action_surface(theme))
+            .border(1.0, theme.overlay_border)
+            .shadow(
+                theme::ACTIVE_SHADOW_Y,
+                theme::ACTIVE_SHADOW_BLUR,
+                theme.tab_active_shadow,
+            )
+            .hover(theme.hover)
             .press(theme.press)
-            .press_scale(theme::PRESS_SCALE)
+            .press_scale(if reduced { 1.0 } else { theme::PRESS_SCALE })
             .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
             .label(action.label())
             .help(if confirmed {
@@ -591,55 +672,43 @@ fn next<T: Copy + PartialEq>(all: &[T], current: T) -> T {
     all[index % all.len()]
 }
 
-/// A single-line setting row: pressing it sends `event`, which moves the setting to its next value.
-#[allow(clippy::too_many_arguments)]
+/// A glyph, title and current value. Pressing the row moves the setting to its next value.
 fn cycle_row<S: 'static>(
     theme: &Theme,
     key: String,
     glyph: &'static elaris_ui::Icon,
     title: &str,
-    value: &str,
-    tone: Tone,
-    help: &str,
+    (value, tone): (&str, Tone),
     apply: Apply<S>,
     event: SiteControlEvent,
 ) -> El {
-    let (glyph_color, value_color) = match tone {
-        Tone::Neutral => (theme.icon, theme.text_muted),
-        Tone::Accent => (theme.accent, theme.accent),
-        Tone::Danger => (theme.danger, theme.danger),
+    let glyph_color = match tone {
+        Tone::Neutral => theme.icon,
+        Tone::Accent => theme.accent,
+        Tone::Danger => theme.danger,
     };
+
     let row = row()
         .key(key)
         .w_full()
         .h(design::CYCLE_ROW_HEIGHT)
-        .px(design::INSET)
+        .px(design::INSET / 2.0)
         .gap(design::ICON_GAP)
         .center_y()
         .radius(design::INNER_RADIUS)
         .hover(theme.hover)
         .press(theme.press)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .child(icon(glyph, design::ROW_GLYPH).color(glyph_color))
         .child(
-            text(title.to_owned())
-                .font(design::ROW_TITLE)
-                .color(theme.text)
-                .grow(1.0)
-                .min_w(0.0)
-                .single_line()
-                .truncate(),
+            el().size(design::ROW_ICON_WELL, design::ROW_ICON_WELL)
+                .radius(design::ROW_ICON_WELL / 2.0)
+                .fill(theme.overlay_control)
+                .center()
+                .child(icon(glyph, design::ROW_GLYPH).color(glyph_color)),
         )
-        .child(
-            text(value.to_owned())
-                .font(design::SUBTITLE)
-                .color(value_color)
-                .single_line(),
-        )
+        .child(title_stack(title, value, theme))
         .role("button")
         .label(format!("{title}, {value}"))
-        .help(help.to_owned())
-        .help_side(elaris_ui::Side::Right)
         .focusable(true);
     press(row, apply, event)
 }
@@ -671,9 +740,7 @@ fn permission_row<S: 'static>(
         format!("site-permission-{}", kind.key()),
         glyph,
         kind.label(),
-        label,
-        tone,
-        "Click to cycle Default, Allowed and Blocked",
+        (label, tone),
         apply,
         SiteControlEvent::Permission(kind, next(&all, permission)),
     )
@@ -697,9 +764,7 @@ fn autoplay_row<S: 'static>(
         "site-autoplay".to_owned(),
         &icons::AUTOPLAY,
         "Autoplay",
-        &label,
-        tone,
-        "Click to cycle whether this site may start media on its own",
+        (&label, tone),
         apply,
         SiteControlEvent::Autoplay(next(&all, presentation.autoplay)),
     )
@@ -720,9 +785,7 @@ fn force_dark_row<S: 'static>(
         "site-force-dark".to_owned(),
         &icons::CONTRAST,
         "Force dark mode",
-        label,
-        tone,
-        "Click to cycle Default, On and Off for this site",
+        (label, tone),
         apply,
         SiteControlEvent::ForceDark(next(&SiteForceDark::ALL, presentation.force_dark)),
     )
@@ -730,4 +793,86 @@ fn force_dark_row<S: 'static>(
 
 fn separator(theme: &Theme) -> El {
     hairline(theme.overlay_border).key("site-controls-separator")
+}
+
+fn extensions<S: 'static>(
+    theme: &Theme,
+    buttons: &[std::sync::Arc<crate::tab::TabExtensionButton>],
+    apply: Apply<S>,
+) -> El {
+    let tile = |label: &str| {
+        el().size(design::EXTENSION_WIDTH, design::EXTENSION_HEIGHT)
+            .center()
+            .radius(design::INNER_RADIUS)
+            .fill(theme.hover)
+            .hover(theme.press)
+            .press(theme.press)
+            .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
+            .label(label)
+            .help(label)
+            .role("button")
+            .focusable(true)
+    };
+    let mut section = col().w_full().gap(0.0).child(section_title(
+        "site-extensions-heading",
+        "Extensions",
+        theme,
+    ));
+    let mut tiles = row().gap(design::ACTION_GAP);
+    for (index, button) in buttons.iter().enumerate() {
+        let serial = button.serial;
+        let installed = serial == elaris::ladybird::ExtensionButton::INSTALLED;
+        let key = if installed {
+            format!("extension-installed-{index}")
+        } else {
+            format!("extension-{serial}")
+        };
+        let glyph = match &button.icon {
+            Some(icon) => el()
+                .size(design::ACTION_GLYPH, design::ACTION_GLYPH)
+                .pixels(icon),
+            None => text(button.name.chars().next().unwrap_or('?').to_string())
+                .font(design::TITLE)
+                .color(theme.text),
+        };
+        let item = tile(&button.name).key(key.clone()).child(glyph);
+        let item = if installed {
+            item
+        } else {
+            item.on_secondary_press(move |state: &mut S, _, tx| {
+                if cfg!(test) || !elaris_ui::popup_menu_supported() {
+                    apply(
+                        state,
+                        SiteControlEvent::Page(SiteControlsPage::Extension(serial)),
+                        tx,
+                    );
+                    return;
+                }
+                let menu = PopupMenu::new().item(PopupItem::new("remove", "Remove Extension"));
+                tx.popup_menu(menu, key.clone(), move |state: &mut S, picked, tx| {
+                    if picked == Some("remove") {
+                        apply(state, SiteControlEvent::RemoveExtension(serial), tx);
+                    }
+                });
+            })
+        };
+        tiles = tiles.child(if button.enabled {
+            press(item, apply, SiteControlEvent::OpenExtension(serial))
+        } else {
+            item.opacity(theme.disabled_opacity)
+        });
+        if (index + 1).is_multiple_of(design::EXTENSION_COLUMNS) {
+            section = section.child(tiles);
+            tiles = row().gap(design::ACTION_GAP).mt(design::ACTION_GAP);
+        }
+    }
+    section.child(
+        tiles.child(press(
+            tile("Manage extensions")
+                .key("site-extensions-add")
+                .child(icon(&icons::PLUS, design::ROW_GLYPH).color(theme.text)),
+            apply,
+            SiteControlEvent::ManageExtensions,
+        )),
+    )
 }

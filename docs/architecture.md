@@ -38,7 +38,7 @@ flowchart LR
 |---|---|
 | Domain crates (`elaris-core`, `-session`, `-commands`, `-bookmark-import`, `-memory-saver`, `-migrator`, `-updater`) do not depend on Elaris UI or on windowing and graphics crates. | Browser behaviour builds and tests on any host without a window. |
 | Elaris UI crates (`elaris-ui*`) do not depend on a browser crate. | The framework knows nothing about tabs, history or permissions. |
-| Operating-system framework crates (`objc2*`, `wayland_*`, `x11rb`, ...) are used only under `src/platform/` and the engine's graphics code (`src/engine/gpu.rs`, `src/engine/wayland*`). | Shared browser logic reaches the OS through a facade in `src/platform/`. `cfg(target_os)` itself is not counted: a conditional that picks a facade is fine. Known exceptions are listed with a reason in `KNOWN_EXCEPTIONS` in `tools/check_architecture.py`; the check fails on a new one and on a stale one, so the list only shrinks. |
+| Operating-system framework crates (`objc2*`, `wayland_*`, `x11rb`, ...) are used only under `src/platform/` and the engine's graphics code (`src/engine/gpu.rs`, `src/engine/wayland*`). | Shared browser logic reaches the OS through a facade in `src/platform/`. `cfg(target_os)` itself is not counted: a conditional that picks a facade is fine. The check has no application exceptions. |
 
 The crate lists and the platform scopes are tables at the top of the script, so a new crate needs one line.
 
@@ -103,10 +103,14 @@ See the [architecture review, captures and measurements](refinement/README.md).
 | `src/omnibox/editor.rs` | Editing state, scopes, inline completion and selection. |
 | `src/app/history.rs` | Native History search, pagination, mutation acknowledgements and navigation. |
 | `src/storage.rs` and `src/storage/` | Asynchronous history and configuration API, the storage worker and its command protocol, session file access and atomic replacement, and storage regressions. |
+| `src/app/transfer.rs` and `transfer/transit.rs` | The window handoff state machine, then the pages, positions and split state needed for commit and rollback. |
+| `src/platform/desktop_drag.rs` | Window hit testing and placement. The app chooses eligible windows; only the platform layer knows native pointer coordinates. |
+| `src/ui/window.rs` | Assembles chrome and viewport, gathers transient overlays, then decides which foreground panel may host native glass. |
+| `src/ui/spaces/`, `src/ui/profiles/` and `src/ui/components/identity.rs` | The Space creator and editor share draft fields and search menus. Profiles and Spaces resolve the same badge tokens, with separate fallback glyphs. |
+| `src/engine/commands.rs` and `src/engine/updates.rs` | Typed requests, events and bounded retention; the engine handle still enforces ownership. |
 | `src/platform/` | Operating-system integration. Shared facades (default browser, trackpad) select the implementation in `macos/` or `linux/`. |
 | `src/engine/` | The engine thread and everything it owns (see below). |
-| `src/ui/sidebar/drag.rs` and `drag/` | Shared tab drag state transitions, axis-specific drop geometry and behavior tests. |
-| `src/ui/horizontal_tabs/` | Horizontal tab strip, overflow scrolling and navigation toolbar. |
+| `src/ui/sidebar/drag.rs` and `drag/` | Tab drag state transitions, drop geometry and behavior tests. |
 | `src/ui/sidebar/tabs.rs` and `tabs/` | Tab section rendering and sidebar tab context actions. |
 | `src/ui/components/` | Shared controls: icon buttons and rows, menus and popovers, the hover highlight, animated icons, the hairline rule, page building blocks and the grain texture. |
 | `src/ui/icons/` | One module per interface icon, plus the search providers' brand marks. |
@@ -153,12 +157,14 @@ Elaris stores:
   `custom_title`; the key is left out otherwise, and Elaris versions without tab names reject a
   session that has one. Favourites and pinned tabs also save the page they
   were pinned on; older sessions pin them where they were. Every completed split saves its pane
-  indices and divider ratio: the current one in `split`, the others in `parked_splits`. The
-  active tab index also identifies the focused pane. Older sessions restore without a split. Tab
+  indices and divider positions within each row. The visible split goes in `split` and the
+  others in `parked_splits`. Older sessions use one ratio to position the first divider in
+  each row and divide the remaining space evenly. The active tab identifies the focused pane. Tab
   folders save as `folders`, parents before their subfolders: each folder's name, whether it is
   collapsed, the indices of the tabs directly inside, its parent's position in the list, its
   section, and its slot among its parent's entries, which places a folder none of whose tabs came
-  back. The key is left out when a window has no folders. Older sessions restore without folders,
+  back. A folder with a chosen icon or colour also saves `icon` and `color`; a value this build does
+  not know restores as the default. The key is left out when a window has no folders. Older sessions restore without folders,
   and sessions from before nested folders restore as top-level folders. Unreadable folder data is dropped while the
   tabs still restore; a parent that is missing, later in the list, too deep or in another section
   puts the folder at the top level, so cyclic data never loses a tab. Elaris versions without folders
@@ -277,7 +283,7 @@ Pinned, then Regular order. Moving a tab only changes its section and position; 
 existing Ladybird view and page state. A tab entering Favourites or Pinned remembers its current
 page as its pinned page. Closing it follows `[pinned_tabs].close`: by default it switches to a
 neighbour and goes back to the pinned page as a fresh, hibernated page with no history. The other
-resets, and the back arrow, load the pinned page at once, even in the background, as Zen does. Each
+resets, and the U-turn, load the pinned page at once, even in the background, as Zen does. Each
 reset or hibernate first asks the page to unload, as closing a tab does, so only a page with unsaved
 changes prompts. Hibernating from the tab menu, the Task Manager or the shortcut works the same way,
 as Firefox and Zen unload a tab: a tab on screen moves away first, and a tab Ladybird would keep
@@ -287,12 +293,12 @@ in a split moves away with the whole split, which stays together. The close shor
 first only when the press would lose something: the setting closes the tab for good, or it resets a
 tab away from its pinned page. The first press shows a toast, and a second press while the toast is
 up goes ahead. With `other_sites_in_new_tab` (on by default), an address on another site opens in a new tab instead
-of replacing the pinned page. A pinned tab away from its pinned page shows a back arrow at its end,
-active or not, which takes it back. Otherwise the end shows a close button, which favourites and
-pinned tabs get only when the setting really closes them. The horizontal strip shows pinned tabs as
-icons, or as full tabs with `[appearance].horizontal_full_pinned_tabs`; an icon tab away from its
-pinned page widens to hold the back arrow. Favourites stay icons. A hairline divides the strip's
-sections. Elaris UI's sidebar owns the transient drag preview and shared row-to-tile transition, while the browser commits a move only on release or a context-menu action.
+of replacing the pinned page. A pinned tab away from its pinned page (fragments aside, and so is the page the site
+redirects a load of the pinned page to, kept with the pinned page) shows a U-turn at its end, active or not, which only resets it. The action button sits rightmost: a regular tab, or any tab when
+the setting closes, gets a close button. An awake pinned tab gets a "-" that does what the setting
+says, and none when that would do nothing, such as switching away from a tab not on screen or a
+reset alone, which the U-turn already covers. Once the tab hibernates, its button closes it for good
+without waking or resetting it. Favourites never show the U-turn or the "-". Elaris UI's sidebar owns the transient drag preview and shared row-to-tile transition, while the browser commits a move only on release or a context-menu action.
 Any tab can carry a name the user gave it (`src/app/tab_rename.rs`). It shows in place of the
 page's title in the sidebar, the strip, the tab switcher and the window title, while history,
 bookmarks and the session keep the page's own title. The name stays through navigation, reset,
@@ -320,14 +326,19 @@ awake tab whose split holds none of them or else the blank page, sleeps them and
 Duplicate Folder copies the subtree as new tab ids at the originals' addresses, titles, icons and
 pinned pages, deferred like restored session tabs, so no page opens and the active tab stays. A
 split whose panes are all inside the folder is copied as a parked split with the same layout. If
-any tab fails to copy, the copies made so far close and nothing changes. Close Folder and Tabs
-(`src/app/folder_close.rs`) asks every page inside through the same unload check as closing tabs,
-and closes nothing if a page stays or the folder's tabs change meanwhile. Once all agree it takes a
+any tab fails to copy, the copies made so far close and nothing changes. Delete Folder
+(`src/app/folder_close.rs`) removes an empty folder at once. For one with tabs it asks first while
+`general.confirm_folder_delete` is on, then asks every page inside through the same unload check
+as closing tabs, and closes nothing if a page stays or the folder's tabs change meanwhile. Once all agree it takes a
 snapshot as Duplicate Folder does, moves off the closing tabs (keeping an outside pane of a mixed
 split on screen), closes them into Reopen Closed Tab and removes the folder. Undo builds the
 snapshot again with new deferred tabs in the folder's old slot, or at the section's end when its
 parent is gone or too deep, forgets those reopen entries and gives back the ones they pushed out.
-A tab Reopen Closed Tab already brought back is left where it is and not built again; reopen
+The window keeps up to ten close layouts, keyed by the first individual entry of each close.
+The keyboard shortcut and folder toast share one snapshot. Reopening a pane rebinds old IDs
+to new ones in earlier layouts, then checks the surviving split still matches, including Space
+membership, before restoring its rows and dividers. No closed layouts are serialized.
+A tab already brought back is left where it is and not built again; reopen
 entries share a flag that marks this, and Undo matches its own entries by that flag, not by value.
 Two folder closes approved in one poll each get their own toast. It shows the copy of the active tab only while the screen still shows what the close left. Copy
 All Links skips tabs
@@ -337,6 +348,13 @@ recent-tab order filtered to the folder's tabs, and its poll, run beside the tab
 after the hover delay and closes it once the target is no longer valid (folder gone, opened or
 empty), a blocking surface appears, or the folder row's rect moves. Picking a tab goes through the
 usual activate path; showing the panel never touches the engine.
+Customize Folder in a folder's context menu opens a picker (`src/ui/folder_style.rs`) beside
+the sidebar, level with the folder's header, with a small arrow at the header's middle. The arrow
+is placed from the picker's laid-out rect, so it follows the picker when it shifts up near the
+bottom of the window. The picker holds an icon grid and a colour row, two radio groups that apply at once, plus Use Default
+Folder to reset both. Icon and colour are independent. The colour tints only the folder's icon, so
+the default folder keeps its open and close motion and the hover wash stays the same. While the
+picker is open the folder search panel stays closed.
 Split View keeps pane membership separate from tab ownership. A window remembers every split, as
 Zen and Arc do: the current one, and parked ones put away when a new split starts or a split tab
 moves off screen. Showing any tab of a parked split brings the whole split back, parking the one it

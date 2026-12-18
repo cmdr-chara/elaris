@@ -222,8 +222,8 @@ pub(super) fn view(
     };
     let mut body = col()
         .w_full()
-        .px(space::S3)
-        .pb(space::S3)
+        .px(theme::DIALOG_INSET)
+        .pb(theme::DIALOG_INSET)
         .gap(space::S3)
         .child(
             text_input(&active.input, type_::BODY)
@@ -385,8 +385,8 @@ fn multiple_files(
         .child(
             col()
                 .w_full()
-                .px(space::S3)
-                .pb(space::S3)
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(space::S3)
                 .child(files)
                 .child(actions),

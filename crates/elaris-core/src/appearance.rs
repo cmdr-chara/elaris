@@ -101,7 +101,7 @@ impl BackgroundColor {
     /// Parses `#rrggbb`. A grey comes back with hue 0.
     pub fn from_hex(code: &str) -> Option<Self> {
         let digits = code.strip_prefix('#')?;
-        if digits.len() != 6 || !digits.is_ascii() {
+        if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return None;
         }
         let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
@@ -209,6 +209,7 @@ mod tests {
         assert_eq!(BackgroundColor::from_hex("#808080").unwrap().saturation, 0);
         assert_eq!(BackgroundColor::from_hex("3366ff"), None);
         assert_eq!(BackgroundColor::from_hex("#33é6ff"), None);
+        assert_eq!(BackgroundColor::from_hex("#+f+0+0"), None);
     }
 
     #[test]

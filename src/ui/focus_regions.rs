@@ -50,12 +50,10 @@ fn regions(state: &AppState) -> Vec<(Region, String)> {
     if !state.toolbar_hidden() {
         regions.push((Region::Toolbar, TOOLBAR_ENTRY.to_owned()));
     }
-    if let Some(tab) = state.browser.active_tab() {
-        if state.horizontal_tabs() {
-            regions.push((Region::Tabs, super::horizontal_tabs::key(tab.id())));
-        } else if !state.sidebar.collapsed {
-            regions.push((Region::Tabs, format!("tab-{}", tab.id().raw())));
-        }
+    if let Some(tab) = state.browser.active_tab()
+        && !state.sidebar.collapsed
+    {
+        regions.push((Region::Tabs, format!("tab-{}", tab.id().raw())));
     }
     regions.push((
         Region::Page,
@@ -70,7 +68,6 @@ fn classify(state: &AppState, key: &str) -> Region {
     if key == super::viewport::page_focus_key(&state.browser) {
         Region::Page
     } else if key.starts_with("tab-")
-        || key.starts_with("horizontal-tab-")
         || key.starts_with("favourite-")
         || key == "omnibox-launcher"
         || key == "new-tab"

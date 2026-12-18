@@ -9,10 +9,8 @@ use crate::ui::components::hover_highlight;
 use crate::ui::theme::Theme;
 use elaris_ui::{El, MotionSource, Phase, el};
 
-/// A divider between two panes. Live ones resize on drag and turn their notch to the accent
-/// while the pointer is over them.
-pub(super) fn divider(state: &AppState, live: bool, theme: &Theme) -> El {
-    notch(state, "split-divider".to_owned(), live, theme)
+pub(super) fn preview_divider(state: &AppState, theme: &Theme) -> El {
+    notch(state, "split-divider".to_owned(), false, theme)
 }
 
 fn notch(state: &AppState, key: String, live: bool, theme: &Theme) -> El {
@@ -46,52 +44,23 @@ fn notch(state: &AppState, key: String, live: bool, theme: &Theme) -> El {
         })
 }
 
-pub(super) fn live_divider(state: &AppState, theme: &Theme) -> El {
-    divider(state, true, theme).on_drag(|state: &mut AppState, drag, tx| {
+pub(super) fn live_divider(state: &AppState, key: String, index: usize, theme: &Theme) -> El {
+    notch(state, key, true, theme).on_drag(move |state: &mut AppState, drag, tx| {
         if drag.phase == Phase::Down {
             if drag.clicks == 2 {
                 state.browser.even_split();
                 tx.animated();
             }
-            if let Some(split) = state.browser.displayed_split() {
-                drag.data = split::widths(state.browser.content_width(), split.ratio)[0];
+            if let Some(split) = state.browser.displayed_split()
+                && let Some(start) = split.divider_position(state.browser.content_width(), index)
+            {
+                drag.data = start;
             }
         } else if !drag.cancelled() && drag.clicks < 2 {
-            if state.browser.resize_split(drag.data + drag.dx) {
+            if state.browser.resize_split(index, drag.data + drag.dx) {
                 haptics::play(Haptic::Snap);
             }
             tx.instant();
         }
     })
-}
-
-pub(super) fn grid_divider(state: &AppState, row: usize, columns: usize, theme: &Theme) -> El {
-    notch(state, format!("split-grid-divider-{row}"), true, theme).on_drag(
-        move |state: &mut AppState, drag, tx| {
-            if drag.phase == Phase::Down && drag.clicks == 2 {
-                state.browser.even_split();
-                tx.animated();
-            }
-            let available =
-                (state.browser.content_width() - split::DIVIDER * (columns - 1) as f32).max(1.0);
-            let Some(split) = &mut state.browser.split else {
-                return;
-            };
-            if drag.phase == Phase::Down {
-                drag.data = split::grid_first_share(columns, split.ratio);
-            } else if !drag.cancelled() && drag.clicks < 2 {
-                let share = drag.data + drag.dx / available;
-                let equal = 1.0 / columns as f32;
-                let ratio = (share - equal + 0.5).clamp(0.0, 1.0);
-                if ratio != split.ratio {
-                    if matches!(ratio, 0.0 | 1.0) {
-                        haptics::play(Haptic::Snap);
-                    }
-                    split.ratio = ratio;
-                    state.browser.mark_session_changed();
-                }
-                tx.instant();
-            }
-        },
-    )
 }

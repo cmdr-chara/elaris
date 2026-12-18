@@ -1,0 +1,10 @@
+name = "Forest"
+description = "Deep evergreen, calm and low-contrast."
+mode = "dark"
+accent = "green"
+background = "#17372a"
+gradient_to = "#0a1a13"
+background_strength = 90
+glass = true
+tint = 25
+grain = 10

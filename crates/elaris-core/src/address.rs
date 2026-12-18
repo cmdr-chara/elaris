@@ -203,9 +203,14 @@ pub fn destination_for_input(input: &str) -> Result<Destination, &'static str> {
         };
     }
 
+    // Absolute paths can contain spaces. Keep them local rather than searching for them.
+    if input.starts_with('/') {
+        return Ok(Destination::Url(file_url(Path::new(input))));
+    }
+
     // A dot by itself is not enough to identify a hostname: search terms such as
-    // "speedometer 3.1" contain dots too. Without an explicit scheme, whitespace
-    // makes the input a query.
+    // "speedometer 3.1" contain dots too. Otherwise, whitespace makes the input
+    // a query.
     if input.chars().any(char::is_whitespace) {
         return Ok(Destination::Search(input.to_owned()));
     }
@@ -213,9 +218,6 @@ pub fn destination_for_input(input: &str) -> Result<Destination, &'static str> {
     let lowercase = input.to_ascii_lowercase();
     if lowercase.starts_with("about:") || lowercase.starts_with("data:") {
         return Ok(Destination::Url(input.to_owned()));
-    }
-    if input.starts_with('/') {
-        return Ok(Destination::Url(file_url(Path::new(input))));
     }
 
     let host = host_for_address(input);
@@ -361,6 +363,14 @@ mod tests {
         assert_eq!(
             file_url(Path::new("/tmp/100% # café?.html")),
             "file:///tmp/100%25%20%23%20caf%C3%A9%3F.html"
+        );
+    }
+
+    #[test]
+    fn absolute_paths_with_spaces_are_not_searches() {
+        assert_eq!(
+            url_for_address("/tmp/My Notes #1.html").as_deref(),
+            Ok("file:///tmp/My%20Notes%20%231.html")
         );
     }
 

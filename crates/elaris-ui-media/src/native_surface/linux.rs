@@ -1,7 +1,7 @@
 //! Dmabufs from another process, read on Rune's Vulkan device.
 //!
-//! The producer renders BGRA8 frames (`DRM_FORMAT_ARGB8888`) into single-plane, linear
-//! (`DRM_FORMAT_MOD_LINEAR`) dmabufs on the GPU at [`import_target`]'s render node, and finishes
+//! The producer renders BGRA8 frames (`DRM_FORMAT_ARGB8888`) into single-plane
+//! linear or tiled dmabufs on the GPU at [`import_target`]'s render node, and finishes
 //! writing a frame before it pushes it. Rune imports each buffer once and copies a pushed frame
 //! into a texture of its own the first time it draws it, then draws that copy as often as it
 //! needs, in every window on the same device. Once the GPU has finished the copy, a thread of the
@@ -50,8 +50,8 @@ fn vk_access(access: AccessMask) -> ash::vk::AccessFlags {
 
 /// `DRM_FORMAT_ARGB8888`: B, G, R, A bytes in memory, the one format Rune imports.
 pub const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
-/// `DRM_FORMAT_MOD_LINEAR`, the one layout Rune imports.
 pub const DRM_FORMAT_MOD_LINEAR: u64 = 0;
+const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 
 /// How many imported buffers an importer keeps, and how many of their bytes: a producer cycles a
 /// few buffers per stream.
@@ -77,25 +77,32 @@ pub struct DmabufPlane {
 pub struct DmabufBuffer {
     plane: DmabufPlane,
     size: [u32; 2],
+    copy_size: [u32; 2],
+    bytes: u64,
 }
 
 impl DmabufBuffer {
-    /// A `size` (width, height) buffer of DRM format `fourcc` in `plane`. Only
-    /// [`DRM_FORMAT_ARGB8888`] with [`DRM_FORMAT_MOD_LINEAR`] imports; rows must hold the width and
-    /// the file the whole plane.
-    #[allow(unsafe_code)]
     pub fn new(plane: DmabufPlane, size: [u32; 2], fourcc: u32) -> Result<Self, String> {
+        Self::new_cropped(plane, size, fourcc, size)
+    }
+
+    /// Import the whole allocation and copy only its top-left `copy_size` pixels.
+    #[allow(unsafe_code)]
+    pub fn new_cropped(plane: DmabufPlane, size: [u32; 2], fourcc: u32, copy_size: [u32; 2]) -> Result<Self, String> {
         let [width, height] = size;
         if fourcc != DRM_FORMAT_ARGB8888 {
             return Err(format!("dmabuf format {fourcc:#x} isn't ARGB8888"));
         }
-        if plane.modifier != DRM_FORMAT_MOD_LINEAR {
-            return Err(format!("dmabuf modifier {:#x} isn't linear", plane.modifier));
+        if plane.modifier == DRM_FORMAT_MOD_INVALID || plane.stride == 0 {
+            return Err("invalid dmabuf modifier or stride".into());
         }
         if width == 0 || height == 0 || width > 16384 || height > 16384 {
             return Err("dmabuf size must be 1..16384".into());
         }
-        if u64::from(plane.stride) < u64::from(width) * 4 {
+        if copy_size.contains(&0) || copy_size[0] > width || copy_size[1] > height {
+            return Err("invalid dmabuf copy size".into());
+        }
+        if plane.modifier == DRM_FORMAT_MOD_LINEAR && plane.stride < width * 4 {
             return Err(format!("dmabuf rows of {} bytes can't hold {width} pixels", plane.stride));
         }
         // SAFETY: lseek on a descriptor this owns; a dmabuf's end is its size.
@@ -103,14 +110,13 @@ impl DmabufBuffer {
         // SAFETY: as above, back to the start.
         unsafe { libc::lseek(plane.fd.as_raw_fd(), 0, libc::SEEK_SET) };
         let needed = u64::from(plane.offset) + u64::from(plane.stride) * u64::from(height);
-        if len < 0 || (len as u64) < needed {
+        if len <= i64::from(plane.offset) {
+            return Err("dmabuf offset outside allocation".into());
+        }
+        if plane.modifier == DRM_FORMAT_MOD_LINEAR && (len as u64) < needed {
             return Err(format!("dmabuf of {len} bytes can't hold {needed}"));
         }
-        Ok(Self { plane, size })
-    }
-
-    fn bytes(&self) -> u64 {
-        u64::from(self.plane.stride) * u64::from(self.size[1])
+        Ok(Self { plane, size, copy_size, bytes: len as u64 })
     }
 }
 
@@ -181,8 +187,8 @@ impl Dmabuf {
         self
     }
 
-    pub(crate) fn size(&self) -> [u32; 2] {
-        self.buffer.size
+    pub(crate) fn copy_size(&self) -> [u32; 2] {
+        self.buffer.copy_size
     }
 
     /// Moves to `Told`, handing back the callback if one waited.
@@ -260,7 +266,7 @@ pub(crate) fn import(
     max_texture_dimension_2d: u32,
     batch: bool,
 ) -> Result<([wgpu::Texture; 2], bool), String> {
-    let result = if frame.size().iter().any(|v| *v > max_texture_dimension_2d) {
+    let result = if frame.buffer.size.iter().any(|v| *v > max_texture_dimension_2d) {
         Err("video dimensions exceed this GPU device's texture limit".into())
     } else {
         match slot {
@@ -306,6 +312,7 @@ pub(crate) struct Importer {
     /// Whether `VK_EXT_queue_family_foreign` is enabled on `device` or we fall back to
     /// `VK_QUEUE_FAMILY_EXTERNAL` + a global memory barrier.
     external_queue_family: ExternalQueueFamily,
+    modifiers: Vec<u64>,
     opened: Vec<(Weak<DmabufBuffer>, wgpu::Texture)>,
     /// Per-surface pool of owned copy targets, sized lazily up to `COPY_SLOTS`.
     copies: Vec<CopyPool>,
@@ -338,11 +345,37 @@ impl Importer {
         if !device.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF) {
             return Err("this GPU device doesn't import dmabufs".into());
         }
-        let (queue_family_index, external_queue_family) = {
+        let (queue_family_index, external_queue_family, modifiers) = {
             // SAFETY: only queries immutable Vulkan queue-family and enabled-extension metadata.
             let hal = unsafe { device.as_hal::<Vulkan>() }.ok_or("dmabufs need wgpu's Vulkan backend")?;
             let has_foreign = hal.enabled_device_extensions().contains(&ash::ext::queue_family_foreign::NAME);
-            (hal.queue_family_index(), ExternalQueueFamily::from_extension_support(has_foreign))
+            use ash::vk;
+            let query = |list: &mut vk::DrmFormatModifierPropertiesListEXT<'_>| {
+                let mut properties = vk::FormatProperties2::default().push_next(list);
+                // SAFETY: the live device supports DRM modifiers. The list either asks for
+                // the count or borrows a writable slice of that length.
+                unsafe {
+                    hal.shared_instance().raw_instance().get_physical_device_format_properties2(
+                        hal.raw_physical_device(),
+                        vk::Format::B8G8R8A8_UNORM,
+                        &mut properties,
+                    );
+                }
+            };
+            let mut list = vk::DrmFormatModifierPropertiesListEXT::default();
+            query(&mut list);
+            let mut entries =
+                vec![vk::DrmFormatModifierPropertiesEXT::default(); list.drm_format_modifier_count as usize];
+            query(&mut vk::DrmFormatModifierPropertiesListEXT::default().drm_format_modifier_properties(&mut entries));
+            let modifiers = entries
+                .into_iter()
+                .filter(|entry| {
+                    entry.drm_format_modifier_plane_count == 1
+                        && entry.drm_format_modifier_tiling_features.contains(vk::FormatFeatureFlags::TRANSFER_SRC)
+                })
+                .map(|entry| entry.drm_format_modifier)
+                .collect();
+            (hal.queue_family_index(), ExternalQueueFamily::from_extension_support(has_foreign), modifiers)
         };
         let reads = ReadWorker::spawn_device("rune-dmabuf-read", device.clone(), READ_TIMEOUT)
             .map_err(|e| format!("start the dmabuf read thread: {e}"))?;
@@ -351,6 +384,7 @@ impl Importer {
             device: device.clone(),
             queue_family_index,
             external_queue_family,
+            modifiers,
             opened: Vec::new(),
             copies: Vec::new(),
             pending_copy: None,
@@ -569,8 +603,8 @@ impl Importer {
         buffer: &Arc<DmabufBuffer>,
     ) -> Result<(wgpu::Texture, Option<Arc<()>>), String> {
         let source = self.source(buffer)?;
-        let (texture, lease) = self.acquire_copy(surface, buffer.size);
-        let size = wgpu::Extent3d { width: buffer.size[0], height: buffer.size[1], depth_or_array_layers: 1 };
+        let (texture, lease) = self.acquire_copy(surface, buffer.copy_size);
+        let size = wgpu::Extent3d { width: buffer.copy_size[0], height: buffer.copy_size[1], depth_or_array_layers: 1 };
         let encoder = self.pending_copy.get_or_insert_with(|| {
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("dmabuf copy") })
         });
@@ -603,12 +637,15 @@ impl Importer {
             view_formats: Vec::new(),
         };
         let plane = &buffer.plane;
+        if !self.modifiers.contains(&plane.modifier) {
+            return Err(format!("unsupported single-plane ARGB8888 dmabuf modifier {:#x}", plane.modifier));
+        }
         let fd = plane.fd.try_clone().map_err(|e| format!("dup dmabuf: {e}"))?;
         // SAFETY: only the raw device is borrowed, for the import.
         let hal = unsafe { self.device.as_hal::<Vulkan>() }.ok_or("dmabufs need wgpu's Vulkan backend")?;
-        // SAFETY: `fd` is a linear single-plane ARGB8888 dmabuf of `width` × `height` whose rows,
-        // offset and length `DmabufBuffer::new` checked; the device has
-        // `VULKAN_EXTERNAL_MEMORY_DMA_BUF` (`Importer::new`).
+        // SAFETY: the producer supplies the allocation's exact layout. The device supports
+        // single-plane ARGB8888 transfers with this modifier. Linear bounds were checked
+        // at construction. Tiled layout validation belongs to the Vulkan driver.
         let raw = unsafe {
             hal.texture_from_dmabuf_fd(fd, &hal_desc, plane.modifier, u64::from(plane.stride), u64::from(plane.offset))
         }
@@ -623,7 +660,7 @@ impl Importer {
         let texture = unsafe { self.device.create_texture_from_hal::<Vulkan>(raw, &desc, wgpu::TextureUses::COPY_SRC) };
         self.opened.push((Arc::downgrade(buffer), texture.clone()));
         let bytes = |opened: &[(Weak<DmabufBuffer>, wgpu::Texture)]| {
-            opened.iter().filter_map(|(b, _)| b.upgrade()).map(|b| b.bytes()).sum::<u64>()
+            opened.iter().filter_map(|(b, _)| b.upgrade()).map(|b| b.bytes).fold(0, u64::saturating_add)
         };
         while self.opened.len() > OPENED || (self.opened.len() > 1 && bytes(&self.opened) > OPENED_BYTES) {
             self.opened.remove(0);
@@ -753,5 +790,46 @@ impl NativeSurface {
             };
             self.push_bytes(opaque, 0).expect("a 1x1 BGRA frame is valid");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plane(modifier: u64, stride: u32, offset: u32) -> DmabufPlane {
+        DmabufPlane {
+            fd: std::fs::File::open(std::env::current_exe().unwrap()).unwrap().into(),
+            offset,
+            stride,
+            modifier,
+        }
+    }
+
+    #[test]
+    fn tiled_import_keeps_the_allocation_and_copies_only_the_frame() {
+        let buffer = DmabufBuffer::new_cropped(plane(1, 64, 0), [32, 32], DRM_FORMAT_ARGB8888, [12, 16]).unwrap();
+        assert_eq!(buffer.size, [32, 32]);
+        assert_eq!(Dmabuf::new(Arc::new(buffer)).copy_size(), [12, 16]);
+    }
+
+    #[test]
+    fn validates_the_plane_and_crop_before_import() {
+        for copy in [[0, 1], [1, 0], [33, 1], [1, 33]] {
+            assert!(DmabufBuffer::new_cropped(plane(1, 128, 0), [32, 32], DRM_FORMAT_ARGB8888, copy).is_err());
+        }
+        for p in [
+            plane(1, 0, 0),
+            plane(1, 128, u32::MAX),
+            plane(DRM_FORMAT_MOD_INVALID, 128, 0),
+            plane(0, 127, 0),
+            plane(0, u32::MAX, 0),
+        ] {
+            assert!(DmabufBuffer::new(p, [32, 32], DRM_FORMAT_ARGB8888).is_err());
+        }
+        assert!(DmabufBuffer::new(plane(1, 128, 0), [32, 32], 0).is_err());
+        assert!(DmabufBuffer::new(plane(1, 128, 0), [32, 16385], DRM_FORMAT_ARGB8888).is_err());
+        let linear = DmabufBuffer::new(plane(0, 128, 0), [32, 32], DRM_FORMAT_ARGB8888).unwrap();
+        assert_eq!(linear.copy_size, linear.size);
     }
 }

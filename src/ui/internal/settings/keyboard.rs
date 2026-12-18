@@ -10,7 +10,7 @@ use elaris_ui_kit::{Button, ButtonVariant};
 use crate::app::AppState;
 use crate::shortcuts::{self, Conflict, Shortcut};
 use crate::ui::components::controls;
-use crate::ui::components::widgets::{row_title, rows, setting_with, text_field};
+use crate::ui::components::widgets::{row_title, setting_with};
 use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
@@ -100,17 +100,16 @@ fn overview(cx: &PageContext, conflicts: &[Conflict]) -> El {
         .disabled(cx.state.settings.keybindings.is_empty())
         .on_press(|state: &mut AppState| state.reset_all_shortcuts())
         .build(&cx.kit);
-    let filter = text_field(
-        theme,
+    let filter = super::row::filter(
+        cx,
         &cx.state.shortcut_filter,
         "shortcut-filter",
         "Filter shortcuts",
-        "Filter shortcuts",
         |state| &mut state.shortcut_filter,
-        |_, _| {},
+        |state, _| state.shortcut_filter.clear(),
     );
     // The page title already says what this is, so the overview needs no heading of its own.
-    rows(
+    super::settings_rows(
         theme,
         [setting_with(cx, "Change a shortcut", detail, reset), filter],
     )

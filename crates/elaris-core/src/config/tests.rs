@@ -11,8 +11,8 @@ use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use crate::keybindings::Chord;
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
-    AddressBarPosition, ContentBlockList, DownloadDirectory, NewTabPosition, PageStyle,
-    PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode, TabLayout,
+    AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, NewTabPosition,
+    PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark, StartupMode,
     Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 
@@ -20,32 +20,20 @@ use super::write::NEXT_TEMP_FILE;
 use super::*;
 
 #[test]
-fn tab_layout_defaults_to_vertical_and_round_trips() {
-    let directory = std::env::temp_dir().join(format!(
-        "elaris-config-tab-layout-{}-{}",
-        std::process::id(),
-        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
-    ));
-    let path = directory.join("config.toml");
-    assert_eq!(parse("").unwrap().settings.tab_layout, TabLayout::Vertical);
-    for layout in [TabLayout::Horizontal, TabLayout::Vertical] {
-        write_change(&path, &SettingsChange::TabLayout(layout)).unwrap();
-        assert_eq!(
-            parse(&fs::read_to_string(&path).unwrap())
-                .unwrap()
-                .settings
-                .tab_layout,
-            layout
-        );
-    }
-    let invalid = parse("[appearance]\ntab_layout = 'diagonal'").unwrap();
-    assert_eq!(invalid.settings.tab_layout, TabLayout::Vertical);
-    assert_eq!(invalid.issues.len(), 1);
-    fs::remove_dir_all(directory).unwrap();
+fn keys_of_the_removed_horizontal_layout_load_without_issues() {
+    let parsed = parse(
+        "[appearance]\ntab_layout = 'horizontal'\ncompact_tabs = true\nopen_tab_on_startup = true\n\
+         show_tab_strip_when_empty = true\nhorizontal_address_bar_full_width = false\n\
+         horizontal_full_pinned_tabs = true\nbookmarks_bar = false\naddress_bar = 'toolbar'\n\
+         [keybindings]\ntoggle_bookmarks_bar = 'mod+shift+b'\n",
+    )
+    .unwrap();
+    assert!(parsed.issues.is_empty(), "{:?}", parsed.issues);
+    assert_eq!(parsed.settings.address_bar, AddressBarPosition::Toolbar);
 }
 
 #[test]
-fn address_bar_and_compact_tabs_default_and_round_trip() {
+fn address_bar_defaults_and_round_trips() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-address-bar-{}-{}",
         std::process::id(),
@@ -54,20 +42,11 @@ fn address_bar_and_compact_tabs_default_and_round_trip() {
     let path = directory.join("config.toml");
     let defaults = parse("").unwrap().settings;
     assert_eq!(defaults.address_bar, AddressBarPosition::Sidebar);
-    assert!(!defaults.compact_tabs);
     assert!(defaults.collapsed_toolbar);
-    assert!(!defaults.open_tab_on_startup);
-    assert!(defaults.horizontal_address_bar_full_width);
-    assert!(!defaults.horizontal_full_pinned_tabs);
-    for position in [AddressBarPosition::Toolbar, AddressBarPosition::Sidebar] {
+    for position in AddressBarPosition::ALL {
         write_change(&path, &SettingsChange::AddressBar(position)).unwrap();
         let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
         assert_eq!(settings.address_bar, position);
-    }
-    for compact in [true, false] {
-        write_change(&path, &SettingsChange::CompactTabs(compact)).unwrap();
-        let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
-        assert_eq!(settings.compact_tabs, compact);
     }
     assert_eq!(defaults.font, "Inter");
     for font in ["IBM Plex Sans, sans-serif", "Inter"] {
@@ -79,25 +58,6 @@ fn address_bar_and_compact_tabs_default_and_round_trip() {
         write_change(&path, &SettingsChange::CollapsedToolbar(kept)).unwrap();
         let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
         assert_eq!(settings.collapsed_toolbar, kept);
-    }
-    for enabled in [false, true] {
-        write_change(&path, &SettingsChange::OpenTabOnStartup(enabled)).unwrap();
-        let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
-        assert_eq!(settings.open_tab_on_startup, enabled);
-    }
-    for full_width in [false, true] {
-        write_change(
-            &path,
-            &SettingsChange::HorizontalAddressBarFullWidth(full_width),
-        )
-        .unwrap();
-        let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
-        assert_eq!(settings.horizontal_address_bar_full_width, full_width);
-    }
-    for full in [true, false] {
-        write_change(&path, &SettingsChange::HorizontalFullPinnedTabs(full)).unwrap();
-        let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
-        assert_eq!(settings.horizontal_full_pinned_tabs, full);
     }
     let invalid = parse("[appearance]\naddress_bar = 'bottom'").unwrap();
     assert_eq!(invalid.settings.address_bar, AddressBarPosition::Sidebar);
@@ -204,6 +164,29 @@ fn dock_tag_defaults_to_visible_and_round_trips() {
     }
     let invalid = parse("[macos]\nshow_dock_tag = \"yes\"").unwrap();
     assert!(invalid.settings.show_dock_tag);
+    assert_eq!(invalid.issues.len(), 1);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn compact_toolbar_style_defaults_to_docked_and_round_trips() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-compact-toolbar-style-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    let style = |text: &str| parse(text).unwrap().settings.compact_toolbar_style;
+    assert_eq!(style(""), CompactToolbarStyle::Docked);
+    for expected in [CompactToolbarStyle::Floating, CompactToolbarStyle::Docked] {
+        write_change(&path, &SettingsChange::CompactToolbarStyle(expected)).unwrap();
+        assert_eq!(style(&fs::read_to_string(&path).unwrap()), expected);
+    }
+    let invalid = parse("[appearance]\ncompact_toolbar_style = 'glass'").unwrap();
+    assert_eq!(
+        invalid.settings.compact_toolbar_style,
+        CompactToolbarStyle::Docked
+    );
     assert_eq!(invalid.issues.len(), 1);
     fs::remove_dir_all(directory).unwrap();
 }
@@ -451,28 +434,6 @@ fn spacers_repeat_but_merge_side_by_side() {
 }
 
 #[test]
-fn bookmarks_bar_defaults_to_shown_and_round_trips() {
-    let directory = std::env::temp_dir().join(format!(
-        "elaris-config-bookmarks-bar-{}-{}",
-        std::process::id(),
-        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
-    ));
-    let path = directory.join("config.toml");
-    assert!(parse("").unwrap().settings.bookmarks_bar);
-    for shown in [false, true] {
-        write_change(&path, &SettingsChange::BookmarksBar(shown)).unwrap();
-        assert_eq!(
-            parse(&fs::read_to_string(&path).unwrap())
-                .unwrap()
-                .settings
-                .bookmarks_bar,
-            shown
-        );
-    }
-    fs::remove_dir_all(directory).unwrap();
-}
-
-#[test]
 fn sidebar_width_and_collapsed_round_trip() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-sidebar-{}-{}",
@@ -483,11 +444,14 @@ fn sidebar_width_and_collapsed_round_trip() {
     let defaults = parse("").unwrap().settings;
     assert_eq!(defaults.sidebar_width, None);
     assert!(!defaults.sidebar_collapsed);
+    assert!(!defaults.feedback_bar_dismissed);
     write_change(&path, &SettingsChange::SidebarWidth(312)).unwrap();
     write_change(&path, &SettingsChange::SidebarCollapsed(true)).unwrap();
+    write_change(&path, &SettingsChange::FeedbackBarDismissed(true)).unwrap();
     let settings = parse(&fs::read_to_string(&path).unwrap()).unwrap().settings;
     assert_eq!(settings.sidebar_width, Some(312));
     assert!(settings.sidebar_collapsed);
+    assert!(settings.feedback_bar_dismissed);
     let invalid = parse("[appearance]\nsidebar_width = -4").unwrap();
     assert_eq!(invalid.settings.sidebar_width, None);
     assert_eq!(invalid.issues.len(), 1);
@@ -1377,6 +1341,37 @@ fn update_preferences_have_independent_defaults_and_round_trip() {
 }
 
 #[test]
+fn asking_before_deleting_a_folder_defaults_on_and_round_trips() {
+    let directory = std::env::temp_dir().join(format!(
+        "elaris-config-folder-delete-{}-{}",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let path = directory.join("config.toml");
+    assert!(
+        load_or_create(&path)
+            .unwrap()
+            .settings
+            .confirm_folder_delete
+    );
+    write_change(&path, &SettingsChange::ConfirmFolderDelete(false)).unwrap();
+    assert!(
+        !load_or_create(&path)
+            .unwrap()
+            .settings
+            .confirm_folder_delete
+    );
+    write_change(&path, &SettingsChange::ConfirmFolderDelete(true)).unwrap();
+    assert!(
+        load_or_create(&path)
+            .unwrap()
+            .settings
+            .confirm_folder_delete
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn legacy_config_is_only_upgraded_when_saved() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-migrate-{}-{}",
@@ -1392,7 +1387,7 @@ fn legacy_config_is_only_upgraded_when_saved() {
     assert!(!before.settings.confirm_quit);
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
 
-    write_change(&path, &SettingsChange::TabLayout(TabLayout::Horizontal)).unwrap();
+    write_change(&path, &SettingsChange::ConfirmFolderDelete(false)).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
     assert!(saved.contains("[elaris_schema]\nconfig_version = 1"));
     for line in original.lines() {
@@ -1400,7 +1395,7 @@ fn legacy_config_is_only_upgraded_when_saved() {
     }
     let after = load_or_create(&path).unwrap();
     assert!(!after.settings.confirm_quit);
-    assert_eq!(after.settings.tab_layout, TabLayout::Horizontal);
+    assert!(!after.settings.confirm_folder_delete);
     fs::remove_dir_all(directory).unwrap();
 }
 
@@ -1427,4 +1422,23 @@ fn malformed_and_future_config_are_not_overwritten_even_on_reset() {
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
     }
     fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn space_heading_defaults_on_and_can_be_hidden_across_launches() {
+    let path = std::env::temp_dir().join(format!(
+        "elaris-config-space-heading-{}-{}.toml",
+        std::process::id(),
+        NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&path, "[appearance]\n").unwrap();
+    assert!(load_or_create(&path).unwrap().settings.show_space_name);
+    for visible in [false, true] {
+        write_change(&path, &SettingsChange::ShowSpaceName(visible)).unwrap();
+        assert_eq!(
+            load_or_create(&path).unwrap().settings.show_space_name,
+            visible
+        );
+    }
+    fs::remove_file(path).unwrap();
 }

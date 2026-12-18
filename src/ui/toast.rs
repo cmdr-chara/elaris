@@ -5,7 +5,7 @@
 //! back.
 
 use elaris_ui::tok::type_;
-use elaris_ui::{El, Spring, Transition, el, icon, row, text};
+use elaris_ui::{El, Spring, Transition, col, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::tab::TabId;
@@ -33,19 +33,36 @@ pub(crate) fn view(
         theme::TOAST_STACK
     };
     let max_width = (window_width - theme::TOAST_INSET * 2.0).max(0.0);
-    let width = toasts
-        .shown
-        .iter()
-        .map(|shown| toast_width(shown, max_width))
-        .fold(theme::TOAST_WIDTH, f32::max);
+    // Match card sizes so older notices only peek out above the newest.
+    let mut width = theme::TOAST_WIDTH;
+    let mut height = theme::TOAST_HEIGHT;
+    for shown in &toasts.shown {
+        let toast = &shown.toast;
+        if toast.detail.is_some() {
+            height = theme::TOAST_DETAIL_HEIGHT;
+            width = theme::TOAST_WIDE_WIDTH;
+            break;
+        }
+        if toast.action.is_some() {
+            width = theme::TOAST_WIDE_WIDTH;
+        }
+        let icon = if toast.icon.is_some() {
+            theme::TOAST_ICON + theme::TOAST_GAP
+        } else {
+            0.0
+        };
+        let text = toast.message.chars().count() as f32 * type_::BODY.size * 0.56;
+        width = width.max(text + icon + 2.0 * theme::TOAST_PAD_X);
+    }
+    let width = width.min(theme::TOAST_WIDE_WIDTH).min(max_width);
     let mut stack = el()
         .key("toasts")
         .w(width)
-        .h(stack_height(count, toasts.held()))
+        .h(stack_height(count, toasts.held(), height))
         .pin(
-            Some((window_width - width) / 2.0),
             None,
             None,
+            Some(theme::TOAST_INSET),
             Some(theme::TOAST_INSET),
         )
         .token_motion(spring)
@@ -66,51 +83,35 @@ pub(crate) fn view(
             .switch_to
             .filter(|tab| state.browser.tab(*tab).is_some());
         let held = toasts.held();
-        stack = stack.child(card(shown, target, depth, held, theme, reduced_motion));
+        stack = stack.child(card(
+            shown,
+            target,
+            depth,
+            held,
+            height,
+            theme,
+            reduced_motion,
+        ));
     }
     Some(stack)
 }
 
-/// Estimates the message's single-line width so long notices can grow beyond the default width.
-fn toast_width(shown: &Shown, max_width: f32) -> f32 {
-    let toast = &shown.toast;
-    let message_width = toast.message.chars().count() as f32 * type_::BODY.size * 0.55;
-    let detail_width = toast.detail.as_ref().map_or(0.0, |detail| {
-        detail.chars().count() as f32 * type_::LABEL.size * 0.55 + theme::TOAST_GAP
-    });
-    let action_width = toast.action.as_ref().map_or(0.0, |action| {
-        action.label.chars().count() as f32 * type_::LABEL.size * 0.6 + 24.0 + theme::TOAST_GAP
-    });
-    let icon_width = if toast.icon.is_some() {
-        theme::TOAST_ICON + theme::TOAST_GAP
-    } else {
-        0.0
-    };
-    (message_width + detail_width + action_width + icon_width + theme::TOAST_PAD_X * 2.0)
-        .max(theme::TOAST_WIDTH)
-        .min(max_width)
-}
-
 /// The stack's height: a column of toasts when hovered, else the newest with the rest peeking.
-fn stack_height(count: usize, hovered: bool) -> f32 {
+fn stack_height(count: usize, hovered: bool, height: f32) -> f32 {
     let shown = count.min(COLLAPSED_SHOWN) as f32;
     if hovered {
-        count as f32 * theme::TOAST_HEIGHT + (count - 1) as f32 * theme::TOAST_GAP
+        count as f32 * height + (count - 1) as f32 * theme::TOAST_GAP
     } else {
-        theme::TOAST_HEIGHT + (shown - 1.0) * theme::TOAST_PEEK
+        height + (shown - 1.0) * theme::TOAST_PEEK
     }
 }
 
 /// Where a toast sits by its depth (0 is the newest): its height above the stack's bottom, its
 /// scale and its opacity. A hovered stack spreads them out at full size; a collapsed one stacks
 /// them, fading out those deeper than it shows so they never pile up on the deepest.
-fn placement(depth: usize, hovered: bool) -> (f32, f32, f32) {
+fn placement(depth: usize, hovered: bool, height: f32) -> (f32, f32, f32) {
     if hovered {
-        return (
-            depth as f32 * (theme::TOAST_HEIGHT + theme::TOAST_GAP),
-            1.0,
-            1.0,
-        );
+        return (depth as f32 * (height + theme::TOAST_GAP), 1.0, 1.0);
     }
     let step = depth.min(COLLAPSED_SHOWN - 1) as f32;
     let opacity = if depth < COLLAPSED_SHOWN {
@@ -130,6 +131,7 @@ fn card(
     target: Option<TabId>,
     depth: usize,
     held: bool,
+    height: f32,
     theme: &Theme,
     reduced_motion: bool,
 ) -> El {
@@ -137,12 +139,12 @@ fn card(
     let toast = &shown.toast;
     // An action such as Undo never fades out behind newer notices: it waits under the deepest
     // toast shown, where Tab still reaches it.
-    let resting = if toast.action.is_some() && !held {
+    let resting = if (toast.persistent || toast.action.is_some()) && !held {
         depth.min(COLLAPSED_SHOWN - 1)
     } else {
         depth
     };
-    let (lift, scale, opacity) = placement(resting, held);
+    let (lift, scale, opacity) = placement(resting, held, height);
     // Tab skips the other toasts a collapsed stack hides; focusing one spreads the stack.
     let reachable = held || resting < COLLAPSED_SHOWN;
 
@@ -155,7 +157,7 @@ fn card(
     if let Some(glyph) = toast.icon {
         body = body.child(icon(glyph, theme::TOAST_ICON).color(theme.icon));
     }
-    body = body.child(
+    let mut copy = col().grow(1.0).min_w(0.0).child(
         text(toast.message.clone())
             .font(type_::BODY)
             .color(theme.text)
@@ -163,24 +165,23 @@ fn card(
             .truncate(),
     );
     if let Some(detail) = &toast.detail {
-        body = body.child(
+        copy = copy.child(
             text(detail.clone())
                 .font(type_::LABEL)
                 .color(theme.text_muted)
                 .single_line()
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
+                .truncate(),
         );
     }
+    body = body.child(copy);
     if let Some(action) = &toast.action {
-        body = body.child(el().grow(1.0)).child(
+        body = body.child(
             text(action.label)
                 .font(type_::LABEL)
                 .color(theme.accent)
                 .px(10.0)
                 .py(4.0)
-                .radius(theme::TOAST_RADIUS)
+                .radius(theme::ICON_BUTTON_RADIUS)
                 .hover(theme.hover)
                 .press(theme.press)
                 .role("button")
@@ -195,9 +196,13 @@ fn card(
         );
     }
 
+    if toast.persistent {
+        body = body.child(icon(&super::icons::CLOSE, theme::TOAST_ICON).color(theme.text_muted));
+    }
+    let interactive = target.is_some() || toast.persistent;
     el().key(format!("toast-{id}"))
         .pin(Some(0.0), None, Some(0.0), Some(lift))
-        .h(theme::TOAST_HEIGHT)
+        .h(height)
         .scale(scale)
         // Shrink toward the top edge, so each older toast peeks out by exactly its lift.
         .origin(0.5, 0.0)
@@ -211,7 +216,7 @@ fn card(
             theme::TOAST_SHADOW_BLUR,
             theme.overlay_shadow,
         )
-        .role(if target.is_some() { "button" } else { "status" })
+        .role(if interactive { "button" } else { "status" })
         .label(toast.message.clone())
         .help(if target.is_some() {
             "Switch to tab"
@@ -219,7 +224,7 @@ fn card(
             "Dismiss"
         })
         .press(theme.press)
-        .focusable(target.is_some() && reachable)
+        .focusable(interactive && reachable)
         .keyboard_focus_only()
         .press_on_return()
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
@@ -242,14 +247,14 @@ fn card(
         .child(body)
 }
 
-/// Rising in from below and shrinking away, with the toast's springs. Reduced motion shows and
+/// Rising in from below and fading away, with the toast's springs. Reduced motion shows and
 /// hides it at once.
 fn presence(reduced_motion: bool) -> Transition {
     if reduced_motion {
         return Transition::none();
     }
     Transition::offset(0.0, theme::TOAST_RISE)
-        .combined(Transition::scale(theme::TOAST_SCALE))
+        .combined(Transition::opacity())
         .springs(theme::TOAST_PRESENCE)
 }
 
@@ -275,6 +280,8 @@ mod tests {
 
     #[test]
     fn collapsed_stack_peeks_and_hover_spreads_it() {
+        let placement = |depth, held| placement(depth, held, theme::TOAST_HEIGHT);
+        let stack_height = |count, held| stack_height(count, held, theme::TOAST_HEIGHT);
         assert_eq!(placement(0, false), (0.0, 1.0, 1.0));
         // Deeper toasts sit higher, smaller and dimmer; those past the deepest shown fade out.
         let deeper = placement(1, false);

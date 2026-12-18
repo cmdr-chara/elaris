@@ -17,10 +17,11 @@ use elaris_core::permissions::{
 #[cfg(elaris_ui = "linux")]
 use elaris_core::settings::WindowDecorations;
 use elaris_core::settings::{
-    AddressBarPosition, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS, LayoutPresetId,
-    NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide, SiteForceDark,
-    StartupMode, TabLayout, Toolbar, ToolbarItem, ToolbarSlot,
+    AddressBarPosition, CompactToolbarStyle, ContentBlockList, DownloadDirectory, LAYOUT_PRESETS,
+    LayoutPresetId, NewTabPosition, PageStyle, PinnedClose, Settings, SettingsChange, SidebarSide,
+    SiteForceDark, StartupMode, Toolbar,
 };
+use elaris_core::theme::Field as ThemeField;
 use elaris_session::internal::InternalPage;
 
 impl super::AppState {
@@ -28,6 +29,20 @@ impl super::AppState {
         if self.settings.confirm_quit != enabled {
             self.settings.confirm_quit = enabled;
             self.save_setting(SettingsChange::ConfirmQuit(enabled));
+        }
+    }
+
+    pub(crate) fn set_confirm_folder_delete(&mut self, enabled: bool) {
+        if self.settings.confirm_folder_delete != enabled {
+            self.settings.confirm_folder_delete = enabled;
+            self.save_setting(SettingsChange::ConfirmFolderDelete(enabled));
+        }
+    }
+    pub(crate) fn set_show_space_name(&mut self, enabled: bool) {
+        if self.settings.show_space_name != enabled {
+            self.spaces_ui.menu_open = false;
+            self.settings.show_space_name = enabled;
+            self.save_setting(SettingsChange::ShowSpaceName(enabled));
         }
     }
 
@@ -44,48 +59,31 @@ impl super::AppState {
         self.save_setting(SettingsChange::AutomaticUpdate { checks, enabled });
     }
 
-    pub(crate) fn horizontal_tabs(&self) -> bool {
-        self.settings.tab_layout == TabLayout::Horizontal
-    }
-
-    pub(crate) fn set_tab_layout(&mut self, layout: TabLayout) {
-        if self.settings.tab_layout != layout {
-            self.close_bar_bookmark_editor();
-            self.reset_chrome();
-            self.settings.tab_layout = layout;
-            self.save_setting(SettingsChange::TabLayout(layout));
-        }
+    pub(crate) fn compact_toolbar(&self) -> bool {
+        !self.is_mini()
+            && self.toolbar_customize.is_none()
+            && self.settings.address_bar == AddressBarPosition::CompactToolbar
     }
 
     pub(crate) fn layout_preset(&self) -> Option<LayoutPresetId> {
         LAYOUT_PRESETS
             .iter()
-            .find(|preset| {
-                self.settings.tab_layout == preset.tab_layout
-                    && self.settings.address_bar == preset.address_bar
-                    && self.settings.compact_tabs == preset.compact_tabs
-                    && self.settings.show_tab_strip_when_empty == preset.show_tab_strip_when_empty
-                    && self.settings.horizontal_address_bar_full_width
-                        == preset.horizontal_address_bar_full_width
-            })
+            .find(|preset| self.settings.address_bar == preset.address_bar)
             .map(|preset| preset.id)
     }
 
     pub(crate) fn set_layout_preset(&mut self, id: LayoutPresetId) {
-        let preset = id.preset();
-        self.set_tab_layout(preset.tab_layout);
-        self.set_address_bar(preset.address_bar);
-        self.set_compact_tabs(preset.compact_tabs);
-        self.set_show_tab_strip_when_empty(preset.show_tab_strip_when_empty);
-        self.set_horizontal_address_bar_full_width(preset.horizontal_address_bar_full_width);
+        self.set_address_bar(id.preset().address_bar);
     }
 
-    /// Whether the address bar sits inline in a toolbar above the page, rather than opening as
-    /// an overlay from the sidebar. The horizontal layout always has its toolbar, and a hidden
-    /// sidebar hands its address bar to the toolbar. Mini windows have no address bar.
+    /// The compact toolbar stays visible while its editor opens in the floating panel.
+    pub(crate) fn inline_omnibox(&self) -> bool {
+        self.toolbar_address_bar() && !self.compact_toolbar()
+    }
+
+    /// A hidden sidebar hands its address bar to the toolbar. Mini windows have no address bar.
     pub(crate) fn toolbar_address_bar(&self) -> bool {
-        self.horizontal_tabs()
-            || self.settings.address_bar == AddressBarPosition::Toolbar
+        self.settings.address_bar != AddressBarPosition::Sidebar
             || (self.sidebar.collapsed && !self.is_mini() && self.settings.collapsed_toolbar)
     }
 
@@ -110,33 +108,24 @@ impl super::AppState {
         }
     }
 
-    /// Whether the horizontal layout folds its toolbar into the tab strip, as a single row.
-    pub(crate) fn compact_tabs(&self) -> bool {
-        self.horizontal_tabs() && self.settings.compact_tabs
-    }
-
-    pub(crate) fn set_compact_tabs(&mut self, compact: bool) {
-        if self.settings.compact_tabs != compact {
-            self.reset_chrome();
-            self.settings.compact_tabs = compact;
-            self.save_setting(SettingsChange::CompactTabs(compact));
-        }
-    }
-
     /// Gives the interface the font settings name, once per change.
     pub(crate) fn sync_font(&mut self, tx: &mut elaris_ui::Tx) -> bool {
         if self.applied_font.as_deref() == Some(self.settings.font.as_str()) {
             return false;
         }
-        let default = elaris_core::settings::DEFAULT_FONT;
-        let sans = if self.settings.font == default {
-            default.to_owned()
-        } else {
-            format!("{}, {default}", self.settings.font)
-        };
-        tx.set_font_families(sans, default);
+        Self::apply_interface_font(tx, &self.settings.font);
         self.applied_font = Some(self.settings.font.clone());
         true
+    }
+
+    pub(crate) fn apply_interface_font(tx: &mut elaris_ui::Tx, font: &str) {
+        let default = elaris_core::settings::DEFAULT_FONT;
+        let sans = if font == default {
+            default.to_owned()
+        } else {
+            format!("{font}, {default}")
+        };
+        tx.set_window_font_families(sans, default);
     }
 
     pub(crate) fn set_font(&mut self, font: &str) {
@@ -188,39 +177,8 @@ impl super::AppState {
         choices
     }
 
-    pub(crate) fn set_open_tab_on_startup(&mut self, enabled: bool) {
-        if self.settings.open_tab_on_startup != enabled {
-            self.settings.open_tab_on_startup = enabled;
-            self.save_setting(SettingsChange::OpenTabOnStartup(enabled));
-        }
-    }
-
-    pub(crate) fn set_show_tab_strip_when_empty(&mut self, shown: bool) {
-        if self.settings.show_tab_strip_when_empty != shown {
-            self.reset_chrome();
-            self.settings.show_tab_strip_when_empty = shown;
-            self.save_setting(SettingsChange::ShowTabStripWhenEmpty(shown));
-        }
-    }
-
-    pub(crate) fn set_horizontal_address_bar_full_width(&mut self, full_width: bool) {
-        if self.settings.horizontal_address_bar_full_width != full_width {
-            self.reset_chrome();
-            self.settings.horizontal_address_bar_full_width = full_width;
-            self.save_setting(SettingsChange::HorizontalAddressBarFullWidth(full_width));
-        }
-    }
-
-    pub(crate) fn set_horizontal_full_pinned_tabs(&mut self, full: bool) {
-        if self.settings.horizontal_full_pinned_tabs != full {
-            self.reset_tab_chrome();
-            self.settings.horizontal_full_pinned_tabs = full;
-            self.save_setting(SettingsChange::HorizontalFullPinnedTabs(full));
-        }
-    }
-
     pub(crate) fn sidebar_on_right(&self) -> bool {
-        !self.horizontal_tabs() && self.settings.sidebar_side == SidebarSide::Right
+        self.settings.sidebar_side == SidebarSide::Right
     }
 
     pub(crate) fn set_sidebar_side(&mut self, side: SidebarSide) {
@@ -231,7 +189,7 @@ impl super::AppState {
         }
     }
 
-    /// Saves the Linux window frame. The open windows keep theirs, so a change that would give a
+    /// Saves the window frame. The open windows keep theirs, so a change that would give a
     /// different frame asks for a restart.
     #[cfg(elaris_ui = "linux")]
     pub(crate) fn set_window_decorations(&mut self, mode: WindowDecorations) {
@@ -248,7 +206,7 @@ impl super::AppState {
     }
 
     /// Draws Linux page frames in Rune's window GPU path instead of a Wayland layer.
-    #[cfg(elaris_ui = "linux")]
+    #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
     pub(crate) fn set_rune_compositor(&mut self, enabled: bool) {
         if self.settings.rune_compositor != enabled {
             self.settings.rune_compositor = enabled;
@@ -285,24 +243,13 @@ impl super::AppState {
         }
     }
 
-    /// Shows or hides the horizontal layout's bookmarks bar.
-    pub(crate) fn toggle_bookmarks_bar(&mut self) {
-        let shown = !self.settings.bookmarks_bar;
-        if !shown {
-            self.close_bar_bookmark_editor();
-        }
-        self.settings.bookmarks_bar = shown;
-        self.save_setting(SettingsChange::BookmarksBar(shown));
-    }
-
     /// Opens Customize Toolbar, showing a hidden sidebar so its bottom row can take buttons. The
     /// settings still remember it hidden.
     pub(crate) fn open_toolbar_customize(&mut self, tx: &mut elaris_ui::Tx) {
         if self.toolbar_customize.is_some() {
             return;
         }
-        let sidebar_was_hidden =
-            !self.horizontal_tabs() && !self.is_mini() && self.sidebar.collapsed;
+        let sidebar_was_hidden = !self.is_mini() && self.sidebar.collapsed;
         if sidebar_was_hidden {
             crate::ui::flip_sidebar(self, tx);
         }
@@ -321,20 +268,10 @@ impl super::AppState {
         tx.animated();
     }
 
-    /// Moves a toolbar button from the place it left, if any, to a place counted before the
-    /// move, or takes it off the toolbar for `None`, and saves the toolbar.
-    pub(crate) fn place_toolbar_item(
-        &mut self,
-        item: ToolbarItem,
-        from: Option<ToolbarSlot>,
-        to: Option<ToolbarSlot>,
-    ) {
+    pub(crate) fn edit_toolbar(&mut self, edit: impl FnOnce(&mut Toolbar)) {
         // Another window may have moved buttons since this one last polled.
         self.sync_shared_settings();
-        match to {
-            Some(to) => self.settings.toolbar.place(item, from, to),
-            None => self.settings.toolbar.remove(item, from),
-        }
+        edit(&mut self.settings.toolbar);
         self.save_setting(SettingsChange::Toolbar(self.settings.toolbar.clone()));
     }
 
@@ -370,6 +307,13 @@ impl super::AppState {
         }
     }
 
+    pub(crate) fn set_compact_toolbar_style(&mut self, style: CompactToolbarStyle) {
+        if self.settings.compact_toolbar_style != style {
+            self.settings.compact_toolbar_style = style;
+            self.save_setting(SettingsChange::CompactToolbarStyle(style));
+        }
+    }
+
     /// How far the page sits in from the window and sidebar edges; nothing when edge to edge.
     pub(crate) fn page_inset(&self) -> f32 {
         match self.settings.page_style {
@@ -381,11 +325,7 @@ impl super::AppState {
     /// The corner radius of the browser's own chrome (omnibox, hover surfaces, floating
     /// panels), which the page style does not change.
     pub(crate) fn chrome_radius(&self) -> f32 {
-        if self.horizontal_tabs() {
-            crate::ui::theme::HORIZONTAL_VIEWPORT_RADIUS
-        } else {
-            crate::ui::theme::VIEWPORT_RADIUS
-        }
+        crate::ui::theme::VIEWPORT_RADIUS
     }
 
     /// The page's corner radius; square when edge to edge.
@@ -398,16 +338,7 @@ impl super::AppState {
 
     /// Resets the chrome before `next` settings move the tabs or the address bar.
     pub(super) fn prepare_chrome(&mut self, next: &Settings) {
-        let shape = |settings: &Settings| {
-            (
-                settings.tab_layout,
-                settings.address_bar,
-                settings.compact_tabs,
-                settings.collapsed_toolbar,
-                settings.horizontal_address_bar_full_width,
-                settings.horizontal_full_pinned_tabs,
-            )
-        };
+        let shape = |settings: &Settings| (settings.address_bar, settings.collapsed_toolbar);
         if shape(&self.settings) != shape(next) {
             self.reset_chrome();
         }
@@ -449,8 +380,56 @@ impl super::AppState {
         if self.settings.accent_color == accent_color {
             return;
         }
+        self.release_theme(ThemeField::Accent);
         self.settings.set_accent_color(accent_color);
         self.save_setting(SettingsChange::AccentColor(accent_color));
+    }
+
+    /// Makes `id` the theme every space without its own is drawn in, and writes it to
+    /// `theme.toml`, leaving the rest of that file as the user wrote it.
+    pub(crate) fn set_default_theme(&mut self, id: &str) {
+        if self.settings.themes.default_id() == id || !self.settings.themes.contains(id) {
+            return;
+        }
+        self.settings.themes = self.settings.themes.with_default(id);
+        self.shared.publish_settings(&self.settings);
+        if let Some(path) = self.theme_file()
+            && let Err(error) = elaris_core::theme::file::set_default(&path, id)
+        {
+            self.configuration_issue = Some(error);
+        }
+    }
+
+    /// Hands the look back to Settings when a setting is changed that the default theme was
+    /// deciding, so the change shows instead of being quietly overridden.
+    pub(crate) fn release_theme(&mut self, field: ThemeField) {
+        if self.settings.themes.effective(None).sets(field) {
+            self.set_default_theme(elaris_core::theme::presets::DEFAULT_ID);
+        }
+    }
+
+    fn theme_file(&self) -> Option<PathBuf> {
+        self.config_file
+            .as_deref()
+            .map(elaris_core::theme::file::path_beside)
+    }
+
+    /// Opens `theme.toml` in the user's editor.
+    pub(crate) fn open_theme_file(&mut self) {
+        let Some(path) = self.theme_file() else {
+            self.configuration_issue = Some("Theme file path is unavailable".into());
+            return;
+        };
+        if !path.exists()
+            && let Err(error) =
+                elaris_core::theme::file::set_default(&path, self.settings.themes.default_id())
+        {
+            self.configuration_issue = Some(error);
+            return;
+        }
+        if let Err(error) = open_path(&path) {
+            self.configuration_issue = Some(format!("Cannot open theme.toml: {error}"));
+        }
     }
 
     pub(crate) fn settings_tab(&mut self) -> TabId {
@@ -506,6 +485,11 @@ impl super::AppState {
         self.save_setting(SettingsChange::DownloadDirectory(directory));
     }
 
+    pub(crate) fn dismiss_feedback_bar(&mut self) {
+        self.settings.feedback_bar_dismissed = true;
+        self.save_setting(SettingsChange::FeedbackBarDismissed(true));
+    }
+
     pub(crate) fn set_hide_idle_downloads_button(&mut self, enabled: bool) {
         self.settings.hide_idle_downloads_button = enabled;
         self.save_setting(SettingsChange::HideIdleDownloadsButton(enabled));
@@ -548,6 +532,7 @@ impl super::AppState {
         if self.settings.glass_enabled == enabled {
             return;
         }
+        self.release_theme(ThemeField::Glass);
         self.settings.set_glass_enabled(enabled);
         self.save_setting(SettingsChange::GlassEnabled(enabled));
     }
@@ -557,6 +542,7 @@ impl super::AppState {
         if self.settings.glass_style == style {
             return;
         }
+        self.release_theme(ThemeField::GlassStyle);
         self.settings.set_glass_style(style);
         self.save_setting(SettingsChange::GlassStyle(style));
     }
@@ -566,21 +552,15 @@ impl super::AppState {
         if self.settings.tint_opacity == opacity {
             return;
         }
+        self.release_theme(ThemeField::Tint);
         self.settings.set_tint_opacity(opacity);
         self.save_setting(SettingsChange::TintOpacity(opacity));
     }
 
-    /// Opens the Customize popover beside the sidebar, or where a context menu was when there's
-    /// no sidebar to sit beside.
-    pub(crate) fn open_customize(&mut self, point: [f32; 2]) {
-        use crate::ui::customize::{Customize, Origin, Page};
-        let origin = if self.horizontal_tabs() || self.sidebar.collapsed {
-            Origin::Point(point)
-        } else {
-            Origin::Sidebar
-        };
+    /// Opens the Customize popover beside the sidebar, docked or floating.
+    pub(crate) fn open_customize(&mut self) {
+        use crate::ui::customize::{Customize, Page};
         self.customize = Some(Customize {
-            origin,
             page: Page::default(),
             screen_anchor: None,
         });
@@ -599,6 +579,13 @@ impl super::AppState {
             && let Some(open) = &mut self.customize
         {
             open.page = page;
+        }
+        match change {
+            crate::ui::customize::Change::Page(_) => {}
+            crate::ui::customize::Change::Blur(_) => self.release_theme(ThemeField::Tint),
+            crate::ui::customize::Change::Color(_) | crate::ui::customize::Change::Opacity(_) => {
+                self.release_theme(ThemeField::Background);
+            }
         }
         // Only these settings change here: compare them, not a clone of every setting, as a
         // drag sends an edit each frame.
@@ -626,6 +613,7 @@ impl super::AppState {
         if self.settings.grain_enabled == enabled {
             return;
         }
+        self.release_theme(ThemeField::Grain);
         self.settings.set_grain_enabled(enabled);
         self.save_setting(SettingsChange::GrainEnabled(enabled));
     }
@@ -635,6 +623,7 @@ impl super::AppState {
         if self.settings.grain == grain {
             return;
         }
+        self.release_theme(ThemeField::Grain);
         self.settings.set_grain(grain);
         self.save_setting(SettingsChange::Grain(grain));
     }
@@ -815,6 +804,7 @@ impl super::AppState {
         self.browser
             .send_application(crate::engine::Command::SetCustomContentBlockerFilters(
                 blocking.custom_filters.clone(),
+                self.engine_owner().key(),
             ));
     }
 
@@ -915,8 +905,9 @@ impl super::AppState {
         let page_key = crate::ui::viewport::page_focus_key(&self.browser);
         #[cfg(target_os = "macos")]
         let dock_tag_changed = self.settings.show_dock_tag != load.settings.show_dock_tag;
-        self.prepare_chrome(&load.settings);
-        self.settings = load.settings;
+        let settings = load.settings;
+        self.prepare_chrome(&settings);
+        self.settings = settings;
         #[cfg(target_os = "macos")]
         if dock_tag_changed {
             crate::platform::macos::dock_tag::set_enabled(self.settings.show_dock_tag);
@@ -1038,6 +1029,22 @@ impl super::AppState {
                 permission,
             ));
         self.save_permission_choice(origin, kind, permission);
+    }
+
+    /// Stores the choices the user asked to keep for sites that had none. A private window keeps
+    /// its choices in its private session and stores nothing.
+    pub(crate) fn keep_permission_choices(
+        &mut self,
+        choices: Vec<(String, PermissionKind, PermissionState)>,
+    ) {
+        if self.browser.private {
+            return;
+        }
+        for (origin, kind, permission) in choices {
+            if self.permission_store.state(&origin, kind) == PermissionState::Ask {
+                self.save_permission_choice(origin, kind, permission);
+            }
+        }
     }
 
     pub(crate) fn save_permission_choice(

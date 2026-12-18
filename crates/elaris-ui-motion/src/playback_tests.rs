@@ -216,3 +216,20 @@ fn transitions_from_auto_and_explicit_seek_and_zero_speed_or_duration() {
     assert!((zs.sample_t - 0.5).abs() < 1e-9);
     assert!(!zs.advancing);
 }
+
+#[test]
+fn one_shot_mounts_at_its_target_and_reverses_in_place() {
+    let open = AnimPlayback::play().once().snap_on_mount(true).snap_on_reduced_motion(true);
+    let shut = open.reverse();
+    for (initial, next, start) in [(open, shut, 1.0), (shut, open, 0.0)] {
+        let mut clock = PlaybackClock::new();
+        let first = clock.advance(initial, 1.0, false, 0.0, false);
+        assert_eq!(first.sample_t, start);
+        assert!(!first.advancing);
+        clock.advance(next, 1.0, false, 1.0, false);
+        let mid = clock.advance(initial, 1.0, false, 1.5, false);
+        assert_eq!(mid.sample_t, 0.5);
+        assert!(mid.advancing);
+        assert_eq!(clock.advance(initial, 1.0, false, 1.6, true).sample_t, start);
+    }
+}

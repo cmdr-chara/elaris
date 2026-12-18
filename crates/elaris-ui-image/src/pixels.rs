@@ -962,7 +962,7 @@ impl ImageAtlas {
             if page.live_slots == 0 {
                 page.empty();
             } else {
-                page.shrink_to_fit_rows();
+                page.shrink_to_tight_rows();
             }
         }
         let keep = self.pages.iter().rposition(|page| page.live_slots > 0).map_or(0, |i| i + 1);

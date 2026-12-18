@@ -33,6 +33,7 @@ RUNTIME_TARGETS = (
     "Compositor",
     "SystemProbe",
     "AudioServer",
+    "CameraServer",
     "MediaServer",
     "VideoDecoderServer",
     "WebRTCClient",
@@ -89,10 +90,57 @@ def dependencies_are_current() -> bool:
     return recorded[1] == toolchain_fingerprint()
 
 
+def local_runtime_is_current() -> bool:
+    """Recognize both existing and new CLI builds without modifying or rebuilding them."""
+    from . import release_engine as native
+
+    if not (CPP_BUILD_DIR / "build.ninja").is_file() or not (ENGINE / ".git").exists():
+        return False
+    names = ("LADYBIRD_MAIN_SOURCE_DIR", "LADYBIRD_CACHE_DIR", "VCPKG_ROOT")
+    original = {name: os.environ.get(name) for name in names}
+    try:
+        pin = subprocess.check_output(["git", "rev-parse", "HEAD:vendor/ladybird"], cwd=ROOT, stderr=subprocess.DEVNULL)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ENGINE, stderr=subprocess.DEVNULL)
+        if pin != revision:
+            return False
+        prepare_ladybird_paths(normalize_git_pointer=False)
+        triplet = vcpkg_triplet()
+        if not triplet or not (VCPKG_INSTALLED / triplet / "lib").is_dir():
+            return False
+        if DEPENDENCIES_STAMP.read_text().split() != [dependencies_fingerprint(), toolchain_fingerprint()]:
+            return False
+        if not cpp.configure_is_current(cpp.configure_command()) or not cpp.configured_version_is_current():
+            return False
+        suffix = "dylib" if sys.platform == "darwin" else "so"
+        layout = {name: path for path, name in native._layout().items()}
+        if not native._elf_or_macho(layout["native"] / f"libelaris_ladybird.{suffix}", local=True):
+            return False
+        helpers = native.HELPERS | ({"ladybird", "ladybird-reaper"} if sys.platform == "darwin" else set())
+        for helper in helpers:
+            path = layout["helpers"] / helper
+            if not native._elf_or_macho(path, local=True) or not os.access(path, os.X_OK):
+                return False
+        if not any(path.is_file() for path in layout["resources"].iterdir()):
+            return False
+        probe = subprocess.run(
+            ["ninja", "-C", str(CPP_BUILD_DIR), "-n", *RUNTIME_TARGETS],
+            env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, check=True, timeout=20,
+        )
+        return probe.stdout.splitlines()[-1:] == ["ninja: no work to do."]
+    except (ValueError, OSError, RuntimeError, SystemExit, subprocess.SubprocessError):
+        return False
+    finally:
+        for name, value in original.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 def build_for_elaris(jobs: Optional[str] = None, *, include_tests: bool = False) -> None:
     """Build Ladybird's dependencies, Elaris bridge, and runtime helpers; tests are opt-in."""
     if not (ENGINE / ".git").exists():
-        raise SystemExit("elaris: Ladybird submodule is missing; run ./elaris setup")
+        raise SystemExit("elaris: Ladybird submodule is missing; run ./elaris setup --run --build-ladybird")
     patches.ensure_patches_apply()
     prepare_ladybird_paths()
     require("cmake", "ninja", "rustup")
@@ -179,7 +227,7 @@ def engine_status(_args: argparse.Namespace) -> None:
 
 
 def register_commands(commands) -> None:
-    engine = commands.add_parser("engine", help="Ladybird engine commands")
+    engine = commands.add_parser("engine", help="Build or inspect the Ladybird engine")
     subcommands = engine.add_subparsers(dest="engine_command", required=True)
     for name, handler, help_text in (
         ("build", engine_build, "Build Ladybird and its Elaris bridge"),

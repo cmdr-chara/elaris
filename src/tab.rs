@@ -8,19 +8,107 @@ use elaris_core::permissions::{PermissionKind, PermissionState, PermissionStore}
 use elaris_core::settings::SiteForceDark;
 pub(crate) use elaris_session::find::FindState;
 use elaris_session::internal::InternalRoute;
+use elaris_session::spaces::SpaceId;
 pub(crate) use elaris_session::tabs::{FolderId, TabId, TabSection};
 use elaris_ui::Pixels;
 use std::sync::OnceLock;
 
+/// How far and how fast scrolling must go to fold the floating toolbar. Returning takes more
+/// than shrinking, and a change holds for a while, so a bounce at the end of a scroll or a
+/// wavering trackpad cannot make the toolbar flicker.
+pub(crate) struct ToolbarScroll {
+    pub(crate) shrink_after: f32,
+    pub(crate) return_after: f32,
+    pub(crate) hold: std::time::Duration,
+}
+
+/// How the floating compact toolbar follows a tab's scrolling: it shrinks as the page scrolls
+/// down, and comes back when the page scrolls up or the pointer reaches it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ToolbarFold {
+    pub(crate) shrunk: bool,
+    pub(crate) hovered: bool,
+    /// Net scrolling since the direction last changed, in points; positive moves content down.
+    run: f32,
+    /// When scrolling last shrank or returned the toolbar.
+    changed: Option<std::time::Instant>,
+}
+
+impl ToolbarFold {
+    /// Follows a wheel step at `now`. Whether the toolbar's layout changed.
+    pub(crate) fn scrolled(
+        &mut self,
+        dy: f32,
+        rules: &ToolbarScroll,
+        now: std::time::Instant,
+    ) -> bool {
+        if dy == 0.0 {
+            return false;
+        }
+        if self.run.signum() != dy.signum() {
+            self.run = 0.0;
+        }
+        self.run += dy;
+        let held = self
+            .changed
+            .is_some_and(|at| now.saturating_duration_since(at) < rules.hold);
+        if held {
+            return false;
+        }
+        if self.run <= -rules.shrink_after && !self.shrunk {
+            self.shrunk = true;
+        } else if self.run >= rules.return_after && self.shrunk {
+            self.shrunk = false;
+        } else {
+            return false;
+        }
+        self.changed = Some(now);
+        self.run = 0.0;
+        true
+    }
+
+    /// The page is back at its top, as after a navigation or a jump to the start.
+    pub(crate) fn reset(&mut self) {
+        *self = Self {
+            hovered: self.hovered,
+            ..Self::default()
+        };
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct TabExtensionButton {
+    pub(crate) serial: u64,
+    pub(crate) name: String,
+    pub(crate) enabled: bool,
+    pub(crate) icon: Option<Pixels>,
+}
+
+impl PartialEq for TabExtensionButton {
+    fn eq(&self, other: &Self) -> bool {
+        self.serial == other.serial
+            && self.name == other.name
+            && self.enabled == other.enabled
+            && self.icon.as_ref().map(Pixels::signature)
+                == other.icon.as_ref().map(Pixels::signature)
+    }
+}
+
+impl Eq for TabExtensionButton {}
+
 pub(crate) struct Tab {
     id: TabId,
     section: TabSection,
+    /// The space a pinned or regular tab belongs to. Favourites belong to every space.
+    space: SpaceId,
     /// The window folder holding the tab. [`crate::browser::Browser`] keeps each folder's tabs
     /// one unbroken run of pinned or regular tabs.
     folder: Option<FolderId>,
     /// Where a favourite or pinned tab was pinned, which resetting it goes back to. Only
     /// favourites and pinned tabs have one.
     pinned_page: Option<elaris_session::PinnedPage>,
+    /// The browser asked to load the pinned page, so the next commit is where it lands.
+    awaiting_pinned_landing: bool,
     /// The page's address, once Ladybird has committed it; the address asked for until then.
     pub(crate) url: String,
     /// Last top-level URL Ladybird confirmed as committed.
@@ -33,6 +121,7 @@ pub(crate) struct Tab {
     pub(crate) load_progress: LoadProgress,
     pub(crate) ime_caret: Option<[i32; 4]>,
     pub(crate) hovered_link: String,
+    pub(crate) toolbar_fold: ToolbarFold,
     /// Whether the hovered-link bubble has moved to the right to stay clear of the pointer.
     pub(crate) hovered_link_right: bool,
     pub(crate) tooltip: String,
@@ -69,6 +158,8 @@ pub(crate) struct Tab {
     pub(crate) permissions_in_use: [bool; PermissionKind::ALL.len()],
     pub(crate) awaiting_close: bool,
     pub(crate) favicon: Option<Pixels>,
+    pub(crate) extensions: Option<Vec<std::sync::Arc<TabExtensionButton>>>,
+    pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     greyscale_favicon: OnceLock<Pixels>,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) error: Option<String>,
@@ -254,8 +345,10 @@ impl Tab {
         Self {
             id,
             section: TabSection::Regular,
+            space: SpaceId::FIRST,
             folder: None,
             pinned_page: None,
+            awaiting_pinned_landing: false,
             url,
             committed_url: String::new(),
             title: String::new(),
@@ -264,6 +357,7 @@ impl Tab {
             load_progress: LoadProgress::default(),
             ime_caret: None,
             hovered_link: String::new(),
+            toolbar_fold: ToolbarFold::default(),
             hovered_link_right: false,
             tooltip: String::new(),
             page_cursor: elaris_ui::Cursor::Default,
@@ -287,6 +381,8 @@ impl Tab {
             permissions_in_use: [false; PermissionKind::ALL.len()],
             awaiting_close: false,
             favicon: None,
+            extensions: None,
+            extension_prompt: None,
             greyscale_favicon: OnceLock::new(),
             favicon_data: None,
             error: None,
@@ -317,6 +413,19 @@ impl Tab {
 
     pub(crate) fn section(&self) -> TabSection {
         self.section
+    }
+
+    pub(crate) fn space(&self) -> SpaceId {
+        self.space
+    }
+
+    pub(crate) fn set_space(&mut self, space: SpaceId) {
+        self.space = space;
+    }
+
+    /// Whether the tab shows while `space` is on screen: favourites always do.
+    pub(crate) fn in_space(&self, space: SpaceId) -> bool {
+        self.section == TabSection::Favourite || self.space == space
     }
 
     pub(crate) fn folder(&self) -> Option<FolderId> {
@@ -363,6 +472,7 @@ impl Tab {
             url: self.url.clone(),
             title: self.title.clone(),
             favicon: self.favicon_data.clone(),
+            landing: None,
         }));
     }
 
@@ -380,14 +490,25 @@ impl Tab {
         self.navigation_request
     }
 
-    /// Whether the tab has moved off its pinned page. Fragments don't count, as in Zen.
-    pub(crate) fn left_pinned_page(&self) -> bool {
-        fn page(url: &str) -> &str {
-            url.split_once('#').map_or(url, |(page, _)| page)
-        }
-        self.pinned_page
+    /// Notes that the browser asked the view to load `url`. A load of the pinned page lands on
+    /// the address the tab commits next, which a server redirect may have changed.
+    pub(crate) fn note_load(&mut self, url: &str) {
+        self.awaiting_pinned_landing = self
+            .pinned_page
             .as_ref()
-            .is_some_and(|pinned| page(&pinned.url) != page(&self.url))
+            .is_some_and(|pinned| same_page(&pinned.url, url));
+    }
+
+    /// Whether the tab has moved off its pinned page. Fragments don't count, as in Zen, and nor
+    /// does where the site sent the pinned page when it last loaded.
+    pub(crate) fn left_pinned_page(&self) -> bool {
+        self.pinned_page.as_ref().is_some_and(|pinned| {
+            !same_page(&pinned.url, &self.url)
+                && pinned
+                    .landing
+                    .as_deref()
+                    .is_none_or(|landing| !same_page(landing, &self.url))
+        })
     }
 
     /// Shows `favicon`, which the session keeps with the tab.
@@ -474,8 +595,12 @@ impl Tab {
             TabUpdate::ImeCaret(rect) => {
                 return std::mem::replace(&mut self.ime_caret, rect) != rect;
             }
-            TabUpdate::WebFullscreen(active) => self.web_fullscreen = active,
-            TabUpdate::PlayingAudio(playing) => self.playing_audio = playing,
+            TabUpdate::WebFullscreen(active) => {
+                return std::mem::replace(&mut self.web_fullscreen, active) != active;
+            }
+            TabUpdate::PlayingAudio(playing) => {
+                return std::mem::replace(&mut self.playing_audio, playing) != playing;
+            }
             TabUpdate::Translation(translation) => self.translation = translation,
             // The browser takes these before they reach a tab.
             TabUpdate::Slept { .. } => return false,
@@ -521,7 +646,8 @@ impl Tab {
                 self.accessibility_events.push(event);
             }
             TabUpdate::PermissionUse(kind, visible) => {
-                self.permissions_in_use[kind.index()] = visible
+                return std::mem::replace(&mut self.permissions_in_use[kind.index()], visible)
+                    != visible;
             }
             TabUpdate::PageDialog(dialog) => {
                 self.page_dialog = dialog.map(|request| {
@@ -537,10 +663,15 @@ impl Tab {
                 self.hovered_link = url;
             }
             TabUpdate::Tooltip(text) => {
-                self.tooltip = text
-                    .chars()
-                    .map(|ch| if ch.is_control() { ' ' } else { ch })
-                    .collect();
+                let text = if text.chars().any(char::is_control) {
+                    text.replace(char::is_control, " ")
+                } else {
+                    text
+                };
+                if self.tooltip == text {
+                    return false;
+                }
+                self.tooltip = text;
             }
             TabUpdate::Cursor(name) => {
                 use elaris_ui::Cursor;
@@ -561,12 +692,19 @@ impl Tab {
                 return std::mem::replace(&mut self.page_cursor, cursor) != cursor;
             }
             TabUpdate::Navigation(url) => {
+                self.toolbar_fold.reset();
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url = url;
                 self.error = None;
             }
             TabUpdate::NavigationCommitted(url) => {
+                if std::mem::take(&mut self.awaiting_pinned_landing)
+                    && let Some(pinned) = &mut self.pinned_page
+                {
+                    pinned.landing = (!same_page(&pinned.url, &url)).then(|| url.clone());
+                }
+                self.toolbar_fold.reset();
                 self.thumbnail = None;
                 self.clear_page_hover();
                 self.url.clone_from(&url);
@@ -585,13 +723,30 @@ impl Tab {
                 self.title = title;
             }
             TabUpdate::Loading(loading) => {
+                let progress = self.load_progress;
                 if loading && !self.loading {
                     self.load_progress.start();
                 } else if !loading {
                     self.load_progress.finish();
                 }
+                let changed = self.loading != loading || self.load_progress != progress;
                 self.loading = loading;
+                return changed;
             }
+            TabUpdate::Extension(None) => self.extensions = Some(Vec::new()),
+            TabUpdate::Extension(Some(button)) => {
+                if let Some(buttons) = &mut self.extensions {
+                    buttons.push(std::sync::Arc::new(TabExtensionButton {
+                        serial: button.serial,
+                        name: button.name,
+                        enabled: button.enabled,
+                        icon: button
+                            .icon
+                            .map(|icon| Pixels::from_rgba(icon.width, icon.height, icon.rgba)),
+                    }));
+                }
+            }
+            TabUpdate::ExtensionPrompt(prompt) => self.extension_prompt = prompt,
             TabUpdate::Favicon(favicon) => {
                 let progress = self.load_progress;
                 self.load_progress.reach(LoadProgress::DECORATED);
@@ -613,6 +768,9 @@ impl Tab {
                 self.navigation_items = items;
             }
             TabUpdate::History { back, forward } => {
+                if self.web_history == (back, forward) {
+                    return false;
+                }
                 self.web_history = (back, forward);
                 self.sync_history();
             }
@@ -621,6 +779,14 @@ impl Tab {
         }
         true
     }
+}
+
+/// Whether two addresses are the same page, fragments aside.
+fn same_page(a: &str, b: &str) -> bool {
+    fn page(url: &str) -> &str {
+        url.split_once('#').map_or(url, |(page, _)| page)
+    }
+    page(a) == page(b)
 }
 
 fn favicon_pixels(favicon: &elaris_session::SessionFavicon) -> Pixels {
@@ -940,6 +1106,27 @@ mod tests {
         assert!(tab.translation.offered && !tab.translation.translated);
         assert_eq!(tab.translation.items[0].label, "Translate to English");
         assert!(tab.translation.items[1].download);
+    }
+
+    #[test]
+    fn repeated_page_state_does_not_rebuild_the_window() {
+        let mut tab = tab("https://example.com/");
+        for flag in [true, false] {
+            let updates: [fn(bool) -> TabUpdate; 4] = [
+                TabUpdate::WebFullscreen,
+                TabUpdate::PlayingAudio,
+                TabUpdate::Loading,
+                |visible| TabUpdate::PermissionUse(PermissionKind::Camera, visible),
+            ];
+            for update in updates {
+                assert!(tab.update(update(flag)));
+                assert!(!tab.update(update(flag)));
+            }
+        }
+        assert!(tab.update(TabUpdate::Tooltip("Hello\nworld".into())));
+        assert_eq!(tab.tooltip, "Hello world");
+        assert!(!tab.update(TabUpdate::Tooltip("Hello\tworld".into())));
+        assert!(tab.update(TabUpdate::Tooltip(String::new())));
     }
 
     #[test]

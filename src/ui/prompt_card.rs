@@ -6,6 +6,7 @@
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{El, Icon, col, row, text};
 
+use crate::ui::components::surface;
 use crate::ui::components::widgets::block_pointer;
 use crate::ui::theme::{self, Theme};
 
@@ -75,7 +76,7 @@ impl<'a> PromptCard<'a> {
 
     pub(super) fn build(self) -> El {
         let theme = self.theme;
-        let heading = text(self.title).font(type_::BODY).color(theme.text).wrap();
+        let heading = text(self.title).font(type_::TITLE).color(theme.text).wrap();
         // The detail sits under the title, beside the mark, so the mark leads both lines.
         let mut words = col().grow(1.0).min_w(0.0).gap(space::S1).child(heading);
         if let Some(detail) = self.detail {
@@ -104,23 +105,25 @@ impl<'a> PromptCard<'a> {
                 )
                 .child(words),
         };
-        let card = block_pointer(col())
-            .key(self.key)
-            .absolute(
-                self.origin[0] + theme::FIND_INSET,
-                self.origin[1] + theme::FIND_INSET,
-            )
-            .w(theme::FIND_WIDTH)
-            .max_w(theme::FIND_WIDTH)
-            .px(theme::PROMPT_PADDING)
-            .py(theme::PROMPT_PADDING)
-            .gap(space::S3)
-            .radius(theme::FIND_RADIUS)
-            .fill(theme.overlay_panel)
-            .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
-            .role("group")
-            .label(self.label)
-            .child(header);
+        let card = surface::popover(
+            block_pointer(col()),
+            theme::FIND_RADIUS,
+            theme.overlay_panel,
+            theme,
+        )
+        .key(self.key)
+        .absolute(
+            self.origin[0] + theme::FIND_INSET,
+            self.origin[1] + theme::FIND_INSET,
+        )
+        .w(theme::FIND_WIDTH)
+        .max_w(theme::FIND_WIDTH)
+        .px(theme::PROMPT_PADDING)
+        .py(theme::PROMPT_PADDING)
+        .gap(space::S3)
+        .role("group")
+        .label(self.label)
+        .child(header);
         self.body.into_iter().fold(card, El::child)
     }
 }

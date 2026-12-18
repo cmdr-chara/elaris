@@ -1,18 +1,19 @@
 --- a/Libraries/LibWebView/Application.cpp
 +++ b/Libraries/LibWebView/Application.cpp
-@@ -1444,8 +1444,11 @@
+@@ -2056,9 +2056,12 @@
  
      // NB: Those views own the session until they are deleted, so let go of it here. The private window opened next
      //     starts a new one rather than picking up what this was asked to clear.
 +    auto ending_session = m_private_session.strong_ref();
      m_private_session.clear();
+     settings().forget_private_host_settings();
      WorkerAgentManager::the().remove_private_workers_without_owners();
 +    if (ending_session)
 +        request_server_manager().retire_session(*ending_session);
  }
  
- Web::CompositorContextId Application::allocate_compositor_context_id()
-@@ -1809,6 +1812,10 @@
+ bool Application::another_private_session_is_current(BrowsingSession const& session) const
+@@ -2497,6 +2500,10 @@
  
  void Application::launch_spare_web_content_process()
  {
@@ -25,28 +26,28 @@
      if (browser_options().webdriver_browser_endpoint.has_value())
 --- a/Libraries/LibWebView/RequestServerManager.h
 +++ b/Libraries/LibWebView/RequestServerManager.h
-@@ -125,6 +125,7 @@
+@@ -134,6 +134,7 @@
      // Makes every RequestServer of the session accept the certificate, including those launched later.
      void trust_certificate(BrowsingSession&, BrowsingSession::CertificateException const&);
  
 +    void retire_session(BrowsingSession&);
      void disk_cache_settings_changed();
      void dns_settings_changed();
- 
+     // Tells each RequestServer whether to ask the Hub about requests that extensions may see.
 --- a/Libraries/LibWebView/RequestServerManager.cpp
 +++ b/Libraries/LibWebView/RequestServerManager.cpp
-@@ -40,6 +40,10 @@
- static constexpr auto cache_eviction_timeout = AK::Duration::from_seconds(10);
+@@ -42,6 +42,10 @@
  
  static constexpr size_t site_cache_key_size = 32;
-+
+ 
 +// Session IDs increase for the life of the application. A late client from an
 +// ended private session must never restart its RequestServer.
 +static u64 s_last_retired_private_session_id { 0 };
- 
++
  RequestServerInstance::RequestServerInstance(NonnullRefPtr<BrowsingSession> session, Optional<Utf16String> site, ByteString cache_path)
      : m_session(move(session))
-@@ -135,6 +139,8 @@
+     , m_site(move(site))
+@@ -142,6 +146,8 @@
  
  ErrorOr<NonnullRefPtr<RequestServerInstance>> RequestServerManager::launch(NonnullRefPtr<BrowsingSession> session, Optional<Utf16String> site)
  {
@@ -55,7 +56,7 @@
      auto cache_path = site.has_value() ? cache_path_for_site(*site) : Application::request_server_options().cache_path;
      auto instance = adopt_ref(*new RequestServerInstance(session, move(site), move(cache_path)));
      TRY(launch_process(*instance));
-@@ -262,7 +268,7 @@
+@@ -271,7 +277,7 @@
  
  void RequestServerManager::did_lose_process(RequestServerInstance& instance)
  {
@@ -64,7 +65,7 @@
          return;
  
      // The process took every client with it; nothing will report their disconnection.
-@@ -307,6 +313,26 @@
+@@ -316,6 +322,26 @@
          m_dormant_site_caches->set(instance.cache_path(), { .last_use = UnixDateTime::now(), .size = instance.m_disk_cache_size });
  }
  

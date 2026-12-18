@@ -1,5 +1,13 @@
 # Browsing identities at d43b0f6e (2026.50.2)
 
+The original evidence below applies to Ladybird 2026.50.2. After the 2026.51.0 pin,
+secure pages can register service workers. The native download smoke now exercises
+registration and activation, an independent view in the same session, a second
+session on the same origin with its own worker and Cache Storage, clean retirement,
+restart, and a site-data clear scoped to one session that stays cleared after
+another restart. It does not claim isolation for other worker APIs, third-party
+origins, or every shutdown path.
+
 ## Original audit and trust boundaries
 
 | Owner | Findings and constraints |
@@ -148,7 +156,7 @@ The process tree was sampled two seconds after visibility and again five seconds
 
 ## Stage 3C admission decision
 
-**Closed.** This section supersedes earlier assessments. Production exports only ordinary and private creation. The secondary entry points belong to the separate probe library. The Rust integration requires both the test build and the probe configuration. Neither a preference nor an environment variable can enable these identities in the installed app.
+**Closed.** This section supersedes earlier assessments. Since the Stage 4 closing assessment below the shipped library also contains the session calls, but a build-time switch that only the probe library sets keeps every one of them from opening a session. Neither a preference nor an environment variable can enable these identities in the installed app.
 
 Review the stack from #503 and #504 through #507–#521 in numerical order, then #522. Main at `2c49b5355` is an ancestor. No parent approval can be inferred from a downstream green build. Keep the original commit ancestry when merging and retarget only the direct child after verifying its diff. The namespace protection in #520 remains useful with older binaries. The new downloader patch supersedes the remaining sweep in the current binary. There is no second engine implementation or change to the vendor pin.
 
@@ -158,7 +166,7 @@ Results describe local Apple Silicon runs. Linux results require the correspondi
 
 | Behavior and boundary | Test | macOS | Linux | Classification and limits |
 | --- | --- | --- | --- | --- |
-| Secondary symbols absent from the runtime bridge | elaris_ladybird_admission | Pass | Pending | Verified for the tested binary |
+| Shipped library exports no test hook, and its admission switch is off | elaris_ladybird_admission, elaris_ladybird_admission_exports_*, elaris_ladybird_admission_closed | Pass | Pass (arm64 local, x86_64 CI) | Verified for the tested binary. See the closing assessment. |
 | Same-origin cookie, Web Storage, IndexedDB, dynamic HSTS, partitioned jar, OPFS filename, size and bytes survive restart separately | D seed/read/verify | Pass | Pending | Verified for fixture values. HSTS and partition keys use native store APIs, without testing HTTPS upgrades or third-party cookie policy. |
 | Document Cache Storage put/match | D cache-storage fixture | Pass | Pending | Unresolved release blocker for broader semantics. LibWeb Bindings Rust cache_storage.rs keeps a map per CacheStorage. No cross-document persistence established. |
 | BroadcastChannel, shared worker counter, blob access and dedicated worker network cookie and IndexedDB read after recovery | D peer controls and recovery | Pass | Pending | Verified for tested origins. Worker quotas remain shared by mode. |
@@ -201,12 +209,12 @@ Blockers before Profiles can be admitted:
 | Area | State |
 |---|---|
 | Autoplay, force-dark, content blocking | Per session. A profile's commands become its own session's and are applied when it opens, with Elaris's defaults (block audio, blocking on) until it chooses. The filter lists, subscriptions and custom rules are application-wide, and so is their management: only the application handle of a non-private window may change them (`only_the_application_manages_content_blocker_lists`). Enforcement of the resulting rules is per session. Verified in `two_profiles` (opposite autoplay and blocking in two live sessions, observed through page behaviour). |
-| Downloads | Every update carries the context that started it and reaches only windows of that context. Actions need a matching privacy kind. Host-started downloads (retry, Save Link As) still start in the default session and are refused elsewhere. Verified by `download_updates_reach_only_their_own_contexts_windows` and the native `session_downloads` test. |
+| Downloads | Every update carries the context that started it and reaches only windows of that context. Actions need a matching privacy kind. Host-started downloads (retry, Save Link As) start in the session of the window that asked and are refused in a private window. Verified by `download_updates_reach_only_their_own_contexts_windows`, and the native `session_downloads` and `session_host_downloads` tests. |
 | Private session | One native session, single owner. A second profile's private window is refused while another profile's private generation lives. |
-| Lifecycle | Sessions open lazily; retirement through the deletion fence is not wired to the runtime yet. |
+| Lifecycle | Sessions open lazily through `bind`, and `retire_idle` closes the ones nothing uses. A close that outlasts its wait is remembered, and the next use of the context finishes it before opening afresh. Profile deletion waits for every lease. |
 | Restoration | A window's session records its profile and container (the default pair is left implicit). A session naming any other identity is refused whole, never restored into the default, and its file is kept. Spaces own no tab or engine state yet, so none is recorded. |
 | Credentials, autofill, passkeys | Audited: requests and answers are bound to their view and profile (`prompt_replies_stay_with_the_profile_that_owns_the_view`). The OS keychain and Secret Service entries behind platform passkeys are shared by every profile, container and private window, so they are not isolated and stay a blocker for any isolation claim. See `passkeys.md`. |
-| Linux | Not run locally; relies on CI. See the validation record below. |
+| Linux | Native suites run on Linux arm64 locally (Docker) and on x86_64 in CI. See the closing assessment. |
 
 ### Stage 4 host ownership
 
@@ -225,9 +233,9 @@ Production admission stays closed: only the default profile opens, and no entry 
 
 Still open and still blocking admission:
 
-* **One engine, one profile directory.** `PROCESS_ENGINE` binds the process to a single profile directory and opens every ordinary view in the default native session. The checks above stop commands crossing profiles, but nothing yet opens a second profile's views in a second native session.
-* **Bridge-wide commands.** Autoplay, force-dark, content blocking, download directory, permissions and `blocked_by_default` are engine-wide. They need an owner and a native session before two profiles can differ.
-* **Host downloads** still target the default session.
+* **One engine, one profile directory.** Resolved in Stage 4: the runtime opens a profile's views in a native session in roots that profile owns (`two_profiles`).
+* **Bridge-wide commands.** Resolved in Stage 4: autoplay, force-dark, content blocking, download directory and permissions are session commands for any other profile.
+* **Host downloads** start in the session of the window that asked (`session_host_downloads`).
 * **Session restoration** records profile and container per window session and refuses a mismatch (`a_session_restores_only_into_the_identity_that_saved_it`). Private windows never save, and no runtime handle is serialised. A refused file is preserved byte for byte: the storage holds session writes for the rest of the process (`a_refused_session_file_survives_every_later_save`). Legacy sessions without an identity restore as the default profile's. Verified through real native sessions by `session_restoration`. **Outstanding:** Space identity is not recorded or restored, since no Space model owns tabs yet.
 * **Credentials.** Prompt routing is audited and covered. Platform passkeys live in OS credential services shared by all profiles (`passkeys.md`) and must not be called isolated. Elaris has no password manager.
 * The drift workflow against upstream master reports three Ladybird patches that no longer apply there. That does not affect the pinned revision.
@@ -246,6 +254,63 @@ Each row names the test that fails without the fix. Results are from macOS Apple
 | Filesystem | Data directories are restricted on one open handle (`O_DIRECTORY|O_NOFOLLOW`, `fstat`, `fchmod` on that descriptor), so a swapped symlink cannot redirect the chmod. The original reports were not available, so this covers the two sites an audit found. Other candidates were reviewed and left as they are. | `restricting_a_directory_never_changes_what_a_symlink_points_at` |
 | Probes | The session probes inspect the selected session's own root instead of a derived path. | `download_smoke` phase `outside-clear`. The old derivation fails it. |
 | Restoration | Each profile restores its own tabs into its own native session with its own website storage. Another profile's, a deleted, an unknown or another container's session is refused whole and kept byte for byte. A legacy session restores as the default's. A private window saves nothing. | Native `session_restoration` |
+
+### Stage 4 closing assessment
+
+**Production admission stays closed.** The shipped library contains the session calls and refuses to open any session beyond the default profile's. The switch (`ELARIS_ADMIT_ADDITIONAL_PROFILES`) is a compile definition that only the `elaris_session_probes` target sets. No preference, environment variable or command line can change it. It is enforced where sessions are made, not in the interface:
+
+| Path | Refusal | Test |
+| --- | --- | --- |
+| Bridge creation (`open_persistent_session`, before any root is touched) | `this build does not admit additional profiles` | `elaris_ladybird_admission_closed` links the shipped library, checks the switch, that a second profile's roots stay empty, that every session call refuses and that the default session still opens a view |
+| Rust wrapper (`Ladybird::open_context`) | the same error | `production_admission_refuses_a_second_profile_and_keeps_the_default_session` |
+| Runtime registration (`Runtime::bind`, before a lease is taken) | the same error, and the tab gets an error and no view | same test |
+| Exports | the shipped library exports `elaris_ladybird_open_session_at` and `elaris_ladybird_additional_profiles_admitted` and no `elaris_ladybird_test_*` | `elaris_ladybird_admission`, `elaris_ladybird_admission_exports_*` |
+| Release | the released engine runs the same checks in the release smoke test | `release.yml` |
+
+Allowed creation exists only in the probe library, which the native suites use: `native_session_leases`, `two_profiles` (`views_open_in_their_own_profiles_session_and_never_the_default`, which includes restoration and host downloads) and the C++ `elaris_ladybird_download_smoke`.
+
+Closed in this stage:
+
+| Blocker | Change | Evidence |
+| --- | --- | --- |
+| Linux x86_64 crash | The Rust test binary bundles SQLite and Ladybird links its own. With probes the binary exported only the symbols the probe library referenced, so a database could be opened by one copy and used by the other (`sqlite3_mutex_enter` through a null mutex method in `Database::create`). Probe builds on Linux now export every `sqlite3_*` symbol, so every caller shares the binary's copy. | `native_session_leases` and the native `two_profiles` suite pass on x86_64. A build without probes exports none (`nm -D` counts 0 on arm64) and the bridge library references none, so the shipped binary has no mixed copies. Verified on arm64 with 287 exported symbols. An earlier attempt to hide the bundled copy (`--exclude-libs`) aborted with `free(): invalid size`, so it was not used. |
+| Event ownership | `PermissionSaved` and `ContentBlockerRulesRejected` carry the context that produced them, are delivered only to windows of that context, and the saved permission is attributed to the originating view's context. A private window stores nothing. `SetCustomContentBlockerFilters` names a context and the application scope refuses a key that is not the sender's. | `saved_permissions_and_rejected_rulesets_reach_only_their_own_contexts_windows`, `only_the_application_manages_content_blocker_lists`, `a_private_window_stores_no_permission_choice` |
+| Retained events | Updates held for windows that never poll are bounded: a download keeps its announcement and its newest report (each report is a whole snapshot), finished downloads are dropped first beyond 256 and running ones last, a private cancellation leaves only itself, and failures, saved permissions and rejected rulesets are capped at 32 per context with the newest kept. Held updates name a context and hold no lease, so closing a window frees its lease at once. | `what_is_held_for_a_window_that_never_polls_is_bounded`, `held_private_downloads_collapse_and_closed_windows_release_their_lease`, `progress_held_for_absent_windows_keeps_the_announcement_and_the_newest_report` |
+| Host-started downloads | Retry and Save Link As start in the originating window's own session, never the default, and a private window starts nothing. | `session_host_downloads` over two profiles: each saves what its own server sends, where it chose, the other never lists it, a retry replaces the failed record, and a private window sends no request |
+| Pending close | A session whose close outlasted its wait stayed registered while Ladybird was closing it, so a view for that context failed to open (seen on the slower x86_64 runner). The context now remembers the close and finishes it before it opens afresh. | `two_profiles` on x86_64 (run 49583831846) |
+| Native session path | See the table above. | See above. |
+
+Validation record. Validated head `8770f36a4`, which contains every Stage 4 change. Linux x86_64 is CI run 49583831846 and macOS is run 49583831751 (the macOS job was re-run once after the runner cancelled it before any step started). Arm64 Linux ran locally in Docker.
+
+| Check | macOS arm64 (CI and local) | Linux arm64 (Docker, local) | Linux x86_64 (CI) |
+| --- | --- | --- | --- |
+| `elaris_ladybird_smoke`, `form_pickers` | Pass | Pass | Pass |
+| `elaris_ladybird_session_tls` | Pass | Pass | Pass |
+| `elaris_ladybird_download_smoke`, whose phase list includes interrupted SQLite writes (`crashwrite`, `recover`) | Pass | Pass | Pass |
+| `elaris_ladybird_admission`, `_exports_*`, `_closed` | Pass | Pass | Pass |
+| `native_session_leases` (2) | Pass | Pass | Pass |
+| `two_profiles` native (2), including `session_host_downloads` and the pending-close fix | Pass | Pass | Pass |
+| `production_admission` | Pass | Pass | Pass |
+| Rust workspace suite (5708 in the main crate), clippy, `cargo fmt --check` | Pass (local) | | CI |
+| Ladybird patches apply | Pass (23, local) | | |
+
+**Stage 4 is complete.** The temporary crash backtrace step is removed. Production admission remains closed.
+
+Not blockers, and not claimed to be isolated:
+
+* **Space identity** is not persisted. No Space model owns tabs yet.
+* **Service workers** are absent in this pin and unavailable, not isolated.
+* **Per-session DNS, proxy and client certificate configuration** have no upstream support. A shared environment proxy applies to every session.
+* **OS credential stores and platform passkeys** are shared by every profile, container and private window (`passkeys.md`).
+* **Filter-list resources and their management** are application-wide by design. Enforcement is per session.
+
+Remaining filesystem sites, reviewed against the threat model (a malicious page or renderer, a stale or buggy host, another local user without write access to Elaris's directories; a same-user process that can already modify the data directories is out of scope):
+
+| Site | What it does | Decision |
+| --- | --- | --- |
+| `ProfileRegistry::remove_root` and `owns_root` | Deletes a deleted profile's directory after reading a 16 byte owner marker with `symlink_metadata` and then `remove_dir_all`. | Left as it is. The directory sits in Elaris's own profile directory under a held exclusive lease. Replacing it between the check and the removal needs write access there, which is the out-of-scope attacker. `remove_dir_all` does not follow a symlink at the root and refuses an unmarked or replaced root before deleting. A swap would only make deletion fail. |
+| `bookmarks` `replace.rs` compare-then-remove | After swapping the staged file with the destination, deletes the displaced entry only if its contents still equal the snapshot, else keeps it as a recovery copy. | Left as it is. This guards against another Elaris window or editor saving concurrently, not against hostile replacement. The only failure of a race is a recovery copy that is kept, never data loss, and it never recurses into the destination. |
+| Passport rename aside | An unreadable Passport is renamed to `passport.unreadable.json` and a new one created. | Left as it is. The rename acts on a path inside the profile directory the browser owns. A race produces a failed rename, which is logged, and a new Passport. A page cannot reach this path. |
 
 ### Behaviour classes
 

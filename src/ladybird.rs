@@ -13,9 +13,129 @@ pub use bridge::schedule_resize;
 pub use bridge::{
     Ladybird, Waker, WebView, gpu_frames_supported, request_gpu_frames, set_presentation_device,
 };
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionButton {
+    /// The engine's number for the button, or [`Self::INSTALLED`] for an extension named only
+    /// because it is installed, which no page is showing the button of.
+    pub serial: u64,
+    pub name: String,
+    pub enabled: bool,
+    pub icon: Option<Favicon>,
+}
+
+impl ExtensionButton {
+    pub const INSTALLED: u64 = 0;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionPromptKind {
+    /// An install to accept or decline, which only the extensions page raises.
+    Install,
+    Permission,
+    Notice,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionPrompt {
+    pub token: u64,
+    pub kind: ExtensionPromptKind,
+    pub message: String,
+}
+
+/// What a tab's extension button is asked to do.
+#[derive(Debug, PartialEq)]
+pub enum ExtensionCommand {
+    Click(u64),
+    Remove(u64),
+    Answer(u64, bool),
+}
+
+/// An extension the user installed, as the extensions page lists it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct InstalledExtension {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub enabled: bool,
+    /// Running now, which an enabled extension may not be yet, or any longer if it failed to start.
+    pub loaded: bool,
+    /// A new version waits for the next start.
+    #[serde(default)]
+    pub update_pending: bool,
+    /// Removed, and gone at the next start if it could not be deleted now.
+    #[serde(default)]
+    pub removal_pending: bool,
+    #[serde(default)]
+    pub has_options: bool,
+    /// What it may do, in the engine's words. None when its package could not be read.
+    #[serde(default)]
+    pub permissions: Option<Vec<ExtensionPermissions>>,
+}
+
+/// One heading of what an extension may do, with a line for each thing.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ExtensionPermissions {
+    pub heading: String,
+    pub lines: Vec<String>,
+}
+
+/// What the extensions page asks the engine to do with the installed extensions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtensionManagement {
+    /// Only list them.
+    List,
+    SetEnabled(String, bool),
+    Remove(String),
+    /// Open the extension's options page in a tab.
+    Options(String),
+    /// Read the package at this path, which the engine answers with an install to accept.
+    Install(std::path::PathBuf),
+    /// Accept or decline the install with this request.
+    Answer(u64, bool),
+}
+
+/// The installed extensions after a [`ExtensionManagement`], and what the user is asked.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ExtensionList {
+    pub extensions: Vec<InstalledExtension>,
+    #[serde(default)]
+    pub prompt: Option<ManagedPrompt>,
+}
+
+/// An install to answer, or what went wrong, which an extension action raised.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ManagedPrompt {
+    pub kind: ManagedPromptKind,
+    pub request: u64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManagedPromptKind {
+    Install,
+    Notice,
+}
+
+impl ManagedPrompt {
+    /// The prompt as a tab shows it.
+    pub fn into_prompt(self) -> ExtensionPrompt {
+        ExtensionPrompt {
+            token: self.request,
+            kind: match self.kind {
+                ManagedPromptKind::Install => ExtensionPromptKind::Install,
+                ManagedPromptKind::Notice => ExtensionPromptKind::Notice,
+            },
+            message: self.message,
+        }
+    }
+}
+
 /// What a view raised, delivered with the id it was created with.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    Extension(Option<ExtensionButton>),
+    ExtensionPrompt(Option<ExtensionPrompt>),
     Navigation(String),
     /// The active top-level document committed this URL, or a history traversal completed.
     NavigationCommitted(String),
@@ -86,10 +206,20 @@ pub enum Event {
         request: u64,
         activate: bool,
     },
+    ExtensionPopup {
+        request: u64,
+        name: String,
+    },
+    ExtensionSize {
+        width: u32,
+        height: u32,
+    },
+    Activate,
     PopupClosed,
     /// The tab holding the page's source, pending until the host adopts it as a popup.
     SourceTab {
         request: u64,
+        activate: bool,
     },
     PermissionUse {
         key: String,

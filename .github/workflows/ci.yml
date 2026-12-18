@@ -31,9 +31,14 @@ jobs:
       - run: python3 tools/check_ui_source.py
       - name: Test contributor commands
         run: python3 -m unittest discover -s tools/tests -t tools
+      - name: Test feedback relay
+        run: node --test services/feedback/worker.test.mjs
 
   check:
     name: Check (${{ matrix.os }})
+    env:
+      # Tests inherit dev. Keep backtrace locations without generating full debug information.
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

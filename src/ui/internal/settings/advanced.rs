@@ -16,7 +16,10 @@ use crate::ui::theme;
 use super::entry::Entry;
 #[cfg(elaris_ui = "linux")]
 use super::row::described;
-#[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+#[cfg(any(
+    elaris_ui = "macos",
+    all(elaris_ui = "linux", not(target_os = "windows"))
+))]
 use super::row::preference;
 use super::row::setting;
 use super::section;
@@ -28,7 +31,7 @@ const DOCK_TAG: Entry = Entry::new(
     "Show the DEV or ALPHA label on the Elaris icon in the Dock.",
 )
 .keywords(&["dock", "icon", "badge", "dev", "alpha"]);
-#[cfg(elaris_ui = "linux")]
+#[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
 const RUNE_COMPOSITOR: Entry = Entry::new(
     "draw-pages-in-rune",
     "Draw pages in Rune",
@@ -64,7 +67,7 @@ const RESET: Entry = Entry::new(
 pub(super) const ENTRIES: &[&Entry] = &[
     #[cfg(elaris_ui = "macos")]
     &DOCK_TAG,
-    #[cfg(elaris_ui = "linux")]
+    #[cfg(all(elaris_ui = "linux", not(target_os = "windows")))]
     &RUNE_COMPOSITOR,
     #[cfg(elaris_ui = "linux")]
     &WINDOW_FRAME,
@@ -74,7 +77,6 @@ pub(super) const ENTRIES: &[&Entry] = &[
 ];
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    #[cfg_attr(not(any(elaris_ui = "linux", elaris_ui = "macos")), allow(unused_mut))]
     let mut sections = vec![configuration(cx), reset(cx)];
     // Platform sections lead the page; the configuration file follows.
     #[cfg(elaris_ui = "linux")]
@@ -113,6 +115,11 @@ fn window_frame(cx: &mut PageContext) -> El {
             "ELARIS_LINUX_DECORATIONS is set, so Elaris uses the {} frame.",
             mode.label().to_lowercase()
         ),
+        None if cfg!(target_os = "windows") => {
+            "Automatic uses the Elaris frame. Choose System for \
+            the Windows title bar. Changes apply after a restart."
+                .to_owned()
+        }
         None => "Automatic uses the system frame on tiling window managers, where Elaris \
                  disables hover reveal and hides its window controls. Navigation stays available. \
                  Changes apply after a restart."
@@ -125,6 +132,7 @@ fn window_frame(cx: &mut PageContext) -> El {
         "Window",
         cx.theme,
         [
+            #[cfg(not(target_os = "windows"))]
             preference(
                 cx,
                 &RUNE_COMPOSITOR,
@@ -158,8 +166,8 @@ fn restart_notice(cx: &mut PageContext) {
         .child(
             col()
                 .w_full()
-                .px(theme::PAGE_SECTION_GAP)
-                .pb(theme::PAGE_SECTION_GAP)
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_SECTION_GAP)
                 .child(
                     text("Elaris will use the new window frame the next time it opens.")
@@ -248,8 +256,8 @@ fn reset_dialog(cx: &mut PageContext) {
         .child(
             col()
                 .w_full()
-                .px(theme::PAGE_SECTION_GAP)
-                .pb(theme::PAGE_SECTION_GAP)
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_SECTION_GAP)
                 .child(
                     text(

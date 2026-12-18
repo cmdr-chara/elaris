@@ -323,11 +323,18 @@ impl ImagePage {
     }
 
     pub(crate) fn shrink_to_fit_rows(&mut self) {
-        if !self.active || !self.is_shelf() {
-            return;
-        }
         let target_h = self.shelves.used_rows().next_power_of_two().clamp(IMAGE_PAGE_START_ROWS, IMAGE_ATLAS_SIZE);
-        if target_h < self.height {
+        self.shrink_to_rows(target_h);
+    }
+
+    /// Keep less slack after a rest without changing the allocation and growth policy during drawing.
+    pub(crate) fn shrink_to_tight_rows(&mut self) {
+        let target_h = self.shelves.used_rows().next_multiple_of(64).clamp(IMAGE_PAGE_START_ROWS, IMAGE_ATLAS_SIZE);
+        self.shrink_to_rows(target_h);
+    }
+
+    fn shrink_to_rows(&mut self, target_h: u32) {
+        if self.is_shelf() && target_h < self.height {
             self.height = target_h;
             if !self.data.is_empty() {
                 self.data.truncate(self.width as usize * self.height as usize * 4);

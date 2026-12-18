@@ -1,0 +1,62 @@
+--- a/Libraries/LibWebView/WebContentPage.cpp
++++ b/Libraries/LibWebView/WebContentPage.cpp
+@@ -1877,7 +1877,7 @@
+ {
+     auto extension = Application::extension_registry().extension_for_url(url);
+     // FIXME: Let extensions run in private sessions once the user can allow them to.
+-    if (!extension || !HTTP::is_method(method) || client().is_private() == IsPrivate::Yes) {
++    if (!extension || !HTTP::is_method(method) || &client().session() != &Application::default_session()) {
+         async_handle_extension_resource_return(request_id, {}, {});
+         return;
+     }
+@@ -4385,7 +4385,7 @@
+ {
+     using Scope = ExtensionNavigationAccess::Scope;
+     // FIXME: Let extensions run in private sessions once the user can allow them to.
+-    if (requesting_client.is_private() == IsPrivate::Yes)
++    if (&requesting_client.session() != &Application::default_session())
+         return { Scope::None, {}, {}, {}, {} };
+     if (started_in_browser_ui == StartedInBrowserUI::Yes)
+         return { Scope::EveryExtension, {}, {}, {}, {} };
+@@ -4395,8 +4395,12 @@
+     if (held_extension_uuid.has_value())
+         return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {} };
+     if (source.has_value()) {
+-        if (auto extension = source->page->client().hosted_extension())
+-            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
++        // NB: The page that started the navigation may have lost its process, as when its tab closed, which leaves it
++        //     no connection to ask. It hosts no extension then.
++        if (auto* source_client = source->page->routed_connection()) {
++            if (auto extension = source_client->hosted_extension())
++                return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
++        }
+     }
+     return { Scope::WebAccessibleResources, {}, move(requester), {}, {} };
+ }
+@@ -4483,7 +4483,15 @@
+     auto ongoing_navigation = navigable->navigation_with_id(navigation_id);
+     auto* checking = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CheckingIfUnloadingIsCanceled>() : nullptr;
+     if (!checking || ongoing_navigation->worker() != this)
++        return;
++
++    // NB: The process that hosts this page may have gone while the unload check ran, and a page without a connection
++    //     cannot create navigation params, so the navigation is canceled as when the check does not continue.
++    if (!m_client) {
++        ongoing_navigation->page = nullptr;
++        navigable->did_cancel_navigation(move(navigation_id));
+         return;
++    }
+ 
+     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+     // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
+--- a/Libraries/LibWebView/WebWorkerClient.cpp
++++ b/Libraries/LibWebView/WebWorkerClient.cpp
+@@ -277,7 +277,7 @@
+ 
+     auto extension = Application::extension_registry().extension_for_url(url);
+     // FIXME: Let extensions run in private sessions once the user can allow them to.
+-    if (!extension || !HTTP::is_method(method) || is_private() == IsPrivate::Yes) {
++    if (!extension || !HTTP::is_method(method) || session().ptr() != &Application::default_session()) {
+         async_handle_extension_resource_return(request_id, {}, {});
+         return;
+     }

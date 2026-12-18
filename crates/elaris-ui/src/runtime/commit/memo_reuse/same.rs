@@ -97,7 +97,7 @@ fn same_el_cold(a: &crate::el::ElCold, b: &crate::el::ElCold, expanded_virtual_r
         focus, looping, loop_times, trace_name, trace_namespace, ride_bottom, role, label, live, above, above_boundary, motion, frame_motion, opacity_motion, lead,
         #[cfg(feature = "frame-profile")]
         animation_source,
-        animated_changes, instant_entrances, option_as_alt, ime_purpose, window_resize, transition, transition_motion, enter_in_instant, matched, matched_motion, scroll, scroll_axes, sticky, scroll_edges, growth, virtual_estimate, virtual_axis, virtual_grid, virtual_rows,
+        animated_changes, instant_entrances, option_as_alt, ime_purpose, window_resize, transition, transition_motion, enter_in_instant, matched, matched_motion, scroll, scroll_axes, sticky, scroll_edges, growth, folds_from_bottom, virtual_estimate, virtual_axis, virtual_grid, virtual_rows,
         virtual_rows_version, virtual_rows_append_only, virtual_overscan, virtual_row_set_pos, virtual_sticky_headers, virtual_items, glide, input, time_scale, help, help_icons, help_cut, help_side, help_delay, help_anchor, help_open, material, aspect_fit, list_disc, a11y, selection_enabled, wheel_scrolls, on_path, data,
         expanded_memo: _,
         virtual_flat: _,
@@ -147,6 +147,7 @@ fn same_el_cold(a: &crate::el::ElCold, b: &crate::el::ElCold, expanded_virtual_r
         && opt_box_eq(&a.sticky, sticky)
         && a.scroll_edges == *scroll_edges
         && opt_box_eq(&a.growth, growth)
+        && a.folds_from_bottom == *folds_from_bottom
         && a.virtual_estimate == *virtual_estimate
         && a.virtual_axis == *virtual_axis
         && a.virtual_grid == *virtual_grid

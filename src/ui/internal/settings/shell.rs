@@ -4,23 +4,21 @@
 //! own. In narrow panes the sidebar becomes a strip above the page.
 
 use elaris_ui::tok::{space, type_};
-use elaris_ui::{El, Key, ScrollSpec, col, icon, row, text};
+use elaris_ui::{El, Key, ScrollSpec, col, row, text};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
-use crate::ui::icons;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 
 use super::entry::Category;
 use super::nav::nav;
-use super::search::{self, Hit};
+use super::results::results;
+use super::search;
 use super::{CATEGORIES, SCROLL};
 
-const SEARCH_FIELD: &str = "settings-search-field";
+pub(super) const SEARCH_FIELD: &str = "settings-search-field";
 const NAV_SCROLL: &str = "settings-nav-scroll";
-/// The most results listed; a query this loose is better refined.
-const MAX_RESULTS: usize = 30;
 
 pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     let query = cx.state.settings_search.text.trim();
@@ -30,20 +28,20 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     } else {
         results(cx, query)
     };
-    let mut content = content(body);
+    let mut content = content(body, cx.compact);
     if !cx.theme.dark {
         content = content.fill(cx.theme.settings_surface);
     }
     if cx.side_nav {
         let sidebar = col()
             .key("settings-sidebar")
-            .fill(cx.theme.overlay_panel)
+            .fill(cx.theme.overlay_control)
             .w(theme::SETTINGS_SIDEBAR_WIDTH)
             .h_full()
             .min_h(0.0)
             .px(space::S3)
             .pt(theme::PAGE_TOP_PADDING)
-            .gap(theme::PAGE_GROUP_PADDING)
+            .gap(space::S3)
             .child(
                 text("Settings")
                     .font(theme::PAGE_CATEGORY_TITLE)
@@ -74,6 +72,7 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
     } else {
         let strip = col()
             .key("settings-strip")
+            .fill(cx.theme.overlay_control)
             .w_full()
             .px(space::S3)
             .pt(space::S3)
@@ -92,7 +91,12 @@ pub(super) fn shell(cx: &mut PageContext, current: &'static Category) -> El {
 }
 
 /// The scrolling column, its content centred and capped in width.
-fn content(body: El) -> El {
+fn content(body: El, compact: bool) -> El {
+    let inset = if compact {
+        space::S3
+    } else {
+        theme::PAGE_SECTION_GAP
+    };
     col()
         .key(SCROLL)
         .scroll(ScrollSpec {
@@ -103,8 +107,8 @@ fn content(body: El) -> El {
                 col()
                     .w_full()
                     .max_w(theme::PAGE_CONTENT_WIDTH)
-                    .px(theme::PAGE_SECTION_GAP)
-                    .pt(theme::PAGE_TOP_PADDING)
+                    .px(inset)
+                    .pt(inset)
                     .pb(theme::PAGE_CATEGORY_GAP)
                     .child(body),
             ),
@@ -113,59 +117,38 @@ fn content(body: El) -> El {
 
 /// A page's heading and summary above its sections.
 fn page(cx: &mut PageContext, current: &Category) -> El {
-    let theme = cx.theme;
-    let header = page_heading(current.nav.icon, current.nav.title, current.summary, theme);
     col()
         .key(current.nav.key)
         .w_full()
         .gap(theme::PAGE_SECTION_GAP)
-        .child(header)
+        .child(heading(current.nav.title, current.summary, cx))
         .children((current.sections)(cx))
 }
 
-fn page_heading(
-    glyph: &'static elaris_ui::Icon,
-    title: &str,
-    summary: &str,
-    theme: &theme::Theme,
-) -> El {
-    let size = theme::PAGE_HEADER_ICON + theme::PAGE_GROUP_PADDING;
-    row()
+/// The category glyph is already visible in navigation. Keep one reading edge
+/// from the page title through section titles and preference labels.
+pub(super) fn heading(title: &str, summary: &str, cx: &PageContext) -> El {
+    col()
         .w_full()
-        .center_y()
-        .gap(theme::PAGE_GROUP_PADDING)
+        .px(theme::PAGE_GROUP_PADDING)
+        .gap(theme::PAGE_ROW_COPY_GAP)
         .child(
-            row()
-                .size(size, size)
-                .center()
-                .radius(theme::PAGE_GROUP_RADIUS)
-                .continuous_corners()
-                .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
-                .child(
-                    icon(glyph, theme::PAGE_HEADER_ICON)
-                        .color(theme.accent)
-                        .a11y_hidden(),
-                ),
+            text(title)
+                .role("heading")
+                .font(if cx.compact {
+                    theme::PAGE_CATEGORY_TITLE
+                } else {
+                    theme::PAGE_TITLE
+                })
+                .color(cx.theme.text)
+                .wrap(),
         )
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(theme::PAGE_ROW_COPY_GAP)
-                .child(
-                    text(title)
-                        .font(theme::PAGE_TITLE)
-                        .color(theme.text)
-                        .wrap()
-                        .role("heading"),
-                )
-                .child(
-                    text(summary)
-                        .key("internal-page-description")
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .wrap(),
-                ),
+            text(summary)
+                .key("internal-page-description")
+                .font(type_::BODY)
+                .color(cx.theme.text_muted)
+                .wrap(),
         )
 }
 
@@ -202,84 +185,6 @@ fn search_field(cx: &PageContext) -> El {
         !cx.state.settings_search.text.is_empty(),
         |state, _| state.settings_search.clear(),
     )
-}
-
-/// What the query found, each result naming its page.
-fn results(cx: &PageContext, query: &str) -> El {
-    let theme = cx.theme;
-    let mut hits = search::search(query, cx.state, CATEGORIES);
-    let summary = match hits.len() {
-        0 => "Search settings and keyboard shortcuts".to_owned(),
-        1 => "1 match".to_owned(),
-        n if n > MAX_RESULTS => format!(
-            "Showing the first {MAX_RESULTS} of {n} matches. Refine your search to narrow the list."
-        ),
-        n => format!("{n} matches"),
-    };
-    hits.truncate(MAX_RESULTS);
-    let heading = page_heading(&crate::ui::icons::SEARCH, "Search results", &summary, theme);
-    let list = if hits.is_empty() {
-        widgets::message(
-            &icons::SEARCH,
-            "No matching settings",
-            "Try a shorter term such as “zoom”, “tabs” or “cookies”.",
-            theme,
-        )
-        .key("settings-search-empty")
-    } else {
-        super::settings_rows(theme, hits.into_iter().map(|hit| result(cx, hit)))
-    };
-    col()
-        .key("settings-search-results")
-        .w_full()
-        .gap(theme::PAGE_SECTION_GAP)
-        .child(heading)
-        .child(list)
-}
-
-fn result(cx: &PageContext, hit: Hit) -> El {
-    let theme = cx.theme;
-    let Hit {
-        category,
-        category_title,
-        title,
-        detail,
-        target,
-    } = hit;
-    let label = format!("{title}, {category_title}");
-    row()
-        .key(format!("result-{target}"))
-        .w_full()
-        .role("button")
-        .label(label)
-        .radius(theme::FIELD_RADIUS)
-        .hover(theme.hover)
-        .press(theme.press)
-        .center_y()
-        .gap(space::S2)
-        .focusable(true)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .on_press_tx(move |state: &mut AppState, tx| {
-            state.open_setting(category, target.clone(), tx)
-        })
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(theme::PAGE_ROW_COPY_GAP)
-                .child(widgets::row_title(title, theme))
-                .child(
-                    text(format!("{category_title} · {detail}"))
-                        .help_when_truncated(detail)
-                        .font(type_::BODY)
-                        .color(theme.text_muted)
-                        .single_line()
-                        .truncate(),
-                ),
-        )
-        .child(
-            icon(&icons::CHEVRON_RIGHT, theme::ICON)
-                .color(theme.icon)
-                .a11y_hidden(),
-        )
+    .fill(theme.settings_panel)
+    .border(1.0, theme.separator)
 }

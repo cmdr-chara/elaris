@@ -2,7 +2,7 @@
 
 use crate::browser::folders::{Node, SavedFolder};
 use crate::browser::split::Split;
-use crate::tab::{TabId, TabSection};
+use crate::tab::{Tab, TabId, TabSection};
 use elaris_session::{
     PinnedPage, Restore, Session, SessionFolder, SessionIdentity, SessionSplit, SessionTab,
 };
@@ -46,11 +46,11 @@ impl super::AppState {
         if !self.owns_session(session) {
             return;
         }
-        let skip_blank = self.horizontal_tabs() && !self.settings.open_tab_on_startup;
-        let restored = session
-            .restore_tabs(Restore::All { skip_blank }, |tab, deferred, section| {
-                self.restore_tab(tab, deferred, section)
-            });
+        self.restore_spaces(session);
+        let restored = session.restore_tabs(Restore::All, |tab, deferred, section| {
+            self.restore_tab(tab, deferred, section)
+        });
+        self.place_in_spaces(session, &restored);
         let active = restored
             .get(session.active_tab)
             .copied()
@@ -82,9 +82,11 @@ impl super::AppState {
         if !self.owns_session(session) {
             return;
         }
+        self.restore_spaces(session);
         let restored = session.restore_tabs(Restore::Persistent, |tab, deferred, section| {
             self.restore_tab(tab, deferred, section)
         });
+        self.place_in_spaces(session, &restored);
         self.browser.clear_active_tab();
         // A blank window shows no tab, so even the split that was on screen waits parked.
         self.restore_parked_splits(
@@ -93,6 +95,24 @@ impl super::AppState {
         );
         self.restore_folders(&session.folders, &restored, false);
         self.browser.trim_splits();
+    }
+
+    /// Gives the window the spaces the session saved, with the saved one on screen.
+    fn restore_spaces(&mut self, session: &Session) {
+        let spaces = session.saved_spaces();
+        let active = session.active_space.unwrap_or_else(|| spaces.first());
+        self.browser.restore_spaces(spaces, active);
+    }
+
+    /// Puts the `restored` tabs, by session index, in the spaces they were saved in.
+    fn place_in_spaces(&mut self, session: &Session, restored: &[Option<TabId>]) {
+        let spaces = self.browser.spaces().clone();
+        for (index, tab) in restored.iter().enumerate() {
+            if let Some(tab) = tab {
+                let space = session.space_of(index, &spaces);
+                self.browser.assign_restored_space(*tab, space);
+            }
+        }
     }
 
     /// Puts the `restored` tabs, by session index, back in their saved folders.
@@ -110,6 +130,9 @@ impl super::AppState {
                 parent: folder.parent,
                 pinned: folder.pinned,
                 slot: folder.slot,
+                space: folder.space,
+                icon: folder.icon,
+                color: folder.color,
                 tabs: folder
                     .tabs
                     .iter()
@@ -150,6 +173,7 @@ impl super::AppState {
                 url: tab.url.clone(),
                 title: tab.title.clone(),
                 favicon: tab.favicon.clone(),
+                landing: None,
             })
         });
         let (url, title, favicon) = match &pinned {
@@ -276,6 +300,16 @@ impl super::AppState {
             .filter_map(save_split)
             .collect();
         session.folders = self.saved_folders(tab_index);
+        let tabs = self.browser.tabs();
+        session.set_spaces(
+            self.browser.spaces(),
+            self.browser.active_space(),
+            |index| {
+                tabs.get(index)
+                    .filter(|tab| tab.section() != TabSection::Favourite)
+                    .map(Tab::space)
+            },
+        );
         session.set_identity(self.session_identity());
         session
     }
@@ -288,9 +322,10 @@ impl super::AppState {
             .iter()
             .map(|folder| {
                 let parent = self.browser.parent_of(Node::Folder(folder.id));
+                let space = self.browser.folder_space(folder.id);
                 let siblings = match parent.and_then(|parent| self.browser.folder(parent)) {
                     Some(parent) => parent.children.as_slice(),
-                    None => self.browser.section_root(folder.section),
+                    None => self.browser.space_root(folder.section, space),
                 };
                 SessionFolder {
                     name: folder.name.clone(),
@@ -309,6 +344,9 @@ impl super::AppState {
                     slot: siblings
                         .iter()
                         .position(|node| *node == Node::Folder(folder.id)),
+                    space: Some(space).filter(|space| *space != self.browser.spaces().first()),
+                    icon: folder.icon,
+                    color: folder.color,
                 }
             })
             .collect()

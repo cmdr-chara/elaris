@@ -164,6 +164,18 @@ impl WebView {
         })
     }
 
+    /// Allows the active permission prompt only while its site is in use. Nothing is saved.
+    pub fn allow_permission_while_visiting(&mut self, request_id: u64) -> Result<(), String> {
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe {
+            elaris_ladybird_reply_to_permission(
+                self.raw.as_ptr(),
+                request_id,
+                PERMISSION_ALLOW_WHILE_VISITING,
+            )
+        })
+    }
+
     /// Reads or changes one decision for the committed origin of a private view.
     pub fn private_site_permission(
         &mut self,
@@ -290,6 +302,17 @@ impl WebView {
         let url = CString::new(url).map_err(|_| "URL contains an interior NUL byte".to_owned())?;
         // SAFETY: The view is live on its owner's thread.
         status_result(unsafe { elaris_ladybird_load(self.raw.as_ptr(), url.as_ptr()) })
+    }
+
+    pub fn extension(&mut self, command: crate::ladybird::ExtensionCommand) -> Result<(), String> {
+        use crate::ladybird::ExtensionCommand::*;
+        let (action, token) = match command {
+            Click(serial) => (1, serial),
+            Remove(serial) => (2, serial),
+            Answer(token, accepted) => (if accepted { 4 } else { 5 }, token),
+        };
+        // SAFETY: The view is live on its owner thread.
+        status_result(unsafe { elaris_ladybird_extension(self.raw.as_ptr(), action, token) })
     }
 
     pub fn reload(&mut self) -> Result<(), String> {
@@ -549,6 +572,15 @@ impl WebView {
         // SAFETY: The bridge checks that this request is still current.
         status_result(unsafe {
             elaris_ladybird_open_context_target(self.raw.as_ptr(), request, new_tab.into())
+        })
+    }
+
+    /// Clicks an extension's item of the last page menu, which the extension hears of.
+    pub fn click_extension_menu_item(&mut self, item: u64) -> Result<(), String> {
+        // SAFETY: The view lives on the calling engine thread, and the engine ignores an item
+        // that is no longer in its last menu.
+        status_result(unsafe {
+            elaris_ladybird_click_extension_menu_item(self.raw.as_ptr(), item, 0)
         })
     }
 

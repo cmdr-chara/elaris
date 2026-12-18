@@ -192,7 +192,6 @@ fn closing_the_tab_closes_its_name_field() {
 }
 
 mod ui {
-    use elaris_core::settings::TabLayout;
     use elaris_ui::{Env, Ime, Key, KeyEvent, Mods, PointerPress, Runtime};
 
     use super::*;
@@ -210,10 +209,9 @@ mod ui {
         runtime
     }
 
-    fn two_tabs(layout: TabLayout) -> (AppState, TabId, TabId) {
+    fn two_tabs() -> (AppState, TabId, TabId) {
         let (mut state, mail) = titled(PAGE, "Inbox");
         let news = state.browser.open_tab("https://news.example/").unwrap();
-        state.set_tab_layout(layout);
         (state, mail, news)
     }
 
@@ -277,7 +275,7 @@ mod ui {
 
     #[test]
     fn double_clicking_a_sidebar_tab_types_a_name_into_its_row() {
-        let (state, mail, _) = two_tabs(TabLayout::Vertical);
+        let (state, mail, _) = two_tabs();
         let mut runtime = runtime(state);
         let row = format!("tab-{}", mail.raw());
         click(&mut runtime, &row, 1);
@@ -299,7 +297,7 @@ mod ui {
 
     #[test]
     fn double_clicking_a_split_tab_keeps_focus_in_its_name_field() {
-        let (mut state, mail, news) = two_tabs(TabLayout::Vertical);
+        let (mut state, mail, news) = two_tabs();
         state.activate(mail);
         state.place_split_tab(news, 1);
         let mut runtime = runtime(state);
@@ -318,7 +316,7 @@ mod ui {
 
     #[test]
     fn escape_keeps_the_name_and_leaving_the_field_saves_it() {
-        let (state, mail, news) = two_tabs(TabLayout::Vertical);
+        let (state, mail, news) = two_tabs();
         let mut runtime = runtime(state);
         runtime.update(|state, tx| state.start_tab_rename(mail, tx));
         runtime.frame(1.2);
@@ -337,7 +335,7 @@ mod ui {
 
     #[test]
     fn clearing_the_field_gives_back_the_page_title() {
-        let (mut state, mail, _) = two_tabs(TabLayout::Vertical);
+        let (mut state, mail, _) = two_tabs();
         renamed(&mut state, mail, "Mail");
         let mut runtime = runtime(state);
         runtime.update(|state, tx| state.start_tab_rename(mail, tx));
@@ -349,19 +347,8 @@ mod ui {
     }
 
     #[test]
-    fn double_clicking_a_horizontal_tab_types_a_name_into_it() {
-        let (state, mail, _) = two_tabs(TabLayout::Horizontal);
-        let mut runtime = runtime(state);
-        click(&mut runtime, &crate::ui::horizontal_tabs::key(mail), 2);
-        assert_eq!(focused(&runtime), Some(rename_key(mail)));
-        runtime.ime(Ime::Commit("Mail".into()));
-        press(&mut runtime, Key::Enter);
-        assert_eq!(label(&runtime, mail), "Mail");
-    }
-
-    #[test]
     fn the_menu_key_on_a_focused_tab_reaches_rename() {
-        let (state, mail, _) = two_tabs(TabLayout::Vertical);
+        let (state, mail, _) = two_tabs();
         let mut runtime = runtime(state);
         let row = format!("tab-{}", mail.raw());
         runtime.update(|_, tx| tx.focus(row.clone(), true));
@@ -382,7 +369,7 @@ mod ui {
 
     #[test]
     fn escape_from_the_keyboard_tab_menu_returns_focus_to_the_tab() {
-        let (state, mail, _) = two_tabs(TabLayout::Vertical);
+        let (state, mail, _) = two_tabs();
         let mut runtime = runtime(state);
         let row = format!("tab-{}", mail.raw());
         runtime.update(|_, tx| tx.focus(row.clone(), true));
@@ -400,33 +387,31 @@ mod ui {
 
     #[test]
     fn the_menu_renames_an_icon_only_tab_in_a_card() {
-        for layout in [TabLayout::Vertical, TabLayout::Horizontal] {
-            let (mut state, mail, _) = two_tabs(layout);
-            state
-                .browser
-                .move_tab_to(mail, TabSection::Favourite, 0)
-                .unwrap();
-            state.open_context_menu(Some(mail), PointerPress { x: 120.0, y: 160.0 });
-            let mut runtime = runtime(state);
-            let [x, y, w, h] = runtime
-                .elements()
-                .into_iter()
-                .find(|element| {
-                    element.role == "menuitem" && element.label.as_deref() == Some("Rename Tab")
-                })
-                .expect("the tab menu offers Rename Tab")
-                .rect;
-            runtime.pointer_down(x + w / 2.0, y + h / 2.0);
-            runtime.pointer_up(x + w / 2.0, y + h / 2.0);
-            runtime.frame(1.5);
-            runtime.frame(1.6);
-            assert!(runtime.find("tab-name-card").is_some(), "{layout:?}");
-            assert_eq!(focused(&runtime), Some(rename_key(mail)), "{layout:?}");
-            runtime.ime(Ime::Commit("Mail".into()));
-            press(&mut runtime, Key::Enter);
-            assert_eq!(label(&runtime, mail), "Mail", "{layout:?}");
-            assert!(runtime.find("tab-name-card").is_none(), "{layout:?}");
-        }
+        let (mut state, mail, _) = two_tabs();
+        state
+            .browser
+            .move_tab_to(mail, TabSection::Favourite, 0)
+            .unwrap();
+        state.open_context_menu(Some(mail), PointerPress { x: 120.0, y: 160.0 });
+        let mut runtime = runtime(state);
+        let [x, y, w, h] = runtime
+            .elements()
+            .into_iter()
+            .find(|element| {
+                element.role == "menuitem" && element.label.as_deref() == Some("Rename Tab")
+            })
+            .expect("the tab menu offers Rename Tab")
+            .rect;
+        runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+        runtime.pointer_up(x + w / 2.0, y + h / 2.0);
+        runtime.frame(1.5);
+        runtime.frame(1.6);
+        assert!(runtime.find("tab-name-card").is_some());
+        assert_eq!(focused(&runtime), Some(rename_key(mail)));
+        runtime.ime(Ime::Commit("Mail".into()));
+        press(&mut runtime, Key::Enter);
+        assert_eq!(label(&runtime, mail), "Mail");
+        assert!(runtime.find("tab-name-card").is_none());
     }
 
     #[test]
@@ -437,7 +422,7 @@ mod ui {
             ("folder", Key::Enter),
             ("split", Key::Enter),
         ] {
-            let (mut state, mail, news) = two_tabs(TabLayout::Vertical);
+            let (mut state, mail, news) = two_tabs();
             match case {
                 "folder" => {
                     state.browser.create_folder(&[mail, news], "Work").unwrap();
@@ -462,7 +447,7 @@ mod ui {
     #[test]
     fn a_rename_the_keys_started_hands_focus_back_to_the_tab_with_its_ring() {
         for favourite in [false, true] {
-            let (mut state, mail, _) = two_tabs(TabLayout::Vertical);
+            let (mut state, mail, _) = two_tabs();
             let row = if favourite {
                 state
                     .browser

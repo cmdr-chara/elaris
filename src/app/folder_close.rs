@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Close Folder and Tabs: once confirmed, every page inside the folder is asked whether it may
+//! Delete Folder: an empty folder goes at once. One with tabs asks first, unless that is turned
+//! off in Settings; then every page inside the folder is asked whether it may
 //! unload, as closing tabs asks, and only when all agree does the folder close with its
 //! subfolders and tabs. The toast that follows holds a snapshot of the folder, and its Undo
 //! builds the folder again from new tabs, leaving out any tab Reopen Closed Tab already brought
@@ -21,17 +22,38 @@ use crate::tab::{FolderId, Tab, TabId};
 use crate::toast::Toast;
 use crate::ui::icons;
 
+/// Shared by the transient Undo toast and the window's close history.
+pub(super) struct ClosedFolder {
+    snapshot: FolderSnapshot,
+    pub(super) remembered: Vec<(TabId, RecentlyClosedTab)>,
+    shown: Option<TabId>,
+    restored: std::cell::Cell<bool>,
+}
+
 impl AppState {
-    /// The tabs Close Folder and Tabs closes: every tab inside `folder`, in sidebar order.
+    /// The tabs Delete Folder closes: every tab inside `folder`, in sidebar order.
     pub(crate) fn folder_close_targets(&self, folder: FolderId) -> Vec<TabId> {
         self.browser.folder_tabs(folder).map(Tab::id).collect()
     }
 
-    /// Opens the confirmation for closing `folder` and its tabs.
-    pub(crate) fn ask_close_folder(&mut self, folder: FolderId) {
-        if !self.folder_close_targets(folder).is_empty() {
+    /// Delete Folder: removes an empty `folder` at once, and asks before closing one with tabs
+    /// while the setting says to.
+    pub(crate) fn ask_delete_folder(&mut self, folder: FolderId, tx: &mut Tx) {
+        if self.folder_close_targets(folder).is_empty() {
+            self.delete_empty_folder(folder);
+        } else if self.settings.confirm_folder_delete {
             self.folder_close_prompt = Some(folder);
+            self.folder_close_dont_ask = false;
+        } else {
+            self.close_folder(folder, tx);
         }
+    }
+
+    /// The tabs and subfolders at any depth Delete Folder would close with `folder`.
+    pub(crate) fn folder_delete_counts(&self, folder: FolderId) -> (usize, usize) {
+        let tabs = self.folder_close_targets(folder).len();
+        let folders = self.browser.folders_within(folder).len().saturating_sub(1);
+        (tabs, folders)
     }
 
     /// The folder the close confirmation is asking about, while it still holds tabs.
@@ -121,16 +143,23 @@ impl AppState {
             self.open_omnibox(omnibox::Mode::New);
         }
         let message = match remembered.len() {
-            1 => format!("Closed \u{201c}{}\u{201d} and 1 tab", snapshot.name()),
+            1 => format!("Deleted \u{201c}{}\u{201d} and 1 tab", snapshot.name()),
             count => format!(
-                "Closed \u{201c}{}\u{201d} and {count} tabs",
+                "Deleted \u{201c}{}\u{201d} and {count} tabs",
                 snapshot.name()
             ),
         };
+        let closed = Rc::new(ClosedFolder {
+            snapshot,
+            remembered,
+            shown,
+            restored: Default::default(),
+        });
+        self.remember_layout(super::tab_rescue::ClosedLayout::Folder(Rc::clone(&closed)));
         let toast = Toast::new(message).icon(&icons::FOLDER).action(
             "Undo",
             move |state: &mut AppState, tx: &mut Tx| {
-                state.undo_folder_close(&snapshot, &remembered, &overflow, shown, tx);
+                state.undo_folder_close(&closed, &overflow, false, tx);
             },
         );
         self.folder_closed_toasts.push(toast);
@@ -140,15 +169,26 @@ impl AppState {
     /// entries reopened so they cannot come back twice. Entries folder closes pushed out that
     /// nothing has reopened since take back their places, newest first.
     /// A tab already reopened stays where it is and is not built again. The tab that was active
-    /// comes back on screen only while the window still shows what the close left it on.
+    /// comes back on screen for the shortcut; a toast won't steal focus after moving on.
     pub(super) fn undo_folder_close(
         &mut self,
-        snapshot: &FolderSnapshot,
-        remembered: &[(TabId, RecentlyClosedTab)],
+        closed: &ClosedFolder,
         overflow: &ClosedOverflow,
-        shown: Option<TabId>,
+        via_shortcut: bool,
         tx: &mut Tx,
-    ) {
+    ) -> bool {
+        let ClosedFolder {
+            snapshot,
+            remembered,
+            shown,
+            restored,
+        } = closed;
+        let Some((_, first)) = remembered.first() else {
+            return false;
+        };
+        if restored.get() || !self.enter_reopen_space(first.space, tx) {
+            return false;
+        }
         let reopened: Vec<TabId> = remembered
             .iter()
             .filter(|(_, entry)| entry.reopened.get())
@@ -160,8 +200,11 @@ impl AppState {
                 tx,
                 format!("Couldn\u{2019}t reopen \u{201c}{}\u{201d}", snapshot.name()),
             );
-            return;
+            return false;
         };
+        restored.set(true);
+        self.closed_layouts.retain(|layout| !matches!(layout, super::tab_rescue::ClosedLayout::Folder(other) if std::ptr::eq(other.as_ref(), closed)));
+        self.rebind_closed_tabs(&copies);
         // A tab that could not be built keeps its reopen entry.
         for (_, entry) in remembered
             .iter()
@@ -180,7 +223,7 @@ impl AppState {
         self.recently_closed = entries;
         // Activating would drop the copy into an open split picker.
         if let Some(active) = snapshot.active().and_then(|active| copies.get(&active))
-            && self.browser.active_tab().map(Tab::id) == shown
+            && (via_shortcut || self.browser.active_tab().map(Tab::id) == *shown)
             && !self.has_split_picker()
         {
             self.omnibox.close();
@@ -204,5 +247,6 @@ impl AppState {
             ),
         }
         tx.animated();
+        true
     }
 }

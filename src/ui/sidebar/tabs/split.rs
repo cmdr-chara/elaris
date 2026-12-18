@@ -7,6 +7,7 @@ use elaris_ui::{El, row};
 use crate::app::AppState;
 use crate::tab::{TabId, TabSection};
 use crate::ui::components::hover_highlight;
+use crate::ui::components::surface;
 use crate::ui::split_tabs::{self, SplitItem};
 use crate::ui::theme::{self, Theme};
 
@@ -50,7 +51,7 @@ pub(super) fn view(
     let fold = split_tabs::fold(state.settings.split_all_titles, item.shown, true, width, n);
     let reorder = theme::spatial_motion(state.reduced_motion(), theme::TAB_REORDER_MOTION);
     let active = state.browser.active_tab().map(|tab| tab.id());
-    let mut group = row()
+    let group = row()
         .key(item.key())
         .w_full()
         .h(theme::ROW_HEIGHT)
@@ -60,19 +61,8 @@ pub(super) fn view(
         .position_in_set(index + 1, count)
         .radius(theme::ROW_RADIUS)
         .continuous_corners()
-        .fill(if item.shown {
-            theme.tab_active
-        } else {
-            theme.address_field
-        })
         .on_layout_tx(record);
-    if item.shown {
-        group = group.shadow(
-            theme::ACTIVE_SHADOW_Y,
-            theme::ACTIVE_SHADOW_BLUR,
-            theme.tab_active_shadow,
-        );
-    }
+    let mut group = surface::split_tab(group, item.shown, theme);
     if item.panes.iter().all(|id| state.tab_drag.is_hidden(*id)) {
         group = group.opacity(0.0).opacity_motion(elaris_ui::Anim::INSTANT);
     }
@@ -133,7 +123,7 @@ pub(super) fn marked(state: &AppState, id: TabId) -> bool {
 /// A short bar along a favourite tile's foot, or down a tab row's leading edge, that marks a tab
 /// shown in the split.
 pub(super) fn marker(id: TabId, active: bool, tile: bool, theme: &Theme) -> El {
-    let bar = theme::HORIZONTAL_SPLIT_MARKER_HEIGHT;
+    let bar = theme::SPLIT_MARKER_THICKNESS;
     let mark = elaris_ui::el()
         .key(format!("split-tab-marker-{}", id.raw()))
         .radius(bar / 2.0)

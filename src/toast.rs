@@ -33,6 +33,7 @@ pub(crate) struct Toast {
     pub(crate) icon: Option<&'static Icon>,
     pub(crate) detail: Option<String>,
     pub(crate) switch_to: Option<TabId>,
+    pub(crate) persistent: bool,
     pub(crate) action: Option<Action>,
 }
 
@@ -51,6 +52,7 @@ impl Toast {
             message: message.into(),
             icon: None,
             detail: None,
+            persistent: false,
             action: None,
             switch_to: None,
         }
@@ -73,6 +75,12 @@ impl Toast {
             label,
             run: Box::new(run),
         });
+        self
+    }
+
+    /// Keep this notice until dismissed instead of starting a timer.
+    pub(crate) fn persistent(mut self) -> Self {
+        self.persistent = true;
         self
     }
 
@@ -105,7 +113,7 @@ impl From<String> for Toast {
 pub(crate) struct Shown {
     pub(crate) id: u64,
     pub(crate) toast: Toast,
-    expires: f64,
+    expires: Option<f64>,
 }
 
 /// The toasts on screen, oldest first.
@@ -122,28 +130,37 @@ pub(crate) struct Toasts {
 impl Toasts {
     /// Shows `toast`, animating it in, and makes sure the window wakes to take it away.
     pub(crate) fn show(&mut self, tx: &mut Tx, toast: impl Into<Toast>) {
+        self.show_with_id(tx, toast);
+    }
+
+    pub(crate) fn show_with_id(&mut self, tx: &mut Tx, toast: impl Into<Toast>) -> u64 {
         let toast = toast.into();
         let lifetime = if toast.action.is_some() {
             ACTION_LIFETIME
         } else {
             LIFETIME
         };
+        let expires = (!toast.persistent).then(|| {
+            tx.wake_after(Duration::from_secs_f64(lifetime));
+            tx.clock() + lifetime
+        });
         self.next_id += 1;
         self.shown.push(Shown {
             id: self.next_id,
             toast,
-            expires: tx.clock() + lifetime,
+            expires,
         });
         while self.shown.len() > MAX_VISIBLE {
             let oldest = self
                 .shown
                 .iter()
-                .position(|shown| shown.toast.action.is_none())
+                .position(|shown| !shown.toast.persistent && shown.toast.action.is_none())
+                .or_else(|| self.shown.iter().position(|shown| !shown.toast.persistent))
                 .unwrap_or(0);
             self.shown.remove(oldest);
         }
         tx.animated();
-        tx.wake_after(Duration::from_secs_f64(lifetime));
+        self.next_id
     }
 
     /// Runs toast `id`'s action and takes the toast away, if it is still up.
@@ -200,7 +217,8 @@ impl Toasts {
     pub(crate) fn settle(&mut self, clock: f64) -> bool {
         let before = self.shown.len();
         let held = self.held();
-        self.shown.retain(|shown| held || clock < shown.expires);
+        self.shown
+            .retain(|shown| held || shown.expires.is_none_or(|expires| clock < expires));
         self.shown.len() != before
     }
 }
@@ -208,6 +226,20 @@ impl Toasts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persistent_notice_survives_timeout_and_newer_messages() {
+        let mut toasts = Toasts::default();
+        let mut tx = Tx::default();
+        let id = toasts.show_with_id(&mut tx, Toast::new("CPU rendering").persistent());
+        for _ in 0..MAX_VISIBLE {
+            toasts.show(&mut tx, "Saved");
+        }
+        toasts.settle(ACTION_LIFETIME);
+        assert_eq!(messages(&toasts), ["CPU rendering"]);
+        assert!(toasts.dismiss(id));
+        assert!(toasts.shown.is_empty());
+    }
 
     fn messages(toasts: &Toasts) -> Vec<&str> {
         toasts

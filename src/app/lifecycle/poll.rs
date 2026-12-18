@@ -9,14 +9,16 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     if super::super::termination::take_request() {
-        // A SIGTERM quits as the Quit command does, so the session is saved first.
+        // A termination request quits as the Quit command does, so the session is saved first.
         tx.quit();
     }
     state.report_incomplete_quit_cleanup(tx);
     let startup_data_changed = state.poll_startup_data();
     let filter_file_import_changed = state.poll_filter_file_import(tx);
     let bookmark_import_changed = state.poll_bookmark_import(tx);
+    let feedback_changed = state.feedback.poll();
     state.browser.sync_pointer_lock(clock, tx);
     let idle_changed = state.poll_idle(tx) | crate::ui::viewport::poll_handle(state, clock, tx);
     #[cfg(any(
@@ -56,11 +58,13 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let deactivated_drag = false;
     // Before a released drag from another window picks its target.
     if state.browser.section_root(TabSection::Pinned).is_empty() {
-        state.tab_drag.forget_empty_pinned(state.browser.tabs());
+        state
+            .tab_drag
+            .forget_empty_pinned(state.browser.shown_tabs());
     }
     state
         .tab_drag
-        .forget_closed(state.browser.tabs(), state.browser.folders());
+        .forget_closed(state.browser.shown_tabs(), state.browser.folders());
     if state
         .renaming_tab
         .is_some_and(|tab| state.browser.tab(tab).is_none())
@@ -75,6 +79,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let native_preview_changed = false;
     #[cfg(elaris_ui = "macos")]
     let customize_changed = crate::platform::macos::customize::poll(state)
+        | crate::platform::macos::folder_style::poll(state)
         | crate::platform::macos::site_controls::poll(state, tx);
     #[cfg(not(elaris_ui = "macos"))]
     let customize_changed = false;
@@ -89,9 +94,20 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let peek_settled = crate::ui::settle_sidebar_peek(state, clock, tx);
     let site_action_settled = crate::ui::settle_site_action(state, clock);
     let highlight_settled = state.settle_settings_highlight(clock, tx);
-    let nav_ripple_settled = state.advance_settings_nav_ripple(clock, tx);
+    let press_ripple_advanced = crate::ui::press_ripple::advance(state, clock, tx);
     let zoom_chip_settled = crate::ui::settle_zoom_chip(state, clock);
     let animated_icons_settled = crate::ui::components::animated_icon::settle(state, clock, tx);
+    let cpu_notice = !state.cpu_notice_shown && crate::engine::cpu_fallback();
+    if cpu_notice {
+        state.cpu_notice_shown = true;
+        state.toasts.show(
+            tx,
+            crate::toast::Toast::new("GPU unavailable. Using CPU rendering")
+                .icon(&crate::ui::icons::INFO)
+                .detail("Scrolling and animations may be slower.")
+                .persistent(),
+        );
+    }
     let toast_settled = state.toasts.settle(clock);
     if toast_settled {
         tx.animated();
@@ -111,28 +127,25 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let previous_peek = state.browser.peek.as_ref().map(|peek| peek.page.id());
-    // Wayland subsurfaces are rectangular. Opaque chrome hides their pixels outside Rune's
-    // rounded cutout. With translucent chrome those pixels would show through the corners.
-    let rounded_pages = state.browser.fullscreen_tab().is_none() && state.page_radius() > 0.0;
-    let translucent_chrome = crate::ui::theme::window_alpha(&state.settings) < 1.0;
-    state.browser.set_hosted_pages_allowed(
-        cfg!(target_os = "macos")
-            || (!state.settings.rune_compositor && (!rounded_pages || !translucent_chrome)),
-    );
     state.load_progress_before.clear();
     state
         .load_progress_before
         .extend(state.browser.load_progress());
     let mut polled = state.browser.poll();
     let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
-    // A page's fullscreen takes the whole window, not just the page area, and gives it back.
-    let page_full_screen = state.browser.fullscreen_tab().is_some();
-    if page_full_screen != state.page_took_window_full_screen {
-        state.page_took_window_full_screen = page_full_screen;
-        tx.toggle_full_screen();
-    }
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
+    if let Some(tab) = polled.activate
+        && state.browser.tab(tab).is_some()
+    {
+        state.browser.dismiss_peek();
+        state.activate(tab);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(window) = crate::app::native_window(state.window_id) {
+            window.focus();
+        }
+        polled.changed = true;
+    }
     for &tab in &polled.background_tabs {
         state
             .toasts
@@ -146,15 +159,24 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     recover_from_crashes(state, &mut polled, tx);
     let shelf_settled = crate::ui::settle_downloads_shelf(state, clock, tx);
     state.poll_tab_close(&polled, tx);
+    let page_fullscreen = state.browser.fullscreen_tab().is_some();
+    if let Some(fullscreen) = state.fullscreen.update_page(page_fullscreen) {
+        tx.set_full_screen(fullscreen);
+    }
+    // Rectangular Wayland subsurfaces show through rounded pages under translucent chrome.
+    let rounded_pages = !page_fullscreen && state.page_radius() > 0.0;
+    let translucent_chrome = crate::ui::theme::window_alpha(&state.look()) < 1.0;
+    state.browser.set_hosted_pages_allowed(
+        cfg!(target_os = "macos")
+            || (!state.settings.rune_compositor && (!rounded_pages || !translucent_chrome)),
+    );
     crate::ui::form_picker::poll(state, &mut polled, tx);
     let peek_changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, &polled);
 
     let context_menu_changed = crate::ui::components::menu::poll_highlight(state, tx);
-    let context_menu_open = state.context_menu().is_some()
-        || state.page_menu.open()
-        || state.reload_menu.is_some()
-        || state.bookmarks.bar_menu.is_some();
+    let context_menu_open =
+        state.context_menu().is_some() || state.page_menu.open() || state.reload_menu.is_some();
     crate::ui::components::menu::present_native(tx, context_menu_open);
     let switcher_changed = crate::ui::tab_switcher::reconcile(state, tx);
     state.sync_find_tab();
@@ -165,15 +187,10 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let configuration_changed = update_configuration(state, &polled, tx);
     let browsing_data_changed = update_browsing_data_size(state, clock, tx);
     let shared_settings_changed = state.sync_shared_settings();
+    let profiles_changed = state.sync_profile_directory();
     let sidebar_widened = crate::ui::widen_sidebar(state, tx);
     let shared_permissions_changed = state.sync_shared_permissions();
-    for (origin, kind, permission) in std::mem::take(&mut polled.permission_choices) {
-        if state.permission_store.state(&origin, kind)
-            == elaris_core::permissions::PermissionState::Ask
-        {
-            state.save_permission_choice(origin, kind, permission);
-        }
-    }
+    state.keep_permission_choices(std::mem::take(&mut polled.permission_choices));
     let guards_changed = crate::ui::permission_prompt::poll(state, clock, tx);
     if polled.downloads_changed
         && let Some(storage) = &state.storage
@@ -198,6 +215,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     }
     state.note_tab_memory(&polled);
     let task_manager_changed = state.poll_task_manager(&mut polled, tx);
+    let extensions_changed = state.poll_extensions(&mut polled);
     state.poll_memory_saver(tx);
     let bookmarks_changed = state.poll_bookmarks() | state.poll_bookmark_details(&polled, tx);
     let passport_changed = state.poll_passport(clock, tx);
@@ -213,13 +231,25 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let folder_panel_changed = crate::ui::poll_folder_panel(state, clock, tx);
+    let toolbar_changed = state.compact_toolbar()
+        && state
+            .browser
+            .active_tab()
+            .is_some_and(|tab| polled.thumbnails_ready.contains(&tab.id()));
+    if toolbar_changed {
+        // The row takes the colour under it, so a new colour crossfades in.
+        tx.color_motion(crate::ui::theme::TOOLBAR_COLOR_MOTION);
+    }
     let preview_changed = folder_panel_changed | crate::ui::poll_tab_preview(state, clock, tx)
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
+    let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
     let changed = deactivated_drag
+        || swipe_interrupted
         || startup_data_changed
         || filter_file_import_changed
         || bookmark_import_changed
+        || feedback_changed
         || mini_changed
         || native_preview_changed
         || customize_changed
@@ -230,10 +260,12 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || guards_changed
         || peek_changed
         || shelf_settled
+        || toolbar_changed
         || preview_changed
         || history_changed
         || history_page_changed
         || task_manager_changed
+        || extensions_changed
         || bookmarks_changed
         || passport_changed
         || fonts_changed
@@ -243,16 +275,18 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || peek_settled
         || site_action_settled
         || highlight_settled
-        || nav_ripple_settled
+        || press_ripple_advanced
         || zoom_chip_settled
         || zoom_chip_shown
         || animated_icons_settled
+        || cpu_notice
         || toast_settled
         || focus_changed
         || load_released
         || configuration_changed
         || browsing_data_changed
         || shared_settings_changed
+        || profiles_changed
         || sidebar_widened
         || shared_permissions_changed
         || context_menu_changed
@@ -333,7 +367,7 @@ fn announce_downloads(state: &mut AppState, polled: &mut crate::browser::Polled,
     if let Some(message) = started_message(&started) {
         tx.announce(message, elaris_ui::LiveRegion::Polite);
     }
-    if state.horizontal_tabs() || !state.sidebar.collapsed {
+    if !state.sidebar.collapsed {
         return;
     }
     for filename in started {
@@ -378,14 +412,37 @@ fn update_peek(state: &mut AppState, previous: Option<TabId>, clock: f64, tx: &m
         .as_ref()
         .is_some_and(|peek| Some(peek.page.id()) != previous)
     {
-        state.peek_presentation.open(clock);
+        if state.browser.extension_popup().is_some() {
+            state.peek_presentation = Default::default();
+        } else {
+            state.peek_presentation.open(clock);
+        }
         state.dismiss_page_menu();
         crate::ui::dismiss_tab_preview(state);
         tx.focus_when_shown(crate::ui::peek::PAGE, false);
         tx.animated();
     }
+    if let Some(popup) = state
+        .browser
+        .peek
+        .as_mut()
+        .and_then(|peek| peek.extension.as_mut())
+        .filter(|popup| !popup.ready)
+    {
+        let at = *popup
+            .reveal_at
+            .get_or_insert(clock + EXTENSION_REVEAL_DELAY);
+        if clock >= at {
+            popup.ready = true;
+        } else {
+            tx.wake_after(std::time::Duration::from_secs_f64(at - clock));
+        }
+    }
     crate::ui::peek::advance(state, clock, tx)
 }
+
+/// How long an extension popup waits for its page's size before it opens at a default.
+const EXTENSION_REVEAL_DELAY: f64 = 0.4;
 
 fn close_site_controls_after_navigation(state: &mut AppState, polled: &crate::browser::Polled) {
     if state.site_permissions_open
@@ -416,7 +473,7 @@ fn update_find_selection(state: &mut AppState, polled: &crate::browser::Polled) 
 fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = state.tab_drag.cancel_missing_settle(&state.browser);
     if state.tab_drag.is_dragging() {
-        match state.tab_drag.refresh_target(state.browser.tabs()) {
+        match state.tab_drag.refresh_target(state.browser.shown_tabs()) {
             crate::ui::TabDragMoveResult::PreviewChanged => {
                 tx.animated();
                 tx.motion(crate::ui::TAB_REORDER_MOTION);
@@ -428,12 +485,20 @@ fn update_tab_drag(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
             }
             crate::ui::TabDragMoveResult::NoChange => {}
         }
+        if let Some(folder) = state.tab_drag.folder_to_open(clock, tx)
+            && state
+                .browser
+                .folder(folder)
+                .is_some_and(|folder| folder.collapsed && !folder.children.is_empty())
+        {
+            state.browser.set_folder_collapsed(folder, false);
+            state.sync_folder_outline();
+            state.tab_drag.refresh_target(state.browser.shown_tabs());
+            tx.animated();
+            changed = true;
+        }
         if let Some(y) = state.tab_drag.scroll_target(clock) {
-            if state.horizontal_tabs() {
-                tx.scroll_to_instant(crate::ui::horizontal_tabs::SCROLL, y, 0.0);
-            } else {
-                tx.scroll_to_instant("tabs-scroll", 0.0, y);
-            }
+            tx.scroll_to_instant("tabs-scroll", 0.0, y);
             tx.wake_after(std::time::Duration::ZERO);
         }
     }
@@ -561,11 +626,7 @@ fn apply_page_updates(state: &mut AppState, polled: &mut crate::browser::Polled,
         tx.wake_after(std::time::Duration::ZERO);
     }
     if let Some(title) = new_window_title(state) {
-        tx.set_title(if title.is_empty() {
-            APP_NAME.to_owned()
-        } else {
-            title
-        });
+        tx.set_title(title);
     }
 }
 
@@ -575,10 +636,28 @@ fn new_window_title(state: &mut AppState) -> Option<String> {
         .browser
         .active_tab()
         .map_or("", |tab| tab.display_title());
-    (state.window_title.as_deref() != Some(title)).then(|| {
-        state.window_title = Some(title.to_owned());
-        title.to_owned()
-    })
+    let title = if title.is_empty() { APP_NAME } else { title };
+    let profile = state
+        .window_profile_info()
+        .map(|profile| profile.name.as_str());
+    let separator = match (profile, state.browser.private) {
+        (None, _) => "",
+        (_, true) => " — Private · ",
+        _ => " — ",
+    };
+    let name = profile.unwrap_or_default();
+    if state
+        .window_title
+        .as_deref()
+        .and_then(|old| old.strip_prefix(title))
+        .and_then(|rest| rest.strip_prefix(separator))
+        == Some(name)
+    {
+        return None;
+    }
+    let title = format!("{title}{separator}{name}");
+    state.window_title = Some(title.clone());
+    Some(title)
 }
 
 #[cfg(test)]

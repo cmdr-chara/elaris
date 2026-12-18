@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The registered browser layout presets shared by the sidebar and horizontal bar menus.
+//! The registered browser layout presets shared by the sidebar menus.
 
 use elaris_core::settings::LAYOUT_PRESETS;
 use elaris_ui::Tx;
@@ -8,7 +8,6 @@ use elaris_ui::Tx;
 use crate::app::AppState;
 
 use super::{Menu, MenuItem};
-use crate::ui::theme;
 
 pub(crate) fn layout_presets(state: &AppState, menu: Menu, close: fn(&mut AppState)) -> Menu {
     let items = LAYOUT_PRESETS
@@ -21,8 +20,8 @@ pub(crate) fn layout_presets(state: &AppState, menu: Menu, close: fn(&mut AppSta
                     state.open_menu_submenu = None;
                     close(state);
                     state.set_layout_preset(id);
-                    tx.animated();
-                    tx.motion(theme::SIDEBAR_TOGGLE);
+                    // Apply the new viewport once, without intermediate page sizes.
+                    tx.instant();
                 })
         })
         .collect::<Vec<_>>();

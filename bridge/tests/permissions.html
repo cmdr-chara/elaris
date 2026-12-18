@@ -6,8 +6,11 @@
 <button id="location">Request location</button>
 <button id="microphone">Request microphone</button>
 <button id="stop" disabled>Stop microphone</button>
+<button id="stop-camera" disabled>Stop camera</button>
+<button id="camera">Request camera</button>
 <button id="notifications">Request notifications</button>
 <a href="?away">Navigate away</a>
+<video id="preview" autoplay muted playsinline width="320" height="240" hidden></video>
 <pre id="result" aria-live="polite"></pre>
 <script>
   const result = document.querySelector("#result");
@@ -49,6 +52,30 @@
     stop.disabled = true;
     report("Microphone stopped");
   };
+  const camera = document.querySelector("#camera");
+  const preview = document.querySelector("#preview");
+  const stopCamera = document.querySelector("#stop-camera");
+  let video;
+  camera.onclick = async () => {
+    try {
+      video = await navigator.mediaDevices.getUserMedia({ video: true });
+      preview.srcObject = video;
+      preview.hidden = false;
+      camera.disabled = true;
+      stopCamera.disabled = false;
+      report("Camera active");
+    } catch (error) {
+      report("Camera error " + error.name);
+    }
+  };
+  stopCamera.onclick = () => {
+    for (const track of video.getTracks()) track.stop();
+    preview.srcObject = null;
+    preview.hidden = true;
+    camera.disabled = false;
+    stopCamera.disabled = true;
+    report("Camera stopped");
+  };
   document.querySelector("#notifications").onclick = async () => {
     const permission = await Notification.requestPermission();
     report("Notifications " + permission);
@@ -57,6 +84,7 @@
 
   if (location.search === "?location") locationRequest();
   if (location.search === "?microphone") microphone.onclick();
+  if (location.search === "?camera") camera.onclick();
   if (location.search === "?frame") {
     const frame = document.createElement("iframe");
     frame.src = "?location";

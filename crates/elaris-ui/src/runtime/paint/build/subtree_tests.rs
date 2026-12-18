@@ -281,7 +281,7 @@ fn gpu_renderer_capture_subtree_isolates_keyed_element() {
 #[test]
 fn native_glass_readiness_controls_each_subtree_independently() {
     fn view(second: &bool, cx: &mut Cx<bool>) -> El {
-        let first = cx.native_glass("first", 12, el().size(20.0, 20.0)
+        let first = cx.native_glass_overlay("first", 12, crate::ColorScheme::Light, el().size(20.0, 20.0)
             .child(el().size(10.0, 10.0).fill(Color::WHITE)));
         let second = second.then(|| cx.native_glass("second", 12, el().absolute(25.0, 0.0)
             .size(20.0, 20.0).fill(Color::BLACK)));
@@ -293,7 +293,9 @@ fn native_glass_readiness_controls_each_subtree_independently() {
     let core = rt.core_mut();
     let first = core.native_glass_node("first").expect("first node");
     let second = core.native_glass_node("second").expect("second node");
-    assert_eq!(core.native_glass(), &[("first", 12), ("second", 12)]);
+    assert_eq!(core.native_glass(), &[("first", 12, crate::ColorScheme::Light), ("second", 12, crate::ColorScheme::System)]);
+    assert!(core.is_glass_overlay("first"));
+    assert!(!core.is_glass_overlay("second"));
     let fallback = core.instances.clone();
     assert_eq!(fallback.len(), 2);
 
@@ -311,7 +313,7 @@ fn native_glass_readiness_controls_each_subtree_independently() {
 
     rt.update(|second, _| *second = false);
     rt.frame(0.0);
-    assert_eq!(rt.core().native_glass(), &[("first", 12)]);
+    assert_eq!(rt.core().native_glass(), &[("first", 12, crate::ColorScheme::Light)]);
     assert!(rt.core().native_glass_node("second").is_none());
 }
 
@@ -399,7 +401,7 @@ fn native_glass_and_group_lifecycle_returns_to_baseline_after_one_thousand_cycle
     for iteration in 0..1_000 {
         rt.update(|mounted, _| *mounted = true);
         rt.frame(iteration as f64 * 0.02);
-        assert_eq!(rt.core().native_glass(), &[("stress-surface", 16)]);
+        assert_eq!(rt.core().native_glass(), &[("stress-surface", 16, crate::ColorScheme::System)]);
         assert_eq!(rt.core().native_glass_groups().len(), 1);
 
         rt.update(|mounted, _| *mounted = false);

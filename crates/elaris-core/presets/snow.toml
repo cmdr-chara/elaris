@@ -1,0 +1,8 @@
+name = "Snow"
+description = "Clean white, no glass."
+mode = "light"
+accent = "blue"
+background = "#ffffff"
+background_strength = 100
+glass = false
+grain = 0

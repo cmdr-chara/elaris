@@ -1,0 +1,8 @@
+name = "Paper"
+description = "Warm light stock, like a page."
+mode = "light"
+accent = "orange"
+background = "#efe6d6"
+background_strength = 80
+glass = false
+grain = 10

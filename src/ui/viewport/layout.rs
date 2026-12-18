@@ -3,11 +3,12 @@
 //! Lays out the viewport's panes: one page, two side by side, or a grid, with the add-pane button.
 
 use super::arrange;
-use super::divider::{divider, grid_divider, live_divider};
+use super::divider::{live_divider, preview_divider};
 use super::overlay::{header_above_page, indicator, labeled_indicator};
 use super::page::page;
 use super::panes::DropPreview;
 use super::picker;
+use super::toolbar;
 use crate::app::AppState;
 use crate::browser::split;
 use crate::tab::TabId;
@@ -23,24 +24,18 @@ pub(crate) fn view(
     overlays: &mut Vec<El>,
     reduced_motion: bool,
 ) -> El {
-    let top_padding = if header_above_page(state) {
+    let compact = state.compact_toolbar() && state.browser.fullscreen_tab().is_none();
+    let top_padding = if !compact && header_above_page(state) {
         theme::HEADER_HEIGHT
     } else {
         state.page_inset()
     };
     let fullscreen = state.browser.fullscreen_tab().is_some();
     let top_padding = if fullscreen { 0.0 } else { top_padding };
-    let horizontal = state.horizontal_tabs();
     let right = state.sidebar_on_right();
-    let inset = if fullscreen {
-        0.0
-    } else if horizontal {
-        state.page_inset().min(theme::HORIZONTAL_VIEWPORT_INSET)
-    } else {
-        state.page_inset()
-    };
+    let inset = if fullscreen { 0.0 } else { state.page_inset() };
     let radius = if fullscreen { 0.0 } else { state.page_radius() };
-    let viewport = elaris_ui::row()
+    let viewport = elaris_ui::col()
         .key("viewport-container")
         .diagnostic_animation_source(elaris_ui::MotionSource::Viewport)
         .grow(1.0)
@@ -49,12 +44,8 @@ pub(crate) fn view(
         .min_w(0.0)
         .min_h(0.0)
         // With the sidebar hidden, the page sits below the header and in from the left edge too.
-        .pt(if horizontal {
-            crate::ui::bookmarks::horizontal_page_gap(state)
-        } else {
-            top_padding
-        })
-        .pl(if horizontal || state.sidebar.collapsed || right {
+        .pt(top_padding)
+        .pl(if state.sidebar.collapsed || right {
             inset
         } else {
             0.0
@@ -64,12 +55,8 @@ pub(crate) fn view(
         } else {
             inset
         })
-        .pb(inset);
-    let viewport = if horizontal {
-        viewport.w_full().h(0.0)
-    } else {
-        viewport.h_full()
-    };
+        .pb(inset)
+        .h_full();
     if state.toolbar_customize.is_some() && !fullscreen {
         return viewport.child(crate::ui::toolbar::workbench(state, theme, overlays));
     }
@@ -78,11 +65,16 @@ pub(crate) fn view(
     let split = state.browser.displayed_split();
     let layout = elaris_ui::row()
         .key("page-layout")
-        .scale(if state.browser.peek.is_some() {
-            theme::PEEK_BACKGROUND_SCALE
-        } else {
-            1.0
-        })
+        // Switching to an internal page reparents the layout. A fading parent
+        // would keep the outgoing pane alive even with its own transition disabled.
+        .transition(elaris_ui::Transition::none())
+        .scale(
+            if state.browser.peek.is_some() && state.browser.extension_popup().is_none() {
+                theme::PEEK_BACKGROUND_SCALE
+            } else {
+                1.0
+            },
+        )
         .w_full()
         .h_full()
         .min_w(0.0)
@@ -96,6 +88,14 @@ pub(crate) fn view(
             state.split_rect = rect;
             state.browser.set_viewport([rect[2], rect[3]]);
         });
+    let floating = toolbar::floating(state);
+    // Keep the same parent and sizing rules when switching toolbar modes.
+    let layout = layout.h(0.0).grow(1.0).min_h(0.0);
+    let viewport = if compact && !floating {
+        viewport.child(toolbar::docked_strip(state, theme, radius, split.is_none()))
+    } else {
+        viewport
+    };
     let wrap = |id: Option<TabId>, side: usize, weight: f32, child: El| {
         let internal = id
             .and_then(|id| state.browser.tab(id))
@@ -113,7 +113,6 @@ pub(crate) fn view(
             } else {
                 theme.page
             })
-            .radius(radius)
             // A page replaces another at once, as in a tab switch. An animated update, such as
             // the sidebar rows closing, must not fade the old pane out and the new one in.
             .transition(elaris_ui::Transition::none());
@@ -121,7 +120,9 @@ pub(crate) fn view(
             .and_then(|id| state.browser.tab(id))
             .filter(|tab| !tab.is_internal())
             .map(|tab| &tab.surface);
-        let (mut pane, continuous) = pane_content(pane, child, surface, radius, theme);
+        let corners = toolbar::page_corners(state, radius, split.is_none());
+        let (mut pane, continuous) =
+            pane_content(pane.corners(corners), child, surface, corners, theme);
         if let Some(tab) = id.and_then(|id| state.browser.tab(id)) {
             let key = wrapper_key(id, side);
             let mut prompt = crate::ui::permission_prompt::passkey_pane(state, tab, theme, &key);
@@ -129,13 +130,12 @@ pub(crate) fn view(
             if !prompt.is_empty() {
                 pane = pane.child(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .clip_rounded(radius)
+                        .clip_corners(corners)
                         .children(prompt),
                 );
             }
         }
-        if !horizontal
-            && split.is_some()
+        if split.is_some()
             && id.is_some()
             && id == state.browser.active_tab().map(crate::tab::Tab::id)
         {
@@ -177,15 +177,20 @@ pub(crate) fn view(
         let layout = match preview_side {
             Some(0) => layout
                 .child(preview_pane())
-                .child(divider(state, false, theme))
+                .child(preview_divider(state, theme))
                 .child(page),
             Some(1) => layout
                 .child(page)
-                .child(divider(state, false, theme))
+                .child(preview_divider(state, theme))
                 .child(preview_pane()),
             _ => layout.child(page),
         };
-        return viewport.child(layout.children(page_preview));
+        let layout = layout.children(page_preview);
+        return viewport.child(if floating && !toolbar::overlays_pane(state) {
+            toolbar::floating_panel(state, theme, radius, layout)
+        } else {
+            layout
+        });
     };
     let append_preview = (preview_side == Some(panes.len())).then(|| {
         let [_, _, width, height] = state.split_rect;
@@ -239,7 +244,7 @@ pub(crate) fn view(
             let child = pane_child(state, overlays, side);
             let weight = share(&mut rects.iter().map(|rect| rect[2]), rects[side][2], 2);
             if side == 1 {
-                layout = layout.child(live_divider(state, theme));
+                layout = layout.child(live_divider(state, "split-divider".to_owned(), 0, theme));
             }
             layout = layout.child(wrap(id, side, weight, child));
         }
@@ -284,10 +289,9 @@ pub(crate) fn view(
                 row_rects[column][2],
                 count,
             );
-            if column == 1 {
-                grid_row = grid_row.child(grid_divider(state, row_index, count, theme));
-            } else if column > 1 {
-                grid_row = grid_row.child(el().w(split::DIVIDER).inert());
+            if column > 0 {
+                let key = format!("split-grid-divider-{}", side - 1);
+                grid_row = grid_row.child(live_divider(state, key, side - 1, theme));
             }
             grid_row = grid_row.child(wrap(id, side, weight, child));
         }
@@ -310,10 +314,10 @@ fn pane_content(
     pane: El,
     child: El,
     surface: Option<&crate::engine::Surface>,
-    radius: f32,
+    corners: [f32; 4],
     theme: &Theme,
 ) -> (El, bool) {
-    #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     // The surface cuts a hole in the pane, so it waits for the first frame; until then the
     // pane's own fill shows rather than the window behind it.
     if let Some(gpu) = surface
@@ -331,13 +335,13 @@ fn pane_content(
         // clip multiplies its edge coverage and leaves dark fringes along the cutout.
         return (
             anchored_frame(pane.native_surface(gpu.native(), elaris_ui::SurfaceFit::Fill))
-                .child(child.clip_rounded(radius)),
+                .child(child.clip_corners(corners)),
             false,
         );
     }
-    let pane = pane.continuous_corners().clip_rounded(radius);
+    let pane = pane.continuous_corners().clip_corners(corners);
     let content = match surface {
-        #[cfg(any(elaris_ui = "macos", elaris_ui = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         Some(surface) if surface.gpu.as_ref().is_some_and(|gpu| !gpu.shows_bitmap()) => {
             pane.child(child)
         }

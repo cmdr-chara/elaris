@@ -52,20 +52,32 @@ def rewrite_section(section: List[str]) -> List[str]:
     if not old or not new:
         return []
     out = [f"diff --git a/{old} b/{new}\n"]
+    in_hunk = False
     for line in section[1:]:
-        if line.startswith(("index ", "similarity ", "Binary files")):
+        if line.startswith("@@"):
+            in_hunk = True
+        if in_hunk:
+            out.append(rewrite_text(line) if line[:1] in {" ", "+", "-", "@"} else line)
+            continue
+        marker = next(
+            (prefix for prefix in ("--- ", "+++ ", "rename from ", "rename to ", "copy from ", "copy to ")
+             if line.startswith(prefix)),
+            "",
+        )
+        if not marker:
             out.append(line)
-        elif line.startswith(("--- a/", "+++ b/", "rename from ", "rename to ", "copy from ", "copy to ")):
-            prefix, _, path = line.partition(" ")
-            if path.startswith(("a/", "b/")):
-                path = path[:2] + map_path(path[2:])
-            else:
-                path = map_path(path)
-            out.append(f"{prefix} {path}")
-        elif line[:1] in {" ", "+", "-", "@"}:
-            out.append(rewrite_text(line))
+            continue
+        path = line[len(marker):].removesuffix("\n")
+        newline = "\n" if line.endswith("\n") else ""
+        if path == "/dev/null":
+            mapped = path
         else:
-            out.append(line)
+            side = path[:2] if marker in ("--- ", "+++ ") and path.startswith(("a/", "b/")) else ""
+            mapped = map_path(path[len(side):])
+            if not mapped:
+                return []
+            mapped = side + mapped
+        out.append(f"{marker}{mapped}{newline}")
     return out
 
 
@@ -132,7 +144,7 @@ def adopt(args: argparse.Namespace) -> None:
 
 
 def register_commands(commands) -> None:
-    command = commands.add_parser("adopt-rune", help="Port upstream Rune commits into Elaris UI, keeping authorship")
+    command = commands.add_parser("adopt-rune", help="Port upstream Rune commits, keeping authorship")
     command.add_argument("commits", nargs="+", metavar="COMMIT", help="Upstream commit to port (full or abbreviated SHA)")
     command.add_argument("--repo", default=RUNE_URL, help="Rune repository URL or path (default: upstream)")
     command.add_argument("--check", action="store_true", help="Only report whether each patch applies; commit nothing")

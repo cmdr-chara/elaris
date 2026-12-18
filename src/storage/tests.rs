@@ -821,6 +821,7 @@ fn version_4_pins_restore_as_pinned_tabs_and_save_their_pinned_page() {
         url: "https://example.com/start".into(),
         title: "Start".into(),
         favicon: None,
+        landing: Some("https://example.com/landed".into()),
     });
     write_session_atomic(&path, &session).unwrap();
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -831,7 +832,7 @@ fn version_4_pins_restore_as_pinned_tabs_and_save_their_pinned_page() {
 
     fs::write(
         &path,
-        r#"{"version":6,"tabs":[{"url":"https://example.com","title":""}],"active_tab":0,
+        r#"{"version":7,"tabs":[{"url":"https://example.com","title":""}],"active_tab":0,
         "favourites":[0],"pinned":[0]}"#,
     )
     .unwrap();
@@ -931,7 +932,7 @@ fn unreadable_or_future_sessions_survive_background_and_acknowledged_saves() {
     for contents in [
         "{ malformed",
         r#"{"format":2,"windows":[]}"#,
-        r#"{"format":1,"restore_on_launch":false,"windows":[{"version":6,"tabs":[],"active_tab":0}]}"#,
+        r#"{"format":1,"restore_on_launch":false,"windows":[{"version":7,"tabs":[],"active_tab":0}]}"#,
     ] {
         let temp = TempDir::new();
         let paths = Paths::resolve_with(

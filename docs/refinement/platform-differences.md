@@ -34,7 +34,7 @@ What differs between the macOS and Linux interfaces today, and what has and has 
 | Check | Status |
 | --- | --- |
 | macOS native layout screenshots, light and dark, 2× and 1.5×, wide, narrow and minimum size | Looked at for the tabs fixture at 2× and 1.5×; the other fixtures were not inspected on macOS |
-| Linux layout rendered on macOS (`--features linux-ui`) | Horizontal toolbar, command palette, Peek, split and Settings inspected; no defects found |
+| Linux layout rendered on macOS (`--features linux-ui`) | Toolbar, command palette, Peek, split and Settings inspected; no defects found |
 | Linux titlebar, window decorations, menus and popover placement | **Not verified.** Offscreen fixtures do not draw them. |
 | Wayland and X11 behaviour, fractional scaling and mixed DPI on a real display | **Not verified.** No Linux machine or running Docker daemon was available. |
 | Linux compilation of the refactors | **Not verified.** Only the macOS target was installed. |

@@ -2,9 +2,7 @@
 
 use super::{Browser, TabId};
 
-pub(crate) use elaris_session::split::{
-    DIVIDER, MAX_PANES, PaneDrop, Split, grid_first_share, widths,
-};
+pub(crate) use elaris_session::split::{DIVIDER, MAX_PANES, PaneDrop, Split, widths};
 /// A split as it was before Remove Pane or Exit Split View, for Undo. See
 /// [`Browser::split_change`].
 #[derive(Clone, Copy)]
@@ -15,7 +13,41 @@ pub(crate) struct SplitUndo {
     active: Option<TabId>,
 }
 
+impl SplitUndo {
+    /// Replace identities of tabs recreated by Reopen Closed Tab. Earlier closes
+    /// may still name them as survivors of an earlier, larger split.
+    pub(crate) fn rebind(&mut self, copies: &std::collections::HashMap<TabId, TabId>) {
+        for split in std::iter::once(&mut self.before).chain(&mut self.after) {
+            for id in split.panes.iter_mut().flatten() {
+                if let Some(&copy) = copies.get(id) {
+                    *id = copy;
+                }
+            }
+        }
+        if let Some(active) = &mut self.active
+            && let Some(&copy) = copies.get(active)
+        {
+            *active = copy;
+        }
+    }
+}
+
 impl Browser {
+    /// Restore these as parked splits first. The command activates the chosen
+    /// pane only after every tab and every valid split is back in place.
+    pub(crate) fn closed_split_undo(&self, before: Split) -> SplitUndo {
+        let after = self
+            .splits()
+            .find(|s| before.tabs().any(|tab| s.contains(tab)))
+            .copied();
+        SplitUndo {
+            before,
+            after,
+            current: false,
+            active: None,
+        }
+    }
+
     /// Sets the Maximum panes limit and trims every split down to it.
     pub(crate) fn set_split_view_limit(&mut self, limit: usize) {
         if self.split_view_limit != limit {
@@ -171,7 +203,7 @@ impl Browser {
         self.split = Some(Split {
             panes,
             pane_count,
-            ratio: 0.5,
+            dividers: [0.0; MAX_PANES],
             rows: None,
         });
         self.mark_session_changed();
@@ -250,7 +282,7 @@ impl Browser {
             panes.push((id, row));
         }
         let tabs: Vec<_> = panes.iter().map(|pane| pane.0).collect();
-        self.split = Split::of(&tabs, split.ratio).map(|mut new| {
+        self.split = Split::of(&tabs, 0.5).map(|mut new| {
             if split.rows.is_some() {
                 let mut rows = [0; MAX_PANES];
                 for (row, pane) in rows.iter_mut().zip(&panes) {
@@ -258,7 +290,7 @@ impl Browser {
                 }
                 new.rows = Some(rows);
             }
-            new
+            new.keep_dividers(&split)
         });
         self.release_parked(id);
         self.mark_session_changed();
@@ -348,14 +380,14 @@ impl Browser {
         {
             return false;
         }
-        let rows = split.rows;
+        let before = *split;
         *split = if below {
             split.grown_below()
         } else {
             split.grown()
         };
         let added = *split;
-        self.added_pane = Some((added, rows));
+        self.added_pane = Some((added, before));
         self.mark_session_changed();
         true
     }
@@ -372,11 +404,11 @@ impl Browser {
         } else {
             let before = *split;
             split.remove_pane(side);
-            if let Some((after, rows)) = added
+            if let Some((after, original)) = added
                 && after == before
                 && side + 1 == count
             {
-                split.rows = rows;
+                *split = original;
             }
             self.mark_session_changed();
         }
@@ -439,9 +471,9 @@ impl Browser {
     /// Gives the panes of the split on screen even widths.
     pub(crate) fn even_split(&mut self) {
         if let Some(split) = &mut self.split
-            && split.ratio != 0.5
+            && !split.is_even()
         {
-            split.ratio = 0.5;
+            split.dividers.fill(0.0);
             self.mark_session_changed();
         }
     }
@@ -498,7 +530,7 @@ impl Browser {
     }
 
     /// Puts back the split `undo` saved, unless its tabs moved on since: one closed, joined
-    /// another split, or the split changed again, or it no longer fits the Maximum panes limit.
+    /// another split, left this space, or the split changed or no longer fits the pane limit.
     /// A split shown now stays shown. True when it did.
     pub(crate) fn undo_split_change(&mut self, undo: SplitUndo) -> bool {
         let SplitUndo {
@@ -507,8 +539,10 @@ impl Browser {
             current,
             active,
         } = undo;
-        if before.tabs().any(|tab| self.tab(tab).is_none())
-            || before.panes().len() > self.split_view_limit.min(MAX_PANES)
+        if before.tabs().any(|id| {
+            self.tab(id)
+                .is_none_or(|tab| !tab.in_space(self.active_space))
+        }) || before.panes().len() > self.split_view_limit.min(MAX_PANES)
         {
             return false;
         }
@@ -653,18 +687,16 @@ impl Browser {
 
     /// Moves the divider to `left`, within the panes' minimum widths. True when this move
     /// newly pinned the divider against one of those limits.
-    pub(crate) fn resize_split(&mut self, left: f32) -> bool {
+    pub(crate) fn resize_split(&mut self, index: usize, left: f32) -> bool {
         let width = self.window.viewport[0];
         let Some(split) = &mut self.split else {
             return false;
         };
-        let available = (width - DIVIDER).max(1.0);
-        let clamped = widths(width, left / available)[0];
-        let ratio = clamped / available;
-        let arrived = clamped != left && ratio != split.ratio;
-        let changed = ratio != split.ratio;
-        split.ratio = ratio;
-        if changed {
+        let Some(&before) = split.dividers.get(index) else {
+            return false;
+        };
+        let arrived = split.resize(width, index, left);
+        if before != split.dividers[index] {
             self.mark_session_changed();
         }
         arrived
@@ -762,7 +794,7 @@ mod tests {
         browser.split = Some(Split {
             panes,
             pane_count: 3,
-            ratio: 0.5,
+            dividers: [0.0; MAX_PANES],
             rows: Some(rows),
         });
         browser.activate_tab(b);
@@ -824,6 +856,24 @@ mod tests {
         browser.split_view_limit = 2;
         assert!(!browser.undo_split_change(undo));
         assert!(browser.split == Split::of(&[b, c], 0.5));
+    }
+
+    #[test]
+    fn undo_does_not_pull_a_pane_from_another_space() {
+        let mut browser = Browser::default();
+        let work = browser.create_space("Work", None, None).unwrap();
+        let a = browser.open_tab("a.example").unwrap();
+        let b = browser.open_tab("b.example").unwrap();
+        browser.split = Split::of(&[a, b], 0.5);
+        browser.activate_tab(a);
+        let undo = browser
+            .split_change(a, |browser| browser.exit_split_of(a))
+            .unwrap();
+
+        assert!(browser.move_tab_to_space(b, work));
+        assert!(!browser.undo_split_change(undo));
+        assert!(browser.split.is_none());
+        assert_eq!(browser.active_tab().map(|tab| tab.id()), Some(a));
     }
 
     #[test]
@@ -1374,6 +1424,6 @@ mod tests {
         assert_eq!(browser.split.unwrap().row_ranges(), [0..2, 2..3]);
         assert_eq!(browser.visible_tabs(), [Some(a), Some(b), None]);
         browser.even_split();
-        assert_eq!(browser.split.unwrap().ratio, 0.5);
+        assert!(browser.split.unwrap().is_even());
     }
 }

@@ -133,19 +133,15 @@ pub(crate) fn dispatch_with_repeat(
     match shortcut {
         Shortcut::NewWindow => crate::open_browser_window(),
         Shortcut::NewPrivateWindow => crate::open_private_browser_window(),
-        Shortcut::NewTab if state.omnibox.open && !state.horizontal_tabs() => {
-            state.omnibox.close();
-            tx.focus(ui::viewport::focus_key(&state.browser), false);
-        }
-        Shortcut::NewTab => app::new_tab(state, tx),
+        Shortcut::NewTab => toggle_new_tab_omnibox(state, tx),
         Shortcut::OpenFile => open_file(tx),
         Shortcut::ReopenClosedTab => {
-            if state.reopen_recently_closed(0).is_some() {
+            if state.reopen_last_close(tx) {
                 tx.focus(ui::viewport::focus_key(&state.browser), false);
             }
         }
         Shortcut::Close | Shortcut::ClosePinnedTab => {
-            if state.omnibox.open && !state.horizontal_tabs() {
+            if state.omnibox.open {
                 state.omnibox.close();
                 tx.focus(ui::viewport::focus_key(&state.browser), false);
             } else if let Some(tab) = state.browser.active_tab().map(Tab::id) {
@@ -240,8 +236,7 @@ pub(crate) fn dispatch_with_repeat(
                 state.change_page_zoom(id, delta);
             }
         }
-        Shortcut::ToggleSidebar if !state.horizontal_tabs() => ui::toggle_sidebar(state, tx),
-        Shortcut::ToggleSidebar => {}
+        Shortcut::ToggleSidebar => ui::toggle_sidebar(state, tx),
         Shortcut::OpenSettings => app::open_settings(state, tx),
         Shortcut::OpenHistory => app::open_history(state, tx),
         Shortcut::OpenDownloads if !state.is_mini() => ui::toggle_downloads(state, tx),
@@ -251,11 +246,6 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::BookmarkAllTabs => state.bookmark_all_tabs(tx),
         Shortcut::OpenBookmarks => app::open_bookmarks(state, tx),
         Shortcut::SearchBookmarks => app::search_bookmarks(state, tx),
-        Shortcut::ToggleBookmarksBar => {
-            state.toggle_bookmarks_bar();
-            tx.animated();
-            tx.motion(ui::theme::SIDEBAR_TOGGLE);
-        }
         Shortcut::OpenTaskManager => app::open_task_manager(state, tx),
         Shortcut::OpenPerformanceInspector => app::open_performance_inspector(state, tx),
         Shortcut::AddSplitPane => state.add_split_pane(false, tx),
@@ -264,6 +254,8 @@ pub(crate) fn dispatch_with_repeat(
         Shortcut::FocusPreviousPane => state.focus_pane(-1, tx),
         Shortcut::MovePaneRight => state.move_active_pane(1, tx),
         Shortcut::MovePaneLeft => state.move_active_pane(-1, tx),
+        Shortcut::PreviousSpace => state.switch_space_beside(-1, tx),
+        Shortcut::NextSpace => state.switch_space_beside(1, tx),
         Shortcut::PreviousTab
         | Shortcut::NextTab
         | Shortcut::SelectTab(_)
@@ -301,14 +293,25 @@ pub(crate) fn open_file(tx: &mut Tx) {
 
 /// The tab a tab-selecting shortcut picks.
 fn target(browser: &Browser, shortcut: Shortcut) -> Option<TabId> {
-    let tabs = browser.tabs();
     let active = || browser.active_tab().map(Tab::id);
     match shortcut {
         Shortcut::PreviousTab => browser.tab_beside(active()?, -1),
         Shortcut::NextTab => browser.tab_beside(active()?, 1),
-        Shortcut::SelectTab(index) => tabs.get(index).map(Tab::id),
-        Shortcut::SelectLastTab => tabs.last().map(Tab::id),
+        Shortcut::SelectTab(index) => browser.space_tabs().nth(index).map(Tab::id),
+        Shortcut::SelectLastTab => browser.space_tabs().last().map(Tab::id),
         _ => None,
+    }
+}
+
+/// Cmd+T shows the omnibox for a new tab, or hides it again, without making a tab: the tab is
+/// created when an address is committed.
+fn toggle_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
+    if state.omnibox.open {
+        state.omnibox.close();
+        tx.focus(ui::viewport::focus_key(&state.browser), false);
+    } else {
+        state.open_omnibox(crate::omnibox::Mode::New);
+        tx.focus("omnibox-input", false);
     }
 }
 
@@ -348,53 +351,97 @@ mod tests {
     }
 
     #[test]
-    fn dispatched_menu_shortcuts_reuse_browser_actions() {
+    fn new_tab_shortcut_toggles_the_omnibox_without_making_a_tab() {
         let mut state = AppState::new(Some("example.com"));
         let original = state.browser.active_tab().unwrap().id();
-        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
-        assert_eq!(state.browser.tabs().len(), 2);
-        assert_eq!(
-            state.browser.active_tab().unwrap().url,
-            elaris_session::internal::InternalPage::NewTab.address()
-        );
-        assert!(state.omnibox.open);
+        let address = state.browser.active_tab().unwrap().url.clone();
 
         dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
-        assert_eq!(state.browser.tabs().len(), 2);
-        assert!(!state.omnibox.open);
-
-        dispatch(&mut state, Shortcut::Close, &mut Tx::default());
         assert_eq!(state.browser.tabs().len(), 1);
-        assert_eq!(state.browser.active_tab().unwrap().id(), original);
-        assert!(!state.omnibox.open);
-    }
-
-    #[test]
-    fn new_tab_shortcut_keeps_creating_tabs_while_horizontal_omnibox_is_open() {
-        let mut state = AppState::new(Some("example.com"));
-        state.settings.tab_layout = elaris_core::settings::TabLayout::Horizontal;
-
-        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
-        let first_new_tab = state.browser.active_tab().unwrap().id();
-        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
-
-        assert_eq!(state.browser.tabs().len(), 3);
-        assert_ne!(state.browser.active_tab().unwrap().id(), first_new_tab);
         assert!(state.omnibox.open);
         assert_eq!(state.omnibox.mode, crate::omnibox::Mode::New);
+        assert_eq!(state.omnibox.input.text, "");
+
+        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+        assert_eq!(state.browser.tabs().len(), 1);
+        assert!(!state.omnibox.open);
+
+        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+        dispatch(&mut state, Shortcut::Close, &mut Tx::default());
+        assert!(!state.omnibox.open, "Close dismisses the omnibox first");
+        assert_eq!(state.browser.tabs().len(), 1);
+        assert_eq!(state.browser.active_tab().unwrap().id(), original);
+        assert_eq!(state.browser.active_tab().unwrap().url, address);
     }
 
     #[test]
-    fn close_shortcut_closes_the_horizontal_new_tab_with_its_omnibox_open() {
+    fn an_address_committed_after_new_tab_opens_a_tab_and_keeps_the_page() {
         let mut state = AppState::new(Some("example.com"));
-        state.settings.tab_layout = elaris_core::settings::TabLayout::Horizontal;
-        app::new_tab(&mut state, &mut Tx::default());
+        let original = state.browser.active_tab().unwrap().id();
+        let address = state.browser.active_tab().unwrap().url.clone();
 
-        dispatch(&mut state, Shortcut::Close, &mut Tx::default());
-        state.sync_omnibox_tab();
+        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+        state
+            .omnibox
+            .input
+            .replace_text("https://example.org/".to_owned());
+        state.submit_omnibox();
 
+        assert_eq!(state.browser.tabs().len(), 2);
+        let active = state.browser.active_tab().unwrap();
+        assert_ne!(active.id(), original);
+        assert_eq!(active.url, "https://example.org/");
+        assert_eq!(state.browser.tab(original).unwrap().url, address);
+    }
+
+    #[test]
+    fn new_tab_shortcut_toggles_the_omnibox_of_a_window_without_tabs() {
+        let mut state = AppState::new(None);
+        assert!(state.browser.tabs().is_empty());
+
+        for _ in 0..2 {
+            dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+            assert!(state.omnibox.open);
+            dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+            assert!(!state.omnibox.open);
+        }
+        dispatch(&mut state, Shortcut::NewTab, &mut Tx::default());
+        state
+            .omnibox
+            .input
+            .replace_text("https://example.org/".to_owned());
+        state.submit_omnibox();
         assert_eq!(state.browser.tabs().len(), 1);
-        assert!(!state.omnibox.open);
+    }
+
+    #[test]
+    fn cmd_t_toggles_the_omnibox_off_and_on_while_its_field_has_focus() {
+        use elaris_ui::{Env, Runtime};
+
+        let mut state = AppState::new(Some("example.com"));
+        state.open_omnibox(crate::omnibox::Mode::New);
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            (1280.0, 800.0),
+            Env::new(false, 1.0),
+        );
+        runtime.on_key = Some(crate::shortcuts::on_key);
+        runtime.update(|_, tx| tx.focus("omnibox-input", false));
+        runtime.frame(0.0);
+        let cmd_t = KeyEvent {
+            key: Key::Command('t'),
+            mods: Mods {
+                cmd: true,
+                ..Mods::default()
+            },
+        };
+        for expected in [false, true, false] {
+            runtime.key(cmd_t.clone());
+            runtime.frame(0.1);
+            assert_eq!(runtime.state.omnibox.open, expected);
+            assert_eq!(runtime.state.browser.tabs().len(), 1);
+        }
     }
 
     #[test]
@@ -450,6 +497,7 @@ mod tests {
         let mut state = AppState::new(Some("example.com"));
         let active = state.browser.active_tab().unwrap().id();
         state.browser.peek = Some(PeekState {
+            extension: None,
             page: Tab::new(TabId::next(), "https://example.org/".into()),
             source: active,
             origin: [0.0, 0.0],
@@ -614,7 +662,7 @@ mod tests {
 
         let mut state = AppState::new(Some("example.com"));
         // The toolbar keeps the address bar focusable, so a stray refocus would leave it.
-        state.settings.tab_layout = elaris_core::settings::TabLayout::Horizontal;
+        state.settings.address_bar = elaris_core::settings::AddressBarPosition::Toolbar;
         let (engine, fake) = crate::engine::Engine::fake();
         state.browser.connect(engine);
         let background = state.browser.open_tab("https://example.org/").unwrap();

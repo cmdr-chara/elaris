@@ -74,6 +74,7 @@ jobs:
             ccache --version
           } | shasum -a 256 | cut -d ' ' -f 1)"
           inputs="${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}"
+          echo "toolchain-prefix=bridge-macos-v2-${RUNNER_ARCH}-${toolchain}" >> "$GITHUB_OUTPUT"
           echo "prefix=bridge-macos-v2-${RUNNER_ARCH}-${toolchain}-${inputs}" >> "$GITHUB_OUTPUT"
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/.bridge-ccache" >> "$GITHUB_ENV"
           # Resolve Rust tools the same way as ./elaris for every subsequent step.
@@ -89,12 +90,16 @@ jobs:
             .bridge-ccache
             .git/modules/Build/caches/vcpkg-binary-cache
           key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ${{ steps.cache-key.outputs.prefix }}-
+          # Reuse individually matching packages and compiler outputs when a pin changes the manifest.
+          restore-keys: |
+            ${{ steps.cache-key.outputs.prefix }}-
+            ${{ steps.cache-key.outputs.toolchain-prefix }}-
 
       - uses: Swatinem/rust-cache@v2
         with:
           key: bridge-macos
           cache-on-failure: true
+          save-if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
       - name: Build Ladybird, the bridge and Elaris
         id: build
@@ -109,7 +114,9 @@ jobs:
           ccache --show-stats
 
       - name: Save Ladybird compiler and vcpkg archives
-        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        if: >-
+          always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+          (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
         uses: actions/cache/save@v4
         with:
           path: |
@@ -144,6 +151,7 @@ jobs:
           ELARIS_SESSION_PROBES: '1'
           ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
         run: cargo test --locked --bin elaris --features ladybird-bridge -- two_profiles --include-ignored
+
 
       - name: Check the tests left no Ladybird helpers
         run: |

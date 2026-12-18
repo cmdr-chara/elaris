@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Fade the native macOS traffic lights in only while the pointer is over them. At rest they are
-//! transparent, over the plain circles the sidebar draws in their place.
+//! Fade the native macOS traffic lights in while the pointer is over their cluster. At rest they
+//! are transparent, over the plain circles the sidebar draws in their place.
 
 #![cfg_attr(elaris_ui = "linux", allow(dead_code))]
 
@@ -88,20 +88,8 @@ pub(crate) fn install(window: &RuneWindowHandle) {
                 ),
             );
         }
-        // Rune moves the buttons within this parent when the tab layout changes. The
-        // tracking area covers both positions, whichever layout the window opened in.
-        let travel = f64::from(
-            (crate::ui::theme::HEADER_HEIGHT - crate::ui::theme::HORIZONTAL_STRIP_HEIGHT).abs()
-                / 2.0,
-        );
-        group.origin.y -= travel;
-        group.size.height += 2.0 * travel;
-        // Reveal the native controls while the pointer is anywhere in the titlebar row, as the
-        // Linux toolbar does. Keep the tracking area on the controls' superview so it follows
-        // AppKit's titlebar geometry and works with either sidebar position.
-        let bounds = parent.bounds();
-        group.origin.x = bounds.origin.x;
-        group.size.width = bounds.size.width;
+        // Keep the tracking area on the controls' superview so it follows AppKit's titlebar
+        // geometry without revealing them across the full row.
         let Some(tracker) = buttons.first() else {
             return;
         };

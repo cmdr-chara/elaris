@@ -101,9 +101,9 @@ class PackageIntegration(unittest.TestCase):
             subprocess.run([*install_tools, f"--root={jail}", f"--log={self.work / 'dpkg.log'}",
                             "--force-depends", "--path-include=/usr/share/doc/elaris/*", *args], check=True)
 
-        for version in ("0.1.0-beta.2", "0.1.0-beta.10"):
+        for version, mask in (("0.1.0-beta.2", 0o022), ("0.1.0-beta.10", 0o077)):
             (prefix / "share/Lagom/resource.txt").write_text(version)
-            subprocess.run([sys.executable, SCRIPT, prefix, version, arch, output], check=True)
+            subprocess.run([sys.executable, SCRIPT, prefix, version, arch, output], check=True, umask=mask)
             package = output / f"Elaris-{version}-linux-{arch}.deb"
             fields = subprocess.check_output(["dpkg-deb", "--field", package], text=True)
             self.assertIn(f"Version: {make_deb.debian_version(version)}\n", fields)

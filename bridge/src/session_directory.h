@@ -10,6 +10,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* What a native session clears in full, as the test hooks name it. */
+enum class ClearCategory { SiteData, HttpCache };
+
 namespace Elaris {
 
 // The fixture root is trusted. Never resolve a child through a symlink or release

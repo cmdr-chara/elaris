@@ -80,6 +80,7 @@ class SetupTests(unittest.TestCase):
         with (
             patch.object(dependencies.platform, "system", return_value="Linux"),
             patch.object(dependencies, "_linux_package_manager", return_value="apt-get"),
+            patch.object(dependencies, "linux_ui_ready", return_value=False),
             patch.object(dependencies, "_privileged_prefix", return_value=("sudo",)),
             patch.object(dependencies, "run") as run,
         ):
@@ -99,6 +100,7 @@ class SetupTests(unittest.TestCase):
             patch.object(dependencies.shutil, "which", return_value="/usr/bin/sudo"),
             patch.object(dependencies.platform, "system", return_value="Linux"),
             patch.object(dependencies, "_linux_package_manager", return_value="apt-get"),
+            patch.object(dependencies, "linux_ui_ready", return_value=False),
             patch.object(dependencies, "run") as run,
         ):
             dependencies.install_ui_system_dependencies()

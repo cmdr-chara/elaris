@@ -71,6 +71,7 @@ pub(crate) struct NodeCold {
     /// `El::sticky_top`, `El::sticky_bottom` and `El::stuck_shadow`.
     pub(super) sticky: Option<Box<crate::el::Sticky>>,
     pub(super) growth: Option<Box<GrowthSpec>>,
+    pub(super) folds_from_bottom: bool,
     pub(super) glide: Option<crate::growth::FoldGlide>,
     pub(crate) a11y: crate::el::A11y,
     /// The image ratio this picture's layout took, when it sizes one side from its pixels.
@@ -126,6 +127,7 @@ impl crate::cold::Empty for NodeCold {
         wheel_scrolls: None,
         sticky: None,
         growth: None,
+        folds_from_bottom: false,
         glide: None,
         a11y: crate::el::A11y::EMPTY,
         pixel_aspect: None,

@@ -71,15 +71,10 @@ fn keywords(cx: &PageContext) -> El {
         .font(type_::BODY)
         .color(cx.theme.text_muted)
         .wrap();
-    let about = col()
-        .w_full()
-        .gap(theme::PAGE_ROW_COPY_GAP)
-        .child(row_title(KEYWORDS.title, cx.theme))
-        .child(detail);
     let engines = SearchEngine::all(&cx.state.settings.custom_search_engines)
         .map(|engine| keyword(cx, engine));
-    let rows = std::iter::once(marked(cx, KEYWORDS.key(), about)).chain(engines);
-    section("Keywords", cx.theme, rows.collect::<Vec<_>>())
+    let rows = std::iter::once(marked(cx, KEYWORDS.key(), detail)).chain(engines);
+    section(KEYWORDS.title, cx.theme, rows)
 }
 
 /// An engine's keyword, with a button that swaps it for a field to change it.
@@ -96,11 +91,21 @@ fn keyword(cx: &PageContext, engine: SearchEngine) -> El {
         return edit_keyword(cx, name, key);
     }
     let current = settings.search_keyword(engine);
-    let detail = text(current.unwrap_or("No keyword"))
-        .font(type_::BODY)
+    let keyword = current.unwrap_or("No keyword");
+    let mut detail = text(keyword)
+        .font(type_::LABEL)
         .color(cx.theme.text_muted)
         .single_line()
-        .truncate();
+        .max_w(theme::PAGE_CONTROL_WIDTH / 2.0)
+        .truncate()
+        .help_when_truncated(keyword);
+    if current.is_some() {
+        detail = detail
+            .px(space::S2)
+            .py(space::S1)
+            .radius(theme::FIELD_RADIUS)
+            .fill(cx.theme.overlay_control);
+    }
     let (action, label) = match current {
         Some(_) => ("Edit", format!("Edit the keyword for {name}")),
         None => ("Add", format!("Add a keyword for {name}")),
@@ -114,7 +119,21 @@ fn keyword(cx: &PageContext, engine: SearchEngine) -> El {
         .build(&cx.kit)
         .key(format!("search-keyword-edit-{key}"))
         .label(label);
-    setting_with(cx, name, detail, actions([edit])).key(format!("search-keyword-{key}"))
+    row()
+        .key(format!("search-keyword-{key}"))
+        .w_full()
+        .center_y()
+        .gap(space::S2)
+        .child(
+            row_title(name, cx.theme)
+                .min_w(0.0)
+                .grow(1.0)
+                .single_line()
+                .truncate()
+                .help_when_truncated(name),
+        )
+        .child(detail)
+        .child(edit)
 }
 
 fn edit_keyword(cx: &PageContext, name: &str, key: &str) -> El {
@@ -137,12 +156,17 @@ fn edit_keyword(cx: &PageContext, name: &str, key: &str) -> El {
         .on_press_tx(AppState::save_search_keyword)
         .build(&cx.kit)
         .key("search-keyword-save");
-    let line = row()
-        .w_full()
-        .gap(space::S2)
-        .center_y()
-        .child(input.grow(1.0))
-        .child(actions([cancel, save]));
+    let buttons = actions([cancel, save]);
+    let line = if cx.compact {
+        col().w_full().gap(space::S2).child(input).child(buttons)
+    } else {
+        row()
+            .w_full()
+            .gap(space::S2)
+            .center_y()
+            .child(input.grow(1.0))
+            .child(buttons)
+    };
     col()
         .key(format!("search-keyword-{key}"))
         .w_full()
@@ -156,7 +180,7 @@ fn edit_keyword(cx: &PageContext, name: &str, key: &str) -> El {
 fn alert(cx: &PageContext, error: &str) -> El {
     text(error)
         .font(type_::BODY)
-        .color(cx.theme.text)
+        .color(cx.theme.danger)
         .wrap()
         .role("alert")
 }
@@ -220,7 +244,7 @@ fn add_engine(cx: &PageContext) -> El {
         |state| &mut state.search_engine_form.keyword,
         |state, _| state.add_search_engine(),
     );
-    let add = Button::new("Add")
+    let add = Button::new("Add engine")
         .disabled(form.name.text.trim().is_empty() || form.url.text.trim().is_empty())
         .on_press_tx(|state: &mut AppState, tx| state.add_search_engine_with_toast(tx))
         .build(&cx.kit);
@@ -231,12 +255,22 @@ fn add_engine(cx: &PageContext) -> El {
             .child(text(label).font(type_::LABEL).color(theme.text_muted))
             .child(input)
     };
-    let fields = col()
-        .w_full()
-        .gap(space::S2)
-        .child(field("Name", name))
-        .child(field("Search address", url))
-        .child(field("Keyword (optional)", keyword));
+    let name = field("Name", name);
+    let keyword = field("Keyword (optional)", keyword);
+    let mut fields = col().w_full().gap(space::S3);
+    if cx.compact {
+        fields = fields.child(name).child(keyword);
+    } else {
+        fields = fields.child(
+            row()
+                .w_full()
+                .gap(space::S3)
+                .equal_columns(2)
+                .child(name.grid_cell(0))
+                .child(keyword.grid_cell(1)),
+        );
+    }
+    let fields = fields.child(field("Search address", url));
     let mut control = col().w_full().gap(theme::PAGE_ROW_PADDING).child(fields);
     if let Some(error) = &form.error {
         control = control.child(alert(cx, error));
@@ -244,7 +278,7 @@ fn add_engine(cx: &PageContext) -> El {
     control = control.child(row().w_full().justify_end().child(add));
 
     let detail = text(format!(
-        "Use {QUERY_PLACEHOLDER} where the search terms go, for example: https://example.com/search?q={QUERY_PLACEHOLDER}."
+        "Put {QUERY_PLACEHOLDER} in the address where your search terms go."
     ))
     .font(type_::BODY)
     .color(theme.text_muted)

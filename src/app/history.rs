@@ -217,6 +217,7 @@ impl AppState {
                     match result {
                         Ok(HistoryMutation::Clear | HistoryMutation::ClearSince(_)) => {
                             self.history_page.previous.clear();
+                            self.history_page.selected.clear();
                             self.history_page.page = None;
                             self.request_history_page();
                             tx.scroll_to_instant(crate::ui::HISTORY_SCROLL, 0.0, 0.0);

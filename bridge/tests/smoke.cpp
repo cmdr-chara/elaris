@@ -722,6 +722,11 @@ int main(int argc, char** argv) {
             passed = false;
         }
 
+        if (!passed) {
+            elaris_ladybird_destroy_view(view);
+            break;
+        }
+
         auto file = std::filesystem::absolute(argv[3]).string();
         auto url = "file://" + file;
         int32_t width = 800 + cycle;
@@ -774,8 +779,12 @@ int main(int argc, char** argv) {
         if (events.navigation == 0 || events.committed_navigation == 0 || events.title == 0 ||
             events.loading_started == 0 || events.loading_finished == 0 || events.frames == 0 || events.favicons == 0 ||
             events.favicon_width <= 0 || events.favicon_height <= 0 || events.last_title != "Elaris Bridge Smoke") {
-            std::cerr << "expected navigation, title, loading, favicon, and ready-to-paint callbacks; observed title='"
-                      << events.last_title << "'\n";
+            std::cerr << "view " << view_id << " smoke callbacks: navigation=" << events.navigation
+                      << " committed=" << events.committed_navigation << " titles=" << events.title << " last_title='"
+                      << events.last_title << "' started=" << events.loading_started
+                      << " finished=" << events.loading_finished << " frames=" << events.frames
+                      << " favicons=" << events.favicons << " size=" << events.favicon_width << 'x'
+                      << events.favicon_height << " load_errors=" << events.load_errors << '\n';
             passed = false;
         }
         if (events_by_view.size() != static_cast<size_t>(cycle) + 1) {

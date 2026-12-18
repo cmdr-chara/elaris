@@ -9,6 +9,8 @@ use elaris_ui::FileDialogOptions;
 use elaris_ui::tok::type_;
 use elaris_ui::{El, Icon, PointerPress, Tx, col, el, icon, row, text};
 
+mod extensions;
+
 use crate::{
     app::AppState,
     engine::ViewCommand,
@@ -455,13 +457,15 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
         if let Some((query, quoted)) = search_text(&info.selection) {
             let engine = state
                 .settings
-                .search_engine_label(state.settings.search_engine);
+                .search_engine_label(state.default_search_engine());
             menu = menu.item(
                 item(
                     id,
                     &format!("Search {engine} for \u{201c}{quoted}\u{201d}"),
                     move |s, _| {
-                        let url = s.settings.search_url(&query);
+                        let url = s
+                            .settings
+                            .search_url_with(s.default_search_engine(), &query);
                         if let Err(error) = s.open_tab_in_front(&url) {
                             s.address_error = Some(error.to_string());
                         }
@@ -490,6 +494,7 @@ pub(crate) fn view(state: &AppState, theme: &Theme, layer: &mut Vec<El>, window_
             s.browser.send(id, ViewCommand::Edit(Edit::SelectAll))
         }));
     }
+    menu = extensions::add(menu, id, &info.extensions, native_menus());
     menu.build(state, theme, layer);
 }
 

@@ -250,7 +250,7 @@ impl RuntimeCore {
         if stack.handoff.row() != running_handoff && let row_reorder::handoff::Handoff::Growing { rows, .. } = &mut stack.handoff {
             for (id, from, _) in rows { if let Some(g) = self.motion.grows.get(id) { *from = g.h; } }
         }
-        if !tx.commit.lands() && !first && !self.reduced_motion { self.motion.link_growth_runs(&mut stack, &order, &opened, &shut); } else { stack.runs.clear(); }
+        if !tx.commit.lands() && !first && !self.reduced_motion { self.motion.link_growth_runs(&mut stack, &order, &opened, &shut, nodes[c].folds_from_bottom); } else { stack.runs.clear(); }
         if hidden_cut > 0.0 { self.scroll_by_cut(nodes, c, hidden_cut); }
         if !held_folds.is_empty() { self.give_way(nodes, c, &std::mem::take(&mut held_folds)); }
         for (j, giving, lifted) in reopened.drain(..) { self.ride_from_end(nodes, c, j, giving, lifted); }

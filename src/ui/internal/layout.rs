@@ -2,7 +2,7 @@
 
 //! The shared frame around every native page: header, optional toolbar and scrolling content.
 
-use elaris_ui::tok::{space, type_};
+use elaris_ui::tok::type_;
 use elaris_ui::{El, Icon, ScrollSpec, Transition, col, icon, row, text};
 
 use crate::ui::theme::{self, Theme};
@@ -137,40 +137,43 @@ pub(in crate::ui) fn header(
     description: Option<&str>,
     theme: &Theme,
 ) -> El {
-    col()
-        .w_full()
-        .gap(theme::PAGE_GROUP_PADDING)
-        .child(title_row(page_icon, title, theme))
-        .children(description.map(|description| {
-            text(description.to_owned())
-                .key("internal-page-description")
-                .font(type_::BODY)
-                .color(theme.text_muted)
-                .wrap()
-        }))
-}
-
-fn title_row(page_icon: &'static Icon, title: &str, theme: &Theme) -> El {
+    let size = theme::PAGE_HEADER_ICON + theme::PAGE_GROUP_PADDING;
     row()
         .w_full()
         .center_y()
-        .gap(space::S3)
+        .gap(theme::PAGE_GROUP_PADDING)
         .child(
             row()
-                .size(theme::PAGE_HEADER_ICON, theme::PAGE_HEADER_ICON)
+                .size(size, size)
                 .center()
+                .radius(theme::PAGE_GROUP_RADIUS)
+                .continuous_corners()
+                .fill(theme.accent.alpha(theme::PAGE_HIGHLIGHT_ALPHA))
                 .child(
-                    icon(page_icon, theme::PAGE_HEADER_ICON - space::S2)
+                    icon(page_icon, theme::PAGE_HEADER_ICON)
                         .color(theme.accent)
                         .a11y_hidden(),
                 ),
         )
         .child(
-            text(title)
-                .font(theme::PAGE_TITLE)
-                .color(theme.text)
-                .wrap()
-                .role("heading"),
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(theme::PAGE_ROW_COPY_GAP)
+                .child(
+                    text(title)
+                        .font(theme::PAGE_TITLE)
+                        .color(theme.text)
+                        .wrap()
+                        .role("heading"),
+                )
+                .children(description.map(|summary| {
+                    text(summary)
+                        .key("internal-page-description")
+                        .font(type_::BODY)
+                        .color(theme.text_muted)
+                        .wrap()
+                })),
         )
 }
 

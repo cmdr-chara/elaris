@@ -773,6 +773,23 @@ fn terminal_engine_failure_reaches_every_window_once() {
 }
 
 #[test]
+fn navigation_state_only_invalidates_the_window_when_history_changes() {
+    let (mut browser, fake) = ready();
+    let id = browser.open_tab("example.com").unwrap();
+    let mut report = |back, forward| {
+        fake.updates
+            .send(Update::Tab(id, TabUpdate::History { back, forward }))
+            .unwrap();
+        browser.poll().changed
+    };
+    assert!(report(true, false));
+    assert!(!report(true, false));
+    assert!(report(true, true));
+    assert!(!report(true, true));
+    assert!(report(false, true));
+}
+
+#[test]
 fn repeated_page_details_do_not_invalidate_session_or_suggestions() {
     let (mut browser, fake) = ready();
     let id = browser.open_tab("example.com").unwrap();

@@ -16,14 +16,25 @@ motion when revealing overlays or toolbars. The two theme tests use the [WCAG 2.
 criteria](https://www.w3.org/TR/WCAG22/#contrast-minimum) as a baseline. They model linear
 source-over on stable backgrounds and include the surfaces Elaris UI Kit derives.
 
+## Chrome hierarchy
+
+- Use `components::surface::current_tab` on the active tab, or `split_tab` on the **outer**
+  group. Keep inner panes flat and inactive favourites on the same well as the address field.
+- Use `components::surface::popover` for floating utility panels. The caller still owns focus,
+  anchoring, material choice and the opaque fallback.
+- Use `controls::result_row` for a keyboard-selectable result and `theme::row_type` for its
+  title. Command categories appear on the highlighted row and stay in every accessible name.
+  The omnibox reveals the panel as one unit; filtering should not stagger the hit targets.
+- Use `internal::layout::header` for a native page or a Settings category. The title and
+  optional description wrap beside one accent tile.
+
 ## Tab layout
 
-Settings → Tabs & sidebar → Tab layout switches the chrome for all windows. The preference is stored
-as `[appearance].tab_layout` in `config.toml` and defaults to `"vertical"`. Both layouts use the
-same open tabs and Split View state. The horizontal strip scrolls sideways with a trackpad or
-Shift-wheel and reveals the newly selected tab when switching with the keyboard.
+Tabs live in the sidebar. Settings → Tabs & sidebar → Browser layout chooses where the address bar
+sits. Older `config.toml` files may still hold `[appearance].tab_layout`, `compact_tabs` and the
+other keys of the removed horizontal tab strip; they are ignored.
 
-In the vertical sidebar, Settings → Tabs & sidebar → New Tab button places New Tab above the tabs (the
+In the sidebar, Settings → Tabs & sidebar → New Tab button places New Tab above the tabs (the
 default) or below them. The preference is stored as `[appearance].new_tab_position` in `config.toml`
 as `"top"` or `"bottom"`. It sits at the start or end of the scrollable tab list, below any
 favourites. With New Tab at the top, a tab opened from the omnibox lands directly below the button and
@@ -35,46 +46,66 @@ the next launch open the sidebar that way; windows already open keep their own.
 
 ## Tab folders
 
-A folder row in the pinned or regular tabs shows the folder icon, the name and a trailing chevron,
-with no tab count. An empty folder, with no tab or subfolder, shows no chevron and clicking it does
-nothing; its menu and dropping onto it still work. Each level indents its rows by `FOLDER_INDENT` (24 pt), narrowed so the deepest
-visible level takes at most `FOLDER_INDENT_SHARE` (30%) of the sidebar's width. Clicking the row
-only opens or closes it. A closed folder, or one inside a closed folder, still shows the active
-tab, or its whole split, with the folder rows above it, until another tab is selected. Keyboard tab
-switching still reaches every tab.
+A folder row in the pinned or regular tabs shows its icon and name, with no chevron and no tab
+count. The default folder icon opens and closes with the folder. Each level indents its rows by
+`FOLDER_INDENT` (24 pt), narrowed so the deepest visible level takes at most `FOLDER_INDENT_SHARE`
+(30%) of the sidebar's width. Clicking the row, or Enter on it, only opens or closes it, empty or
+not. Closing a folder hides everything inside it, the active tab included. A tab selected while
+its folder is closed, such as by keyboard tab switching, shows alone, or with its whole split,
+under the folder rows above it, until another tab is selected or the folder opens or closes.
+Keyboard tab switching still reaches every tab.
 
-The tab menu offers New Folder with Tab, which opens an inline name field, Move to Folder, listing
-every folder of the section by its path, and Remove from Folder, which moves up one level. The
-sidebar's empty space offers New Folder and, outside private windows, New Pinned Folder. The folder
-row's menu offers New Tab in Folder (regular folders), New Subfolder (off at the fifth level),
-Rename, Duplicate Folder, Collapse or Expand, Search Folder (folders with tabs), Sort Tabs by Site or
-Title, Move Folder to (Top Level or another folder), Copy All Links and Copy All Links as Markdown
-(folders with an address), Unload All Tabs, Ungroup, which keeps every tab and subfolder in place
-one level up, Close Folder and Tabs (folders with tabs), and Delete Folder, offered only while no
-tab is inside. Close Folder and Tabs first asks in a dialog naming the folder and its tab count,
-then closes the folder, its subfolders and its tabs, and shows a toast whose Undo brings the whole
-folder back in its place, minus any tab already brought back with Reopen Closed Tab. Sorting orders the folder's
+The tab menu offers New Folder with Tab, which opens an inline name field, Move to Folder, and
+Remove from Folder, which moves up one level. The sidebar's empty space offers New Folder and,
+outside private windows, New Pinned Folder. The folder row's menu offers, in groups: New Tab in
+Folder (regular folders) and New Subfolder (off at the fifth level); Rename, Customize, Duplicate,
+Move to and Sort Tabs (by Site or Title); Copy Links (plain or as Markdown, folders with an
+address); Unload Tabs; then Ungroup Folder, which keeps every tab and subfolder in place one level
+up, and Delete Folder, which shows how many tabs it will close. An empty folder goes at once.
+One with tabs first asks in a dialog naming the folder and how many tabs and subfolders it holds,
+with a Don't ask again box. Settings > Tabs > Ask before deleting a folder with tabs turns the
+dialog back on. Delete then closes the folder, its subfolders and its tabs, and shows a toast
+whose Undo brings the whole folder back in its place. Reopen Closed Tab (Cmd/Ctrl+Shift+T)
+also restores a folder, Close Other Tabs or Clear Tabs as one action in its original Space.
+Reopening a split pane puts it back next to its existing partners unless they moved or the
+layout changed. This history stays in the window and never goes into a saved session. Both Move to
+menus list the section's folders as an indented tree, each with its own icon and colour, under Top
+Level for a nested folder. Where it is now shows ticked and can't be picked, and a folder is never
+offered itself or anything inside it. Past ten folders a search field filters the list, and each
+match shows its parent path. Sorting orders the folder's
 own tabs; a split moves as one, and subfolders keep their slots. Duplicate Folder adds a copy
 just below with the same name, subfolders and tabs; the copied tabs load only once shown. Copying
 links puts every address in the folder and its subfolders on the clipboard in sidebar order, one
 per line or as a Markdown list named by tab titles, and shows a toast. Enter saves a
 name, Escape cancels, and leaving the field saves.
 
+The Menu key or Shift+F10 on a focused folder row opens its menu with focus on the first item, so
+the keyboard reaches every action, Customize Folder included. Customize Folder opens a picker beside
+the sidebar, on the page side, level with the folder's header, so it never covers the folder it
+restyles. A small arrow on its edge points at the header, even when the picker shifts up near the
+bottom of the window. It has an icon grid of the default folder plus
+eleven icons, a row of a default and eight colours, and Use Default Folder, which resets both. A
+choice applies at once and the picker stays open. Icon and colour are set apart, and the colour
+tints only the icon, never the row, so the hover wash is unchanged and the default folder icon
+still animates when it opens and closes. Each colour has a light and a dark value that keeps 3:1
+contrast on the sidebar, its hover wash and the picker. The picker opens with focus on the current
+icon. Arrows move between choices and pick as they go, Tab moves to the colours and the reset, and
+Escape or a press outside closes it and returns focus to the folder row. It closes if the folder
+goes away. While it is open, a floating sidebar stays out.
+
 Resting the pointer on a closed folder with tabs, for the tab preview's hover delay, opens a
 floating panel beside it without taking focus. It holds a "Search <folder>" field and every tab in
 the folder and its subfolders, most recent first, with sleeping tabs dimmed. Typing filters by
-title or URL. The pointer can cross from the row into the panel; leaving both closes it. Search
-Folder opens the same panel with the field focused. Up and Down move the selection, Enter or a
+title or URL. The pointer can cross from the row into the panel; leaving both closes it. Up and Down move the selection, Enter or a
 click shows the tab and leaves the folder closed, and Escape closes the panel and returns focus.
 The panel fits inside the window and scrolls past seven rows. It closes when a drag, menu or other
 overlay starts, when the folder row moves, opens, empties or goes away, and it never wakes a tab.
 
-Dragging a tab or a folder row onto the middle of a folder row adds it to that folder's end, empty
-or not. A gap lands in the deepest folder holding the rows on both sides, where an open folder row
+Dragging a tab or a folder row onto the middle of a folder row adds it to that folder: at the top
+when the folder shows rows inside, at its end when it shows none. A gap lands in the deepest folder holding the rows on both sides, where an open folder row
 counts as inside its folder: the gap under an open folder row leads in, the gap under a folder's
 last row leads out. A dragged folder that would pass the fifth level goes up until it fits. Tabs
-hidden in a closed folder still count toward the drop index. The horizontal strip shows no folders:
-a tab dragged there keeps its folder and stays inside the folder's run.
+hidden in a closed folder still count toward the drop index.
 
 ## Alignment lines
 
@@ -271,8 +302,12 @@ To add a component, write a function in `src/ui/gallery.rs` that returns a `sect
 ./elaris shots --out target/shots/before     # capture a baseline
 # ...change the UI...
 ./elaris shots --baseline target/shots/before  # capture again and compare
+./elaris shots --only commands                # centred and inline command bars
 ./elaris shots --gallery --scale 1.25          # one surface, at a fractional scale
 ```
+
+Each fixture gets a fresh test profile. A seeded library must not leak into
+later shots. Compare the same fixtures, window sizes and scale on both branches.
 
 Comparison is per pixel with a tolerance of 2 levels per channel, so a different GPU's anti-aliasing is not a regression (`--tolerance 0` demands an exact match). Each mismatch is reported with how many pixels moved and writes `<name>.diff.png` beside the capture, with changed pixels in red. A capture whose size differs from its baseline is an error rather than a pass. Add a surface by giving `fixture` and the key list in `src/app/tests/settings_shots.rs` a new case. See also the [capture guide](refinement/README.md).
 

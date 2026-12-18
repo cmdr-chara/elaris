@@ -69,4 +69,4 @@ A patch that conflicts stops `pin`; fix it in `bridge/patches/` and run it again
 
 ## License
 
-Elaris accepts contributions under [GPL-3.0-only](LICENSE), without a CLA or copyright assignment. Third-party components keep their own licenses. See [Trademarks](TRADEMARKS.md) for branding guidance.
+Elaris accepts contributions under [GPL-3.0-only](LICENSE), without a CLA or copyright assignment. Third-party components keep their own licenses. See [Trademarks](docs/TRADEMARKS.md) for branding guidance.

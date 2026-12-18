@@ -239,17 +239,7 @@ fn choosing_a_history_result_uses_the_omnibox_tab_mode() {
 fn new_tab_opens_one_placeholder_and_uses_it_for_navigation() {
     let mut state = AppState::new(Some("example.com"));
     let mut tx = Tx::default();
-    assert!(crate::shortcuts::on_key(
-        &mut state,
-        &KeyEvent {
-            key: Key::Command('t'),
-            mods: Mods {
-                cmd: true,
-                ..Mods::default()
-            },
-        },
-        &mut tx,
-    ));
+    new_tab(&mut state, &mut tx);
     assert!(state.omnibox.open);
     let placeholder = state.browser.active_tab().unwrap().id();
     submit_omnibox(&mut state, &mut tx);

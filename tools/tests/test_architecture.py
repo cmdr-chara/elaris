@@ -5,7 +5,6 @@ import unittest
 from pathlib import Path
 
 from check_architecture import (
-    KNOWN_EXCEPTIONS,
     SCANNED_ROOTS,
     dependency_violations,
     os_framework_users,
@@ -60,17 +59,17 @@ class OsFrameworkTests(unittest.TestCase):
 
     def test_platform_layer_and_engine_graphics_may_use_them(self):
         users = ["src/platform/macos/menu.rs", "src/engine/gpu.rs", "src/engine/wayland/device.rs"]
-        self.assertEqual(os_framework_violations(users + list(KNOWN_EXCEPTIONS)), [])
+        self.assertEqual(os_framework_violations(users), [])
 
     def test_a_new_user_elsewhere_fails_and_names_the_fix(self):
-        problems = os_framework_violations(["src/app/tabs.rs", *KNOWN_EXCEPTIONS])
+        problems = os_framework_violations(["src/app/tabs.rs"])
         self.assertEqual(len(problems), 1)
         self.assertIn("src/platform/", problems[0])
 
-    def test_a_stale_exception_fails_so_the_list_only_shrinks(self):
-        problems = os_framework_violations([])
-        self.assertEqual(len(problems), len(KNOWN_EXCEPTIONS))
-        self.assertTrue(all("KNOWN_EXCEPTIONS" in problem for problem in problems))
+    def test_desktop_drag_and_detach_have_no_platform_exemptions(self):
+        for user in ("src/app/detach.rs", "src/app/cross_window_drag.rs"):
+            with self.subTest(user=user):
+                self.assertEqual(len(os_framework_violations([user])), 1)
 
 
 if __name__ == "__main__":

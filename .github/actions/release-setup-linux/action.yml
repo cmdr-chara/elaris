@@ -1,0 +1,152 @@
+name: Prepare linux release toolchain
+description: Prepare linux release toolchain
+outputs:
+  prefix:
+    description: Compiler and vcpkg cache prefix
+    value: ${{ steps.native-cache-key.outputs.prefix }}
+runs:
+  using: composite
+  steps:
+    - name: Install bundling and headless test tools
+      shell: bash
+      run: |
+        sudo apt-get update -o APT::Update::Error-Mode=any
+        sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1 ccache
+
+    # Noble's Make 4.3 rejects the FIFO jobserver Ladybird's vcpkg runner passes to make-built ports.
+    - name: Install GNU Make 4.4.1 for Ladybird's FIFO jobserver
+      shell: bash
+      run: |
+        archive="$(mktemp)"
+        source_dir="$(mktemp -d)"
+        trap 'rm -f "${archive}"; rm -rf "${source_dir}"' EXIT
+        make_archive=make-4.4.1.tar.gz
+        make_sha256=dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+        downloaded=false
+        for mirror in https://mirrors.kernel.org/gnu/make https://mirrors.ibiblio.org/gnu/make https://ftp.gnu.org/gnu/make; do
+          if curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 45 \
+              "${mirror}/${make_archive}" -o "${archive}" &&
+            printf '%s  %s\n' "${make_sha256}" "${archive}" | sha256sum --check; then
+            downloaded=true
+            break
+          fi
+        done
+        if [[ "${downloaded}" != true ]]; then
+          echo 'Could not download a verified GNU Make 4.4.1 archive' >&2
+          exit 1
+        fi
+        tar -xzf "${archive}" -C "${source_dir}" --strip-components=1
+        cd "${source_dir}"
+        ./configure --prefix=/usr/local
+        make -j2
+        sudo make install
+
+        # libvpx's vcpkg port prepends /usr/bin, shadowing a PATH-only upgrade.
+        # Divert the distro binary so later apt installs preserve this runner-local override.
+        sudo dpkg-divert --local --rename --add /usr/bin/make
+        sudo ln -s /usr/local/bin/make /usr/bin/make
+        echo /usr/local/bin >> "$GITHUB_PATH"
+
+        # Match the port's non-interactive install shell and Ladybird's inherited FIFO flag.
+        fifo="${source_dir}/jobserver"
+        mkfifo "$fifo"
+        exec 9<>"$fifo"
+        PATH="/usr/bin:${PATH}" MAKEFLAGS=" --jobserver-auth=fifo:$fifo" \
+          bash --noprofile --norc -ec '
+            test "$(readlink -f "$(command -v make)")" = /usr/local/bin/make
+            make --version
+            printf "install: ; @:\n" | make --no-print-directory -f - install
+          '
+        exec 9>&-
+
+    # Ladybird needs Qt >= 6.10 to configure its Linux helpers; Noble's system Qt is older.
+    - name: Install Qt 6.10.3 for Ladybird
+      id: qt
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+      with:
+        version: '6.10.3'
+        host: ${{ env.ELARIS_LINUX_ARCH == 'aarch64' && 'linux_arm64' || 'linux' }}
+        arch: ${{ env.ELARIS_LINUX_ARCH == 'aarch64' && 'linux_gcc_arm64' || 'linux_gcc_64' }}
+        modules: qtpositioning
+        archives: qtbase icu
+        aqtversion: '==3.3.0'
+        # Reuse the downloaded Qt SDK instead of fetching it from the mirrors on every run.
+        cache: true
+        install-deps: 'false'
+        setup-python: 'false'
+        set-env: 'false'
+
+    - name: Set up Elaris and Ladybird
+      env:
+        QT_SDK: ${{ steps.qt.outputs.qt-root-dir }}
+      shell: bash
+      run: |
+        export PKG_CONFIG_PATH="$QT_SDK/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+        export CMAKE_PREFIX_PATH="$QT_SDK${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+        test "$(pkg-config --modversion Qt6Core)" = 6.10.3
+        pcdir="$(pkg-config --variable=pcfiledir Qt6Core)"
+        test "${pcdir//\\ / }" -ef "$QT_SDK/lib/pkgconfig"
+        ./elaris setup
+
+        # Direct bridge CMake otherwise defaults to Noble's GCC 13, even when setup finds LLVM 22.
+        export CC=/usr/bin/clang-22 CXX=/usr/bin/clang++-22
+        for compiler in "$CC" "$CXX"; do
+          test "$("$compiler" -dumpversion | cut -d. -f1)" = 22
+          "$compiler" --version
+        done
+
+        probe="$(mktemp -d "$RUNNER_TEMP/qt-check.XXXXXX")"
+        cat > "$probe/CMakeLists.txt" <<'EOF'
+        cmake_minimum_required(VERSION 3.30)
+        project(ElarisReleaseProbe LANGUAGES C CXX)
+        foreach(language C CXX)
+            if(NOT CMAKE_${language}_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_${language}_COMPILER_VERSION MATCHES "^22[.]")
+                message(FATAL_ERROR "Elaris Release did not select Clang 22 for ${language}")
+            endif()
+        endforeach()
+        include(CheckCXXSourceCompiles)
+        set(CMAKE_CXX_STANDARD 23)
+        set(CMAKE_CXX_STANDARD_REQUIRED ON)
+        check_cxx_source_compiles([[
+            struct Probe { constexpr int value(this const Probe&) { return 42; } };
+            static_assert(Probe{}.value() == 42);
+            int main() {}
+        ]] ELARIS_HAS_EXPLICIT_OBJECT_PARAMETER)
+        if(NOT ELARIS_HAS_EXPLICIT_OBJECT_PARAMETER)
+            message(FATAL_ERROR "The Linux compiler does not support C++23 explicit object parameters")
+        endif()
+        find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Core Gui Widgets Positioning)
+        foreach(package Qt6 Qt6Core Qt6Gui Qt6Widgets Qt6Positioning)
+            if(NOT "${${package}_DIR}" STREQUAL "$ENV{QT_SDK}/lib/cmake/${package}")
+                message(FATAL_ERROR "${package} was not resolved from the installed Qt SDK")
+            endif()
+        endforeach()
+        EOF
+        cmake -S "$probe" -B "$probe/build"
+        echo "ELARIS_QT_SDK=$QT_SDK" >> "$GITHUB_ENV"
+        echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+        echo "CMAKE_PREFIX_PATH=$CMAKE_PREFIX_PATH" >> "$GITHUB_ENV"
+        echo "CC=$CC" >> "$GITHUB_ENV"
+        echo "CXX=$CXX" >> "$GITHUB_ENV"
+
+    - name: Identify the native cache toolchain
+      id: native-cache-key
+      shell: bash
+      run: |
+        toolchain="$({
+          set -e
+          cat /etc/os-release
+          "$CC" --version
+          "$CXX" --version
+          ccache --version
+        } | sha256sum | cut -d ' ' -f 1)"
+        echo "prefix=release-native-v1-${RUNNER_OS}-${RUNNER_ARCH}-${ELARIS_BASELINE_CPU}-${toolchain}" >> "$GITHUB_OUTPUT"
+        echo "CCACHE_DIR=$GITHUB_WORKSPACE/.release-ccache" >> "$GITHUB_ENV"
+        # Resolve Rust tools the same way as ./elaris for every subsequent step.
+        cargo_home="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
+        if [ -n "$cargo_home" ] && [ -d "$cargo_home/bin" ]; then
+          case ":$PATH:" in
+            *":$cargo_home/bin:"*) ;;
+            *) echo "$cargo_home/bin" >> "$GITHUB_PATH" ;;
+          esac
+        fi

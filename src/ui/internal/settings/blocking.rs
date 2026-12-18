@@ -199,8 +199,8 @@ fn subscription_dialog(cx: &mut PageContext) {
         .child(
             col()
                 .w_full()
-                .px(theme::PAGE_SECTION_GAP)
-                .pb(theme::PAGE_SECTION_GAP)
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_ROW_GAP)
                 .child(
                     text("Subscriptions use HTTP or HTTPS and download into Ladybird's filter storage.")
@@ -266,8 +266,8 @@ fn custom_rules_dialog(cx: &mut PageContext) {
         .child(
             col()
                 .w_full()
-                .px(theme::PAGE_SECTION_GAP)
-                .pb(theme::PAGE_SECTION_GAP)
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
                 .gap(theme::PAGE_ROW_GAP)
                 .child(
                     text("Use supported Adblock-compatible rules, one per line. Elaris reports unsupported or invalid rules without replacing the current filters.")

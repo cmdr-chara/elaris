@@ -40,7 +40,6 @@ pub(crate) struct MenuState {
     can_go_back: bool,
     can_go_forward: bool,
     has_split: bool,
-    has_sidebar: bool,
     pub(crate) sidebar_visible: bool,
     pub(crate) pinned: bool,
     pub(crate) favourite: bool,
@@ -62,8 +61,7 @@ impl MenuState {
             can_go_back: tab.is_some_and(|tab| tab.can_go_back),
             can_go_forward: tab.is_some_and(|tab| tab.can_go_forward),
             has_split: state.browser.displayed_split().is_some(),
-            has_sidebar: !state.horizontal_tabs(),
-            sidebar_visible: !state.horizontal_tabs() && !state.sidebar.collapsed,
+            sidebar_visible: !state.sidebar.collapsed,
             pinned: tab.is_some_and(|tab| tab.section() == TabSection::Pinned),
             favourite: tab.is_some_and(|tab| tab.section() == TabSection::Favourite),
             recording_shortcut: state.shortcut_recorder.recording.is_some(),
@@ -76,12 +74,12 @@ impl MenuState {
             | MenuCommand::NewWindow
             | MenuCommand::History
             | MenuCommand::Settings
+            | MenuCommand::ToggleSidebar
             | MenuCommand::CaptureWindowWithPanels
             | MenuCommand::Edit => true,
             MenuCommand::CloseTab | MenuCommand::Find | MenuCommand::Reload => self.has_tab,
             MenuCommand::Pin | MenuCommand::Favourite => self.can_pin,
             MenuCommand::WebPage => self.has_web_page,
-            MenuCommand::ToggleSidebar => self.has_sidebar,
             MenuCommand::ReopenClosedTab => self.can_reopen,
             MenuCommand::NextTab | MenuCommand::PreviousTab => self.has_tab,
             MenuCommand::Back => self.can_go_back,

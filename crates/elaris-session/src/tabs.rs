@@ -146,12 +146,18 @@ impl Selection {
     }
 
     pub fn ordered(&self, tabs: impl Iterator<Item = TabId>) -> Vec<TabId> {
-        let seen: HashSet<_> = self.recent.iter().copied().collect();
-        self.recent
-            .iter()
-            .copied()
-            .chain(tabs.filter(|id| !seen.contains(id)))
-            .collect()
+        // Recency is window-wide, but the caller may supply just one space.
+        let tabs: Vec<_> = tabs.collect();
+        let mut remaining: HashSet<_> = tabs.iter().copied().collect();
+        let mut ordered = Vec::with_capacity(tabs.len());
+        ordered.extend(
+            self.recent
+                .iter()
+                .copied()
+                .filter(|id| remaining.remove(id)),
+        );
+        ordered.extend(tabs.into_iter().filter(|id| remaining.contains(id)));
+        ordered
     }
 }
 
@@ -184,6 +190,16 @@ mod tests {
         assert!(selection.remove(b));
         assert_eq!(selection.active(), None);
         assert_eq!(selection.ordered([a, c].into_iter()), [a, c]);
+    }
+
+    #[test]
+    fn recency_orders_only_the_supplied_tabs_without_forgetting_others() {
+        let [a, b, c] = [1, 2, 3].map(TabId::from_raw);
+        let mut selection = Selection::default();
+        selection.select(c);
+        selection.select(b);
+        assert_eq!(selection.ordered([a, c].into_iter()), [c, a]);
+        assert_eq!(selection.ordered([a, b, c].into_iter()), [b, c, a]);
     }
 
     #[test]

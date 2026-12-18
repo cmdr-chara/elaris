@@ -83,10 +83,10 @@ impl Browser {
 
     /// The tab `offset` places from `id` in the list, wrapping around its ends.
     pub(crate) fn tab_beside(&self, id: TabId, offset: isize) -> Option<TabId> {
-        let index = self.tabs.iter().position(|tab| tab.id() == id)?;
-        let len = self.tabs.len() as isize;
-        let beside = (index as isize + offset).rem_euclid(len) as usize;
-        Some(self.tabs[beside].id())
+        let shown: Vec<TabId> = self.space_tabs().map(Tab::id).collect();
+        let index = shown.iter().position(|tab| *tab == id)?;
+        let beside = (index as isize + offset).rem_euclid(shown.len() as isize) as usize;
+        Some(shown[beside])
     }
 
     /// Moves an open tab to its zero-based position without touching its page or active state.
@@ -135,7 +135,8 @@ impl Browser {
     }
 
     pub(crate) fn section_tabs(&self, section: TabSection) -> impl Iterator<Item = &Tab> {
-        self.tabs[section.range(&self.tabs, Tab::section)].iter()
+        let shown = self.shown_tabs();
+        shown[section.range(shown, Tab::section)].iter()
     }
 
     pub(crate) fn internal_tab(&self, page: InternalPage) -> Option<TabId> {

@@ -119,7 +119,7 @@ Elaris already uses matched geometry in `src/ui/sidebar`, `src/ui/passport`, `sr
 
 | Candidate | Why | Current state |
 | --- | --- | --- |
-| Tab strip and reorder | Drag, reorder and favourite morphing are hand-built in `src/ui/sidebar` and `horizontal_tabs.rs` | Uses matched geometry; the choreography could move into a reusable primitive |
+| Tab strip and reorder | Drag, reorder and favourite morphing are hand-built in `src/ui/sidebar` | Uses matched geometry; the choreography could move into a reusable primitive |
 | Animated sidebar container | Resize, collapse and overlay share springs and clipping | Implemented in `src/ui/sidebar` |
 | Split panes | Resizable dividers with interruptible layout animation | `src/ui/viewport` |
 | Shared-element transitions | Tab to peek, tab to split, favourite to tab | `elaris-ui-motion` matched geometry exists; no browser wrappers |

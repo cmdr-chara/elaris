@@ -7,6 +7,7 @@ use super::LinuxTitlebar;
 use super::MiniStart;
 use super::clear_data;
 use super::downloads_page::DownloadsPage;
+use super::extensions::ExtensionsPage;
 use super::history::HistoryPage;
 use super::omnibox_actions::SuggestionCacheKey;
 use super::tabs;
@@ -19,7 +20,6 @@ use crate::ui::SidebarState;
 use elaris_core::permissions::PermissionStore;
 use elaris_core::settings::Settings;
 use elaris_session::Session;
-use elaris_session::internal::InternalPage;
 use elaris_ui::{PointerPress, TextEdit};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -39,6 +39,9 @@ pub(crate) struct RecentlyClosedTab {
     pub(super) custom_title: Option<String>,
     /// Reopening puts the tab back in this folder when it is still open in the same section.
     pub(super) folder: Option<FolderId>,
+    pub(super) space: elaris_session::spaces::SpaceId,
+    /// Position among siblings, counting folders (even empty ones).
+    pub(super) slot: usize,
     /// Set once this entry is reopened. Clones share it, so a folder's Undo can tell which of
     /// its tabs came back already and which entry in the list is its own.
     pub(super) reopened: Rc<Cell<bool>>,
@@ -52,8 +55,29 @@ pub(crate) struct RecentlyClosedTab {
 pub(super) type ClosedOverflow = Rc<RefCell<Vec<RecentlyClosedTab>>>;
 
 impl RecentlyClosedTab {
-    pub(super) fn from_tab(tab: &Tab) -> Self {
+    pub(super) fn from_tab(tab: &Tab, browser: &Browser) -> Self {
+        use crate::browser::folders::Node;
+        let space = if tab.section() == TabSection::Favourite {
+            browser.active_space()
+        } else {
+            tab.space()
+        };
+        let slot = if tab.section() == TabSection::Favourite {
+            browser.index_in_section(tab.id())
+        } else {
+            tab.folder()
+                .and_then(|id| browser.folder(id))
+                .map_or_else(
+                    || browser.space_root(tab.section(), space),
+                    |folder| &folder.children[..],
+                )
+                .iter()
+                .position(|node| *node == Node::Tab(tab.id()))
+        }
+        .unwrap_or(usize::MAX);
         Self {
+            space,
+            slot,
             url: tab.url.clone(),
             title: tab.title.clone(),
             section: tab.section(),
@@ -71,9 +95,9 @@ impl RecentlyClosedTab {
     }
 }
 
-/// A temporary ripple, anchored to the press point in one Settings category row.
-pub(crate) struct SettingsNavRipple {
-    pub(crate) key: &'static str,
+/// A temporary ripple, anchored to an opted-in interactable's press point.
+pub(crate) struct PressRipple {
+    pub(crate) key: String,
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) radius: f32,
@@ -114,9 +138,7 @@ pub(crate) struct AppState {
     pub(crate) custom_filter_validation: elaris_ui::Latest<(String, Result<(), String>)>,
     /// Clock guards for website permission prompts and fullscreen.
     pub(crate) page_guards: crate::ui::permission_prompt::Guards,
-    /// Whether a page's fullscreen request put the window itself full screen, so leaving it
-    /// puts the window back.
-    pub(crate) page_took_window_full_screen: bool,
+    pub(super) fullscreen: super::fullscreen::PageFullscreen,
     /// Whether the floating Find in Page bar is mounted.
     pub(crate) find_open: bool,
     pub(crate) tab_switcher: Option<crate::ui::tab_switcher::Switcher>,
@@ -149,6 +171,7 @@ pub(crate) struct AppState {
     pub(super) load_progress_before: Vec<crate::tab::LoadProgress>,
     /// Whether the downloads panel is open.
     pub(crate) downloads_open: bool,
+    pub(crate) feedback: super::feedback::Feedback,
     /// Whether the keyboard shortcut cheatsheet is open.
     pub(crate) shortcut_cheatsheet_open: bool,
     /// Selected action in the shortcut cheatsheet.
@@ -217,25 +240,41 @@ pub(crate) struct AppState {
     pub(crate) settings_search: TextEdit,
     /// The host filter above Settings' list of saved site settings.
     pub(crate) site_filter: TextEdit,
+    pub(crate) spaces_ui: super::space_actions::SpaceUi,
+    pub(crate) profile_editor: bool,
+    pub(crate) profile_picker_open: bool,
+    pub(crate) profile_target: Option<elaris_core::context::ProfileId>,
+    pub(crate) profile_color: Option<String>,
+    pub(crate) profile_icon: Option<String>,
+    pub(crate) profile_actions_menu: Option<elaris_core::context::ProfileId>,
+    pub(crate) profile_name: TextEdit,
+    /// The profile whose deletion the settings page is asking to confirm.
+    pub(crate) profile_delete_confirm: Option<elaris_core::context::ProfileId>,
+    /// The profiles as last read, for the switcher and the window's own identity. Reading them is
+    /// a read of the registry file and opens no profile.
+    pub(crate) profile_directory: Vec<elaris_core::profiles::ProfileInfo>,
+    pub(super) profile_directory_revision: u64,
+    /// Why the last profile operation failed, until the next one.
+    pub(crate) profile_error: Option<String>,
     /// The filter above Settings' list of keyboard shortcuts.
     pub(crate) shortcut_filter: TextEdit,
     /// Settings is asking whether to put every setting back to its default.
     pub(crate) settings_reset_confirm: bool,
     /// The row a Settings search result opened, and when its highlight ends.
     pub(crate) settings_highlight: Option<(String, f64)>,
-    /// The current press ripple in the settings category sidebar.
-    pub(crate) settings_nav_ripple: Option<SettingsNavRipple>,
-    pub(crate) settings_nav_ripple_id: u64,
+    /// Active ripples for interactables that opt into the shared press feedback.
+    pub(crate) press_ripples: Vec<PressRipple>,
+    pub(crate) press_ripple_id: u64,
     /// Stable key of the one expanded dropdown in this window.
     pub(crate) open_dropdown: Option<&'static str>,
-    /// Whether the Sidebar and Split View settings sections fold their previews shut. Kept only
-    /// until the browser quits.
-    pub(crate) sidebar_preview_shut: bool,
-    pub(crate) split_preview_shut: bool,
+    /// A deferred platform result belongs to one opening, not just a widget's stable key.
+    pub(super) dropdown_generation: u64,
     /// The interface font picker search text, and the installed families it lists,
     /// read from the system the first time it opens.
     pub(crate) font_search: TextEdit,
     pub(crate) installed_fonts: Vec<String>,
+    /// The search text of a long "Move to" folder list in the sidebar menu.
+    pub(crate) folder_move_search: TextEdit,
     /// The window frame setting changed and applies the next time Elaris opens.
     #[cfg(elaris_ui = "linux")]
     pub(crate) restart_notice: bool,
@@ -280,6 +319,7 @@ pub(crate) struct AppState {
     pub(crate) history_page: HistoryPage,
     pub(crate) downloads_page: DownloadsPage,
     pub(crate) task_manager: TaskManagerPage,
+    pub(crate) extensions_page: ExtensionsPage,
     pub(crate) memory_saver: super::memory_saver::MemorySaverState,
     /// Whether this window was last visible and active for page rendering.
     pub(super) window_active: Option<bool>,
@@ -302,15 +342,19 @@ pub(crate) struct AppState {
     pub(crate) toasts: crate::toast::Toasts,
     /// The pinned tab or favourite the close shortcut last asked about, and the toast asking.
     pub(crate) close_prompt: Option<(TabId, u64)>,
-    /// The notice that pages are painted on the CPU was closed, for the rest of this window's life.
-    pub(crate) cpu_notice_dismissed: bool,
+    /// The notice that pages are painted on the CPU has already appeared in this window.
+    pub(crate) cpu_notice_shown: bool,
     pub(crate) navigation_menu: Option<(TabId, PointerPress)>,
     pub(crate) reload_menu: Option<(TabId, PointerPress)>,
     pub(super) context_menu: Option<(Option<TabId>, PointerPress)>,
     /// The folder the open sidebar menu is for.
     pub(super) context_folder: Option<FolderId>,
-    /// The folder Close Folder and Tabs is asking about.
+    /// The folder whose icon and colour picker is open, and where its menu was opened.
+    pub(super) folder_style_picker: Option<(FolderId, PointerPress)>,
+    /// The folder Delete Folder is asking about.
     pub(crate) folder_close_prompt: Option<FolderId>,
+    /// The prompt's Don't Ask Again box is ticked.
+    pub(crate) folder_close_dont_ask: bool,
     /// The Undo toasts for folders that just closed, shown once a `Tx` is at hand.
     pub(crate) folder_closed_toasts: Vec<crate::toast::Toast>,
     /// The folder whose name field is open in the sidebar, editing `folder_name_input`.
@@ -320,6 +364,8 @@ pub(crate) struct AppState {
     pub(crate) renaming_tab: Option<TabId>,
     pub(crate) tab_name_input: TextEdit,
     pub(crate) tab_name_start: String,
+    /// Window-local layout metadata, never part of a saved session.
+    pub(super) closed_layouts: Vec<super::tab_rescue::ClosedLayout>,
     pub(super) recently_closed: Vec<RecentlyClosedTab>,
     pub(super) closed_overflow: std::rc::Weak<RefCell<Vec<RecentlyClosedTab>>>,
     /// The order the next entry in `recently_closed` gets.
@@ -333,22 +379,25 @@ impl AppState {
     pub(crate) fn reduced_motion(&self) -> bool {
         self.settings.reduce_motion || self.system_reduced_motion.get()
     }
+
+    pub(crate) fn open_keyed_dropdown(&mut self, key: &'static str) -> u64 {
+        self.dropdown_generation = self.dropdown_generation.wrapping_add(1);
+        self.open_dropdown = Some(key);
+        self.dropdown_generation
+    }
+
+    pub(crate) fn finish_keyed_dropdown(&mut self, key: &'static str, generation: u64) -> bool {
+        self.dropdown_generation == generation
+            && self
+                .open_dropdown
+                .take_if(|current| *current == key)
+                .is_some()
+    }
 }
 
 impl Default for AppState {
     fn default() -> Self {
         // The first argument Rune leaves alone is a page to open.
-        let mut state = Self::new(elaris_ui::extra_args().first().map(String::as_str));
-        if state.browser.tabs().is_empty()
-            && state.horizontal_tabs()
-            && state.settings.open_tab_on_startup
-            && !state.omnibox.open
-        {
-            state
-                .browser
-                .open_tab(InternalPage::NewTab.address())
-                .expect("valid built-in New Tab route");
-        }
-        state
+        Self::new(elaris_ui::extra_args().first().map(String::as_str))
     }
 }

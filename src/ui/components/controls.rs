@@ -3,26 +3,52 @@
 //! The interface's shared control shapes: square icon buttons, and full-width rows that tabs and
 //! sidebar buttons share.
 
-use elaris_ui::tok::type_;
+use elaris_ui::tok::{space, type_};
 use elaris_ui::{Color, El, Icon, Transition, el, icon, row, text};
+use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::hover_highlight;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
+pub(crate) fn editor_cancel() -> Button {
+    editor_action("Cancel", &icons::CLOSE)
+        .variant(ButtonVariant::Neutral)
+        .shortcut("Esc")
+}
+
+pub(crate) fn editor_submit(label: &'static str) -> Button {
+    editor_action(label, &icons::CHECK)
+        .variant(ButtonVariant::Submit)
+        .shortcut("Enter")
+}
+
+fn editor_action(label: &'static str, glyph: &'static Icon) -> Button {
+    Button::new(label).label_with(move |font, ink| {
+        row()
+            .center_y()
+            .gap(space::S1)
+            .child(text(label).font(font).color(ink))
+            .child(icon(glyph, theme::ICON).color(ink))
+    })
+}
+
 /// Shared selection and pointer feedback for keyboard-driven result lists.
 pub(crate) fn result_row(theme: &Theme, selected: bool, radius: f32) -> El {
-    row()
+    let entry = row()
         .w_full()
         .center_y()
         .radius(radius)
         .continuous_corners()
-        .fill(if selected {
-            theme.overlay_selected
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(theme.hover)
+        .hover(theme.hover);
+    if selected {
+        // Define the edge rather than deepening the fill under muted text and keycaps.
+        entry
+            .fill(theme.overlay_selected)
+            .border(1.0, theme.overlay_border)
+    } else {
+        entry
+    }
 }
 
 /// A square button showing `glyph`, labelled for assistive technology and its tooltip.
@@ -46,7 +72,7 @@ pub(crate) fn icon_button_style(
     icon_button_frame(key, label, size, theme).child(icon(glyph, theme::ICON).color(theme.icon))
 }
 
-/// A compact icon button for controls in the horizontal tab strip.
+/// A compact icon button, for controls inside a row.
 pub(crate) fn compact_icon_button_style(
     key: &str,
     label: &str,
@@ -56,7 +82,7 @@ pub(crate) fn compact_icon_button_style(
     theme: &Theme,
 ) -> El {
     icon_button_frame(key, label, size, theme)
-        .radius(theme::HORIZONTAL_TAB_RADIUS)
+        .radius(theme::COMPACT_BUTTON_RADIUS)
         .child(icon(glyph, icon_size).color(theme.icon))
 }
 
@@ -152,12 +178,7 @@ pub(crate) fn row_title(label: &str, color: Color) -> El {
 /// A [`row_title`] for a row that may be the current one. The current row's title is heavier, so
 /// the row stands out without relying on its colour or fill alone.
 pub(crate) fn current_row_title(label: &str, current: bool, color: Color) -> El {
-    let title = row_title(label, color);
-    if current {
-        title.font(type_::TITLE)
-    } else {
-        title
-    }
+    row_title(label, color).font(theme::row_type(current))
 }
 
 /// A [`row_button`] showing `title` for its label, such as the label with a note under it.

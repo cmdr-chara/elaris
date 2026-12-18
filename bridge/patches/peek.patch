@@ -1,3 +1,16 @@
+--- a/Libraries/LibWeb/DOM/Node.cpp
++++ b/Libraries/LibWeb/DOM/Node.cpp
+@@ -3305,7 +3305,9 @@
+         RustFFI::HyperlinkActivationFacts facts {};
+         if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value()) {
+             facts.is_mouse_event = true;
+-            facts.platform_ctrl_key = mouse_event->platform_ctrl_key();
++            // Elaris opens a trusted plain Shift-click of a link in Peek, so the page must not follow it as well.
++            auto const peek = event->is_trusted() && mouse_event->modifiers == UIEvents::MouseEventData::Shift && !as<Element>(*element).is_editable_or_editing_host();
++            facts.platform_ctrl_key = mouse_event->platform_ctrl_key() || peek;
+             facts.offset_x = CSSPixels { mouse_event->offset_x }.raw_value();
+             facts.offset_y = CSSPixels { mouse_event->offset_y }.raw_value();
+         }
 --- a/Libraries/LibWeb/Page/EventHandler.cpp
 +++ b/Libraries/LibWeb/Page/EventHandler.cpp
 @@ -4345,7 +4345,9 @@

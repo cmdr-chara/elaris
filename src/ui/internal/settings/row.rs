@@ -3,7 +3,7 @@
 //! Rows built from an [`Entry`]: its title and description, a trailing control, and the brief
 //! highlight a search result leaves.
 
-use elaris_ui::{El, Transition, col, el};
+use elaris_ui::{El, Key, TextEdit, Transition, Tx, col, el};
 
 use crate::app::AppState;
 use crate::ui::components::widgets;
@@ -83,4 +83,35 @@ pub(super) fn marked(cx: &PageContext, key: String, row: El) -> El {
             .a11y_hidden()
     });
     col().key(key).w_full().children(glow).child(row)
+}
+
+/// A local filter clears independently of the Settings-wide query. The standard
+/// search field restores focus when its clear button disappears.
+pub(super) fn filter(
+    cx: &PageContext,
+    input: &TextEdit,
+    key: &'static str,
+    label: &str,
+    edit: fn(&mut AppState) -> &mut TextEdit,
+    clear: fn(&mut AppState, &mut Tx),
+) -> El {
+    let field = widgets::search_editor(cx.theme, input, key, label, edit).on_input_key(
+        move |state: &mut AppState, event, tx| match event.key {
+            Key::Escape if !edit(state).text.is_empty() => {
+                clear(state, tx);
+                true
+            }
+            Key::Enter => true,
+            _ => false,
+        },
+    );
+    widgets::search_field(
+        cx.theme,
+        field,
+        key,
+        &format!("{key}-clear"),
+        !input.text.is_empty(),
+        clear,
+    )
+    .border(1.0, cx.theme.separator)
 }

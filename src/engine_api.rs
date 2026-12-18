@@ -38,6 +38,79 @@ pub struct PageMenu {
     pub selection: String,
     /// Set when the menu was opened on a video or audio element.
     pub media: Option<MediaMenu>,
+    /// What extensions add to the menu, such as a password manager's fill entries.
+    pub extensions: Vec<ExtensionMenu>,
+}
+
+/// The items one extension adds to a page menu, each after its parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionMenu {
+    pub id: String,
+    pub name: String,
+    pub items: Vec<ExtensionMenuItem>,
+}
+
+/// One entry of an extension's page menu. A click goes back to the extension by `id`, which the
+/// engine keeps until the next menu opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionMenuItem {
+    pub id: u64,
+    pub parent: Option<u64>,
+    pub kind: ExtensionMenuItemKind,
+    pub title: String,
+    pub enabled: bool,
+    pub checked: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionMenuItemKind {
+    Normal,
+    Checkbox,
+    Radio,
+    Separator,
+}
+
+impl ExtensionMenu {
+    /// Reads the engine's `[{"id","name","items":[{"id","parent","type","title","enabled",
+    /// "checked"}]}]`. Anything unreadable is left out, so a bad extension never loses the page's
+    /// own menu.
+    pub fn parse_list(json: &str) -> Vec<Self> {
+        let Ok(serde_json::Value::Array(menus)) = serde_json::from_str(json) else {
+            return Vec::new();
+        };
+        menus
+            .iter()
+            .filter_map(|menu| {
+                let items: Vec<_> = menu
+                    .get("items")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(ExtensionMenuItem::parse)
+                    .collect();
+                let id = menu.get("id")?.as_str()?.to_owned();
+                let name = menu.get("name")?.as_str()?.to_owned();
+                (!items.is_empty()).then_some(Self { id, name, items })
+            })
+            .collect()
+    }
+}
+
+impl ExtensionMenuItem {
+    fn parse(value: &serde_json::Value) -> Option<Self> {
+        Some(Self {
+            id: value.get("id")?.as_u64()?,
+            parent: value.get("parent").and_then(serde_json::Value::as_u64),
+            kind: match value.get("type")?.as_str()? {
+                "checkbox" => ExtensionMenuItemKind::Checkbox,
+                "radio" => ExtensionMenuItemKind::Radio,
+                "separator" => ExtensionMenuItemKind::Separator,
+                _ => ExtensionMenuItemKind::Normal,
+            },
+            title: value.get("title")?.as_str()?.to_owned(),
+            enabled: value.get("enabled").and_then(serde_json::Value::as_bool)?,
+            checked: value.get("checked").and_then(serde_json::Value::as_bool)?,
+        })
+    }
 }
 
 /// The state of the media a context menu was opened on.

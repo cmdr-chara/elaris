@@ -68,6 +68,7 @@ pub struct AnimPlayback {
     loop_mode: Option<AnimLoop>,
     restart_token: u64,
     reduced_motion_snap: bool,
+    mount_snap: bool,
 }
 
 #[inline]
@@ -101,8 +102,14 @@ const fn norm_speed(speed: f32) -> f32 {
 impl AnimPlayback {
     /// Default automatic playback: indefinite clips run lockstep on the runtime clock, finite
     /// clips run once from mount time, and reduced motion holds `t = 0`.
-    pub const AUTO: Self =
-        Self { mode: PlaybackMode::Auto, speed: 1.0, loop_mode: None, restart_token: 0, reduced_motion_snap: false };
+    pub const AUTO: Self = Self {
+        mode: PlaybackMode::Auto,
+        speed: 1.0,
+        loop_mode: None,
+        restart_token: 0,
+        reduced_motion_snap: false,
+        mount_snap: false,
+    };
 
     /// Play forward at `1.0x` speed using the clip's natural loop behavior (`Loop` for
     /// indefinite clips, `Once` for finite clips).
@@ -224,6 +231,12 @@ impl AnimPlayback {
         self
     }
 
+    /// Mount one-shot playback at its target endpoint. Later direction changes play normally.
+    pub const fn snap_on_mount(mut self, snap: bool) -> Self {
+        self.mount_snap = snap;
+        self
+    }
+
     /// Under reduced motion, snap one-shot state-change playback ([`AnimLoop::Once`]) to its
     /// target endpoint (`duration` when forward, `0.0` when reversed) instead of holding `0.0`.
     /// Decorative animations leave this `false` (the default) so reduced motion keeps the
@@ -329,6 +342,7 @@ impl Hash for AnimPlayback {
         self.loop_mode.hash(state);
         self.restart_token.hash(state);
         self.reduced_motion_snap.hash(state);
+        self.mount_snap.hash(state);
     }
 }
 
@@ -554,7 +568,9 @@ impl PlaybackClock {
                     };
                 }
                 if !self.initialized {
-                    self.clip_t = if speed < 0.0 { dur } else { 0.0 };
+                    let snap = playback.mount_snap && loop_mode == AnimLoop::Once;
+                    let at_end = if snap { speed > 0.0 } else { speed < 0.0 };
+                    self.clip_t = if at_end { dur } else { 0.0 };
                     self.ping_reverse_leg = false;
                     self.last_t = now;
                     self.last_restart = playback.restart_token;

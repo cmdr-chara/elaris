@@ -154,7 +154,7 @@ pub(crate) fn settle(state: &mut AppState, tx: &mut Tx) -> bool {
 /// view needs building for it.
 pub(crate) fn widen(state: &mut AppState, tx: &mut Tx) -> bool {
     let motion = &state.sidebar.resize_motion;
-    if motion.dragging || motion.spring.is_some() || state.horizontal_tabs() || state.is_mini() {
+    if motion.dragging || motion.spring.is_some() || state.is_mini() {
         return false;
     }
     let min = toolbar::sidebar_min_width(state);

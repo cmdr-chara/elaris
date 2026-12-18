@@ -48,6 +48,7 @@ pub(crate) struct Completion {
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) open: bool,
+    pub(crate) from_compact_launcher: bool,
     pub(crate) mode: Mode,
     pub(crate) scope: Scope,
     pub(crate) input: TextEdit,
@@ -72,6 +73,7 @@ impl State {
     pub(crate) fn open(&mut self, query: &str, select_all: bool) {
         self.selection_moved = false;
         self.open = true;
+        self.from_compact_launcher = false;
         self.scope = Scope::All;
         self.input.replace_text(query.to_owned());
         if select_all {

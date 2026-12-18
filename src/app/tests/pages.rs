@@ -292,3 +292,38 @@ fn thousands_of_bookmarks_mount_a_window_of_rows_and_the_open_menu_stays_anchore
         "the open row's menu or its button is on screen"
     );
 }
+
+#[test]
+fn compact_toolbar_replaces_the_previous_pane_on_the_first_frame() {
+    use elaris_core::settings::{AddressBarPosition, CompactToolbarStyle};
+    use elaris_ui::{Env, Runtime};
+
+    for style in CompactToolbarStyle::ALL {
+        let mut state = AppState::new(Some("https://example.org"));
+        state.set_address_bar(AddressBarPosition::CompactToolbar);
+        state.set_compact_toolbar_style(style);
+        let first = state.browser.active_tab().unwrap().id();
+        let second = state.browser.open_tab("https://example.com").unwrap();
+        let internal = state.browser.open_tab("elaris://settings").unwrap();
+        state.browser.activate_tab(first);
+        let mut window = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
+        window.frame(0.0);
+        window.frame(1.0);
+        for target in [second, internal, first] {
+            window.update(|state, tx| {
+                state.browser.activate_tab(target);
+                tx.animated();
+            });
+            window.frame(0.016);
+            let panes: Vec<_> = window
+                .elements()
+                .into_iter()
+                .filter_map(|element| element.key)
+                .filter(|key| key.starts_with("web-pane-"))
+                .collect();
+            let key = format!("web-pane-{}", target.raw());
+            assert_eq!(panes, [key.as_str()], "{style:?}");
+            assert_eq!(window.presented(&key).unwrap().1, 1.0, "{style:?}");
+        }
+    }
+}

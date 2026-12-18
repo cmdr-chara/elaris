@@ -20,12 +20,22 @@ const BUILD_BADGE_RIGHT_OVERHANG: f32 = 8.0;
 const BUILD_BADGE_BOTTOM_OVERHANG: f32 = 8.0;
 
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
-    vec![
+    let mut sections = vec![
         identity(cx.theme),
         crate::ui::updates::section(cx),
         crate::ui::passport::section(cx),
         acknowledgements(cx.theme),
-    ]
+    ];
+    if crate::app::feedback::available(cx.state) {
+        sections.insert(
+            1,
+            elaris_ui_kit::Button::new("Send feedback")
+                .on_press(crate::app::feedback::open)
+                .build(&cx.kit)
+                .key("about-feedback"),
+        );
+    }
+    sections
 }
 
 fn identity(theme: &Theme) -> El {

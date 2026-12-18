@@ -32,6 +32,7 @@ use super::{
     Command, FindResult, PrivateForceDarkChange, Surface, TabUpdate, Thumbnail, Update, ViewCommand,
 };
 use crate::tab::TabId;
+use elaris::engine_api::MouseKind;
 use elaris_core::perf::{self, Stage};
 
 /// How long closing keeps running Ladybird so helper processes see the views close.
@@ -47,6 +48,7 @@ struct View {
     preview_revision: u64,
     preview_committed: bool,
     thumbnail_capture: ThumbnailCapture,
+    timing: Timing,
     /// The newest GPU frame serial the bridge was told the host renderer finished using.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     released_serial: u64,
@@ -71,6 +73,9 @@ pub(super) struct Runtime {
     /// the lease that keeps the profile's storage from deletion while native resources exist. A
     /// session leaves this map only once Ladybird has closed it.
     sessions: HashMap<ContextKey, Arc<ProfileLease>>,
+    /// Sessions whose close started and has not finished. Ladybird refuses new views in one, so a
+    /// context that is needed again finishes its close first and then opens afresh.
+    retiring: std::collections::HashSet<ContextKey>,
     /// What Ladybird's callback raised during the last wait, by view id, handled after it
     /// returns.
     events: Rc<RefCell<Vec<(u64, Event)>>>,
@@ -87,7 +92,6 @@ pub(super) struct Runtime {
     /// What each profile chose for its own session, applied whenever that session opens.
     session_settings: HashMap<ContextKey, session_settings::SessionSettings>,
     downloads: HashMap<DownloadId, Download>,
-    timing: Timing,
     thumbnails: thumbnails::Cache,
     // Oldest hidden view first. Absent when the experiment is disabled.
     hidden_order: Option<Vec<TabId>>,
@@ -184,6 +188,7 @@ impl Backend for Runtime {
                 ladybird,
                 bindings: HashMap::new(),
                 sessions: Default::default(),
+                retiring: Default::default(),
                 events,
                 cache_reloads: HashMap::new(),
                 next_cache_clear_request: 2,
@@ -192,7 +197,6 @@ impl Backend for Runtime {
                 download_dirs: HashMap::new(),
                 session_settings: HashMap::new(),
                 downloads: HashMap::new(),
-                timing: Timing::default(),
                 thumbnails: thumbnails::Cache::default(),
                 hidden_order: eviction_enabled(
                     elaris_core::dev::var("ELARIS_EVICT_HIDDEN_FRAMES").as_deref(),
@@ -322,14 +326,14 @@ impl Backend for Runtime {
                     result: self.ladybird.content_blocker_lists(),
                 },
             )),
-            Command::SetCustomContentBlockerFilters(filters) => {
+            Command::SetCustomContentBlockerFilters(filters, origin) => {
                 match elaris_core::settings::validate_content_blocker_rules(&filters) {
                     Ok(()) => self
                         .ladybird
                         .set_custom_content_blocker_filters(&filters)
                         .err()
-                        .map(Update::ContentBlockerRulesRejected),
-                    Err(error) => Some(Update::ContentBlockerRulesRejected(error)),
+                        .map(|error| Update::ContentBlockerRulesRejected(error, origin)),
+                    Err(error) => Some(Update::ContentBlockerRulesRejected(error, origin)),
                 }
             }
             Command::ClearBrowsingData(since, data) => self
@@ -457,6 +461,10 @@ impl Backend for Runtime {
                 });
                 Some(Update::Processes(tab, processes))
             }
+            Command::Extensions(tab, action) => Some(Update::Extensions(
+                tab,
+                self.ladybird.manage_extensions(action),
+            )),
             Command::EndProcess(tab, id, pid) => self
                 .end_process(id, pid)
                 .err()
@@ -636,7 +644,7 @@ impl Runtime {
                 }
                 let was_visible = view.visible;
                 let sleep = matches!(command, ViewCommand::Sleep { .. });
-                let result = apply_to_view(view, command, &mut self.timing);
+                let result = apply_to_view(view, command);
                 if sleep && let Err(error) = &result {
                     // Ladybird won't answer a request it failed, so the browser stops waiting.
                     elaris_core::log::warn!("engine", "could not put a tab to sleep: {error}");
@@ -659,9 +667,7 @@ impl Runtime {
                     // Even an idle page has a displayed Ladybird frame. Restore it without
                     // waiting for a new paint.
                     if view.visible && view.showing_fallback {
-                        let _ = perf::time(Stage::RestoreFrame, || {
-                            show_frame(view, &mut self.timing, false)
-                        });
+                        let _ = perf::time(Stage::RestoreFrame, || show_frame(view, false));
                     }
                 }
                 (tab, result)
@@ -704,6 +710,7 @@ impl Runtime {
             | Command::PrivateSitePermissions(..)
             | Command::PrivateSiteForceDark(..)
             | Command::Processes(_)
+            | Command::Extensions(..)
             | Command::EndProcess(..) => {
                 return None;
             }
@@ -753,6 +760,9 @@ impl Runtime {
         };
         if key == ContextKey::DEFAULT {
             return Ok(key);
+        }
+        if self.retiring.contains(&key) {
+            self.close_session_of(key)?;
         }
         let open = self.sessions.contains_key(&key);
         let lease = match self.sessions.get(&key) {
@@ -804,23 +814,33 @@ impl Runtime {
             .filter(|key| !wanted(*key))
             .collect();
         for key in idle {
-            match self.ladybird.close_context(key) {
-                Ok(()) => {
-                    self.sessions.remove(&key);
-                    // A reopened session numbers its transfers again from the start.
-                    self.native_download_ids
-                        .retain(|(session, _), _| *session != Some(key));
-                    self.native_ids_by_download
-                        .retain(|_, (session, _)| *session != Some(key));
-                }
+            match self.close_session_of(key) {
+                Ok(()) => {}
                 // A download or a late callback still holds it. Not a failure to report.
                 Err(error)
                     if error == "session in use" || error == "session still owns downloads" => {}
                 Err(error) => {
+                    if error == "session still draining" {
+                        self.retiring.insert(key);
+                    }
                     elaris_core::log::warn!("engine", "could not retire a session: {error}");
                 }
             }
         }
+    }
+
+    /// Closes a context's native session and forgets everything kept for it. It stays registered,
+    /// with its lease, if Ladybird cannot close it yet.
+    fn close_session_of(&mut self, key: ContextKey) -> Result<(), String> {
+        self.ladybird.close_context(key)?;
+        self.sessions.remove(&key);
+        self.retiring.remove(&key);
+        // A reopened session numbers its transfers again from the start.
+        self.native_download_ids
+            .retain(|(session, _), _| *session != Some(key));
+        self.native_ids_by_download
+            .retain(|_, (session, _)| *session != Some(key));
+        Ok(())
     }
 
     /// Starts showing `view`'s frames in `surface`, in the GPU's memory where it can.
@@ -862,6 +882,7 @@ impl Runtime {
                 preview_revision,
                 preview_committed: false,
                 thumbnail_capture: ThumbnailCapture::default(),
+                timing: Timing::default(),
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 released_serial: 0,
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -917,7 +938,7 @@ impl Runtime {
             if std::mem::take(&mut view.gpu_waiting) {
                 #[cfg(target_os = "linux")]
                 view.gate.replay_current_frame();
-                if let Err(error) = show_frame(view, &mut self.timing, false) {
+                if let Err(error) = show_frame(view, false) {
                     updates.push(Update::Tab(tab, TabUpdate::Error(error)));
                 }
             }
@@ -1024,7 +1045,16 @@ impl Runtime {
                     } else {
                         PermissionState::Block
                     };
-                    updates.push(Update::PermissionSaved(origin, kind, state));
+                    // A choice from a view that is gone cannot be attributed, so it is dropped
+                    // rather than offered to every window.
+                    if let Some(view) = self.views.get(&TabId::from_raw(id)) {
+                        updates.push(Update::PermissionSaved(
+                            origin,
+                            kind,
+                            state,
+                            view.view.context().key(),
+                        ));
+                    }
                 }
                 continue;
             }
@@ -1067,7 +1097,7 @@ impl Runtime {
                     });
                     view.thumbnail_capture.completed(sample.is_some());
                     if let Some(pixels) =
-                        sample.and_then(|sample| self.thumbnails.store(tab, sample))
+                        sample.and_then(|sample| self.thumbnails.store(tab, sample, &view.surface))
                     {
                         updates.push(Update::Thumbnail(
                             tab,
@@ -1092,8 +1122,20 @@ impl Runtime {
                     updates.push(Update::Popup(tab, request, activate));
                     continue;
                 }
-                Event::SourceTab { request } => {
-                    updates.push(Update::SourceTab(tab, request));
+                Event::SourceTab { request, activate } => {
+                    updates.push(Update::SourceTab(tab, request, activate));
+                    continue;
+                }
+                Event::ExtensionSize { width, height } => {
+                    updates.push(Update::ExtensionSize(tab, [width, height]));
+                    continue;
+                }
+                Event::ExtensionPopup { request, name } => {
+                    updates.push(Update::ExtensionPopup(tab, request, name));
+                    continue;
+                }
+                Event::Activate => {
+                    updates.push(Update::Activate(tab));
                     continue;
                 }
                 Event::PopupClosed => {
@@ -1171,6 +1213,8 @@ impl Runtime {
                     }
                     TabUpdate::Loading(loading)
                 }
+                Event::Extension(button) => TabUpdate::Extension(button),
+                Event::ExtensionPrompt(prompt) => TabUpdate::ExtensionPrompt(prompt),
                 Event::Favicon(favicon) => TabUpdate::Favicon(favicon),
                 Event::FindResult {
                     request_id,
@@ -1227,9 +1271,9 @@ impl Runtime {
                 && !view.showing_fallback
                 && view.surface.pixels.size() == (0, 0);
             let previous_size = perf::enabled().then(|| view.surface.pixels.size());
-            match show_frame(view, &mut self.timing, sample) {
+            match show_frame(view, sample) {
                 Ok(Some(sample)) => {
-                    if let Some(pixels) = self.thumbnails.store(tab, sample) {
+                    if let Some(pixels) = self.thumbnails.store(tab, sample, &view.surface) {
                         updates.push(Update::Thumbnail(
                             tab,
                             Thumbnail {
@@ -1401,7 +1445,7 @@ impl Runtime {
     }
 }
 
-fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> Result<(), String> {
+fn apply_to_view(view: &mut View, command: ViewCommand) -> Result<(), String> {
     if command.invalidates_preview() {
         // Count the applied requests, rather than reading the UI's counter, which can
         // already include commands still in flight.
@@ -1424,6 +1468,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         ViewCommand::PeekContext(request) => web.peek_context_target(request),
         ViewCommand::CopyContextImage(request) => web.copy_context_image(request),
         ViewCommand::MediaAction(action) => web.media_action(action),
+        ViewCommand::ExtensionMenuItem(item) => web.click_extension_menu_item(item),
         ViewCommand::SetMuted(muted) => web.set_muted(muted),
         ViewCommand::Find { query, request_id } => web.find(&query, request_id),
         ViewCommand::FindNext { request_id } => web.find_next(request_id),
@@ -1447,6 +1492,9 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         ViewCommand::ReplyToPermission { request_id, choice } => {
             web.reply_to_permission(request_id, choice)
         }
+        ViewCommand::AllowPermissionWhileVisiting { request_id } => {
+            web.allow_permission_while_visiting(request_id)
+        }
         ViewCommand::ReplyToDialog {
             request_id,
             response,
@@ -1464,6 +1512,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
         ViewCommand::Translate { language, download } => web.translate(&language, download),
         ViewCommand::Edit(edit) => web.edit(&edit),
         ViewCommand::Load(url) => web.load(&url),
+        ViewCommand::Extension(command) => web.extension(command),
         ViewCommand::Reload => web.reload(),
         ViewCommand::ReloadBypassingCache => web.reload_bypassing_cache(),
         ViewCommand::ViewSource => web.view_source(),
@@ -1480,15 +1529,18 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
             scale,
         } => {
             view.gate.laid_out_at(scale);
-            timing.resized((width as u32, height as u32));
+            view.timing.resized((width as u32, height as u32));
             web.resize(width, height, scale)
         }
         ViewCommand::Mouse(event) => {
-            timing.input();
+            view.timing.input();
+            if event.kind == MouseKind::Wheel {
+                view.thumbnail_capture.scrolled();
+            }
             web.mouse_event(event)
         }
         ViewCommand::Pinch(event) => {
-            timing.input();
+            view.timing.input();
             web.pinch_event(event)
         }
         ViewCommand::AnswerPointerLock(granted) => web.answer_pointer_lock(granted),
@@ -1499,11 +1551,11 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
             modifiers,
             paths,
         } => {
-            timing.input();
+            view.timing.input();
             web.file_drag_event(stage, point, modifiers, &paths)
         }
         ViewCommand::Key(event) => {
-            timing.input();
+            view.timing.input();
             web.key_event(event)
         }
         ViewCommand::ReplyToPicker {
@@ -1552,7 +1604,7 @@ fn apply_to_view(view: &mut View, command: ViewCommand, timing: &mut Timing) -> 
                 // Re-present the current frame immediately; a static page may not paint again
                 // soon enough to make the renderer switch visible.
                 view.gate.replay_current_frame();
-                let _ = show_frame(view, timing, false)?;
+                let _ = show_frame(view, false)?;
                 Ok(())
             }
             #[cfg(not(any(target_os = "macos", target_os = "linux")))]

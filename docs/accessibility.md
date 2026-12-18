@@ -152,7 +152,7 @@ Ordered roughly by impact on a screen-reader user. "Elaris" means fixable in thi
    The browser's own permission, passkey, page-dialog and tab-switcher surfaces are not tested
    for modal containment or focus return. *Elaris.*
 10. **Elements not exercised by the sweep**: the sweep draws one window with a few tabs. It does not
-    cover split view, folders, the horizontal tab layout, downloads shelf contents, or any menu
+    cover split view, folders, downloads shelf contents, or any menu
     or popover while open. Add scenes as these are touched. *Elaris.*
 11. **The active tab is still drawn by fill and shadow alone.** Screen readers now hear it as
     selected, but a sighted user who cannot tell the fills apart has no other cue, which falls

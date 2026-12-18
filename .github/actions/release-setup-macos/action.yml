@@ -1,0 +1,44 @@
+name: Prepare macos release toolchain
+description: Prepare macos release toolchain
+outputs:
+  prefix:
+    description: Compiler and vcpkg cache prefix
+    value: ${{ steps.native-cache-key.outputs.prefix }}
+runs:
+  using: composite
+  steps:
+    - name: Require Xcode 26 or newer
+      shell: bash
+      run: |
+        version="$(xcodebuild -version | awk '/^Xcode/ {print $2}')"
+        echo "Xcode ${version}"
+        test "$(printf '%s\n26\n' "${version%%.*}" | sort -n | head -1)" = "26" || {
+          echo "Xcode 26 or newer is required" >&2
+          exit 1
+        }
+
+    - name: Set up Elaris and Ladybird
+      shell: bash
+      run: ./elaris setup
+
+    - name: Identify the native cache toolchain
+      id: native-cache-key
+      shell: bash
+      run: |
+        toolchain="$({
+          set -e
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-build-version
+          sw_vers -buildVersion
+          ccache --version
+        } | shasum -a 256 | cut -d ' ' -f 1)"
+        echo "prefix=release-native-v1-${RUNNER_OS}-${RUNNER_ARCH}-${ELARIS_BASELINE_CPU}-${toolchain}" >> "$GITHUB_OUTPUT"
+        echo "CCACHE_DIR=$GITHUB_WORKSPACE/.release-ccache" >> "$GITHUB_ENV"
+        # Resolve Rust tools the same way as ./elaris for every subsequent step.
+        cargo_home="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
+        if [ -n "$cargo_home" ] && [ -d "$cargo_home/bin" ]; then
+          case ":$PATH:" in
+            *":$cargo_home/bin:"*) ;;
+            *) echo "$cargo_home/bin" >> "$GITHUB_PATH" ;;
+          esac
+        fi

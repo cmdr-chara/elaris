@@ -42,6 +42,9 @@ pub enum Shortcut {
     /// The tab at this position, from zero.
     SelectTab(usize),
     SelectLastTab,
+    /// Show the space before or after the one on screen.
+    PreviousSpace,
+    NextSpace,
     ToggleSidebar,
     OpenSettings,
     OpenHistory,
@@ -56,8 +59,6 @@ pub enum Shortcut {
     OpenBookmarks,
     /// Open the omnibox searching only bookmarks.
     SearchBookmarks,
-    /// Show or hide the horizontal layout's bookmarks bar.
-    ToggleBookmarksBar,
     /// Go back in the active tab's history.
     Back,
     /// Go forward in the active tab's history.
@@ -129,6 +130,14 @@ const DEFAULTS: &[Binding] = &[
     bind(Shortcut::PreviousTab, '[', true),
     bind(Shortcut::NextTab, ']', true),
     bind(Shortcut::SelectLastTab, '9', false),
+    Binding {
+        shortcut: Shortcut::PreviousSpace,
+        chord: Chord::new(',', false, true),
+    },
+    Binding {
+        shortcut: Shortcut::NextSpace,
+        chord: Chord::new('.', false, true),
+    },
     bind(Shortcut::ToggleSidebar, 's', false),
     bind(Shortcut::OpenHistory, HISTORY_KEY, false),
     bind(Shortcut::OpenDownloads, 'j', DOWNLOADS_SHIFT),
@@ -144,7 +153,6 @@ const DEFAULTS: &[Binding] = &[
         shortcut: Shortcut::OpenBookmarks,
         chord: Chord::new('b', false, true),
     },
-    bind(Shortcut::ToggleBookmarksBar, 'b', true),
     bind(Shortcut::SearchBookmarks, 'o', true),
     bind(Shortcut::AddSplitPane, '\\', false),
     bind(Shortcut::AddSplitPaneBelow, '\\', true),
@@ -214,6 +222,8 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::PreviousTab, "Previous tab"),
             (Shortcut::NextTab, "Next tab"),
             (Shortcut::SelectLastTab, "Last tab"),
+            (Shortcut::PreviousSpace, "Previous space"),
+            (Shortcut::NextSpace, "Next space"),
             (Shortcut::ToggleSidebar, "Show or hide the sidebar"),
         ],
     ),
@@ -259,10 +269,6 @@ const GROUPS: &[(&str, &[(Shortcut, &str)])] = &[
             (Shortcut::BookmarkAllTabs, "Bookmark all tabs"),
             (Shortcut::OpenBookmarks, "Manage bookmarks"),
             (Shortcut::SearchBookmarks, "Search bookmarks"),
-            (
-                Shortcut::ToggleBookmarksBar,
-                "Show or hide the bookmarks bar",
-            ),
             (Shortcut::OpenHistory, "Show history"),
             (Shortcut::OpenDownloads, "Show downloads"),
         ],
@@ -308,6 +314,8 @@ const NAMES: &[(Shortcut, &str)] = &[
     (Shortcut::PreviousTab, "previous_tab"),
     (Shortcut::NextTab, "next_tab"),
     (Shortcut::SelectLastTab, "select_last_tab"),
+    (Shortcut::PreviousSpace, "previous_space"),
+    (Shortcut::NextSpace, "next_space"),
     (Shortcut::ToggleSidebar, "toggle_sidebar"),
     (Shortcut::OpenSettings, "open_settings"),
     (Shortcut::OpenHistory, "open_history"),
@@ -316,7 +324,6 @@ const NAMES: &[(Shortcut, &str)] = &[
     (Shortcut::BookmarkAllTabs, "bookmark_all_tabs"),
     (Shortcut::OpenBookmarks, "open_bookmarks"),
     (Shortcut::SearchBookmarks, "search_bookmarks"),
-    (Shortcut::ToggleBookmarksBar, "toggle_bookmarks_bar"),
     (Shortcut::Back, "back"),
     (Shortcut::Forward, "forward"),
     (Shortcut::OpenTaskManager, "open_task_manager"),
@@ -615,7 +622,6 @@ mod tests {
         assert_eq!(press('D', true), Some(Shortcut::BookmarkAllTabs));
         assert_eq!(press_alt('s', false), Some(Shortcut::SleepTab));
         assert_eq!(press_alt('S', true), None);
-        assert_eq!(press('B', true), Some(Shortcut::ToggleBookmarksBar));
         assert_eq!(press('O', true), Some(Shortcut::SearchBookmarks));
         assert_eq!(press('?', true), Some(Shortcut::OpenShortcutCheatsheet));
         assert_eq!(press_alt('b', false), Some(Shortcut::OpenBookmarks));

@@ -9,6 +9,7 @@ use crate::engine::{Command, ViewCommand};
 use crate::tab::{Tab, TabId, TabSection};
 use elaris_core::address::url_for_address;
 use elaris_session::internal::InternalRoute;
+use elaris_session::spaces::SpaceId;
 
 impl Browser {
     /// Opens a tab at the end of the list loading `address`, and makes it active if no tab is.
@@ -54,6 +55,14 @@ impl Browser {
             Some((source, request)),
         );
         self.join_source_folder(tab, source);
+        // A popup belongs where its opener does, which may not be the space on screen.
+        if let Some(space) = self
+            .tab(source)
+            .filter(|opener| opener.section() != TabSection::Favourite)
+            .map(Tab::space)
+        {
+            self.move_tab_to_space(tab, space);
+        }
         if activate {
             self.activate_tab(tab);
         }
@@ -82,10 +91,15 @@ impl Browser {
         self.insert_page(tab, section)
     }
 
-    fn insert_page(&mut self, mut tab: Tab, section: TabSection) -> TabId {
+    fn insert_page(&mut self, tab: Tab, section: TabSection) -> TabId {
+        self.insert_page_in(tab, section, self.active_space)
+    }
+
+    fn insert_page_in(&mut self, mut tab: Tab, section: TabSection, space: SpaceId) -> TabId {
         let id = tab.id();
         tab.set_section(section);
-        let index = section.range(&self.tabs, Tab::section).end;
+        tab.set_space(space);
+        let index = self.block_end(section, space);
         self.tabs.insert(index, tab);
         self.bump_tab_membership_revision();
         self.mark_session_changed();
@@ -103,12 +117,27 @@ impl Browser {
         Some(tab)
     }
 
+    pub(super) fn decline_pending_install(&self, tab: &Tab) {
+        if tab.is_internal()
+            && let Some(prompt) = &tab.extension_prompt
+            && prompt.kind == elaris::ladybird::ExtensionPromptKind::Install
+            && !self.private
+            && self.manages_extensions()
+        {
+            self.manage_extensions(
+                tab.id(),
+                elaris::ladybird::ExtensionManagement::Answer(prompt.token, false),
+            );
+        }
+    }
+
     /// Closes the tab and activates its neighbor if it was active.
     pub(crate) fn close_tab(&mut self, id: TabId) {
         let Some(index) = self.tabs.iter().position(|tab| tab.id() == id) else {
             return;
         };
         let tab = self.remove_tab_at(index);
+        self.decline_pending_install(&tab);
         id.release();
         if !tab.is_internal()
             && let Some(engine) = &self.engine
@@ -160,7 +189,7 @@ impl Browser {
         )?;
         // A tab arriving from another window joins no folder: the tree puts it at the root,
         // past the folder holding the tab before it.
-        let insertion = section.range(&destination.tabs, Tab::section).start + index;
+        let insertion = section.range(destination.shown_tabs(), Tab::section).start + index;
 
         let mut tab = self.remove_tab_at(source_index);
         let previous_zoom = self.page_zoom(&tab);
@@ -177,6 +206,7 @@ impl Browser {
             engine.send(Command::SetDisplay(vec![id], destination.display));
         }
         tab.set_section(section);
+        tab.set_space(destination.active_space);
         tab.set_folder(None);
         destination.tabs.insert(insertion, tab);
         destination.mark_session_changed();
@@ -228,15 +258,28 @@ impl Browser {
         self.mark_session_changed();
         self.remove_from_split(id);
         if self.selection.remove(id)
-            && let Some(next) = self
-                .tabs
-                .get(index)
-                .or_else(|| self.tabs.last())
-                .map(Tab::id)
+            && let Some(next) = self.neighbour_in_space(index)
         {
             self.activate_tab(next);
         }
         tab
+    }
+
+    /// The tab to show after the one at `index` left the list: the next one the active space
+    /// shows, else the one before. None when the space has no other tab.
+    fn neighbour_in_space(&self, index: usize) -> Option<TabId> {
+        let active = self.active_space;
+        let after = self.tabs.get(index..).unwrap_or_default();
+        after
+            .iter()
+            .find(|tab| tab.in_space(active))
+            .or_else(|| {
+                self.tabs[..index.min(self.tabs.len())]
+                    .iter()
+                    .rev()
+                    .find(|tab| tab.in_space(active))
+            })
+            .map(Tab::id)
     }
 
     /// Releases every view owned by a window that is being destroyed. The engine itself remains
@@ -248,6 +291,7 @@ impl Browser {
             fetch.close(self.engine.as_ref());
         }
         for tab in &self.tabs {
+            self.decline_pending_install(tab);
             let id = tab.id();
             if !tab.is_internal()
                 && let Some(engine) = &self.engine

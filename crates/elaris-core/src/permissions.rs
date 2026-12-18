@@ -30,6 +30,12 @@ impl PermissionKind {
         }
     }
 
+    /// Whether a prompt may offer to allow only while the site is in use. A notification is wanted
+    /// after the site has left the screen, so a grant that lapsed with it would be useless.
+    pub fn allows_while_visiting(self) -> bool {
+        self != Self::Notifications
+    }
+
     pub fn index(self) -> usize {
         match self {
             Self::Microphone => 0,

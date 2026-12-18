@@ -11,6 +11,8 @@ use elaris_ui_kit::{Kit, PaletteFocus, PaletteSeed};
 
 use elaris_core::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use elaris_core::settings::Settings;
+use elaris_core::theme::{Accent, Look, Mode, Rgba};
+use elaris_session::folder_style::FolderColor;
 
 /// The hue every neutral leans toward, a cool grey.
 const HUE: f32 = 265.0;
@@ -63,12 +65,17 @@ pub(crate) struct Theme {
     pub(crate) dark: bool,
     /// The window behind the sidebar and around the page.
     pub(crate) window: Color,
+    /// Where the window fades to, top to bottom, when the theme has a gradient.
+    pub(crate) window_to: Option<Color>,
     /// The page's container, seen before a page draws.
     pub(crate) page: Color,
     /// Background for Elaris pages, slightly more opaque than the window tint.
     pub(crate) internal_page: Color,
-    /// Soft surface behind cohesive settings groups.
+    /// Soft surface behind cohesive settings groups. It thins with the window tint so glass
+    /// reads through it.
     pub(crate) settings_surface: Color,
+    /// The settings sidebar and cards, raised above `settings_surface` and as translucent.
+    pub(crate) settings_panel: Color,
     /// Hairlines between rows inside a grouped surface.
     pub(crate) separator: Color,
     pub(crate) text: Color,
@@ -123,6 +130,30 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    /// A folder icon's ink on the sidebar: its chosen colour, or the sidebar's muted icon colour.
+    /// It keeps 3:1 on the window's own colour, under a row's hover and a hovered folder's tint.
+    pub(crate) fn folder_ink(&self, color: Option<FolderColor>) -> Color {
+        let window = self.window.alpha(1.0);
+        let tinted = paint(self.hover.alpha(self.hover.a * 0.75), window);
+        let surfaces = [window, paint(self.hover, window), paint(self.hover, tinted)];
+        color.map_or(self.text_muted, |color| {
+            folder_ink_on(color, self.dark, &surfaces)
+        })
+    }
+
+    /// A folder colour in the Customize Folder picker, at rest, hovered and chosen.
+    pub(crate) fn folder_picker_ink(&self, color: Option<FolderColor>) -> Color {
+        let panel = self.overlay_panel;
+        let surfaces = [
+            panel,
+            paint(self.hover, panel),
+            paint(self.overlay_selected, panel),
+        ];
+        color.map_or(self.text_muted, |color| {
+            folder_ink_on(color, self.dark, &surfaces)
+        })
+    }
+
     /// This theme for someone who asked the system for more contrast: copy that matters less reads
     /// as strongly as body copy, icons and the focus ring take the text colour, and borders and
     /// hairlines are drawn in it rather than a faint tint. Every colour stays a token, so the
@@ -136,6 +167,41 @@ impl Theme {
         self.overlay_border = ink.alpha(INCREASED_CONTRAST_BORDER);
         self.separator = ink.alpha(INCREASED_CONTRAST_SEPARATOR);
         self
+    }
+
+    /// Pins the colours a theme names, over what its seeds derived.
+    fn pin(&mut self, pinned: &std::collections::BTreeMap<String, Rgba>) {
+        for (name, rgba) in pinned {
+            if let Some(slot) = self.token_mut(name) {
+                *slot = color_of(*rgba);
+            }
+        }
+    }
+
+    /// The colour token a theme file calls `name`; the names are `elaris_core::theme::TOKENS`.
+    fn token_mut(&mut self, name: &str) -> Option<&mut Color> {
+        Some(match name {
+            "window" => &mut self.window,
+            "page" => &mut self.page,
+            "text" => &mut self.text,
+            "text_muted" => &mut self.text_muted,
+            "icon" => &mut self.icon,
+            "accent" => &mut self.accent,
+            "separator" => &mut self.separator,
+            "address_field" => &mut self.address_field,
+            "control_border" => &mut self.control_border,
+            "focus" => &mut self.focus,
+            "danger" => &mut self.danger,
+            "selection" => &mut self.selection,
+            "hover" => &mut self.hover,
+            "press" => &mut self.press,
+            "tab_active" => &mut self.tab_active,
+            "tab_drag" => &mut self.tab_drag,
+            "overlay_panel" => &mut self.overlay_panel,
+            "overlay_border" => &mut self.overlay_border,
+            "overlay_selected" => &mut self.overlay_selected,
+            _ => return None,
+        })
     }
 
     pub(crate) fn kit(&self, surface: Color) -> Kit {
@@ -155,6 +221,11 @@ impl Theme {
         kit.c.icon_faint = self.icon;
         kit.c.hover = self.hover;
         kit.c.pressed = self.press;
+        kit.metrics.dialog = Some(elaris_ui_kit::DialogMetrics {
+            radius: radius::LG,
+            padding: DIALOG_INSET,
+            title: Some(DIALOG_TITLE),
+        });
         kit
     }
 }
@@ -177,17 +248,23 @@ pub(crate) fn palette(
         alpha,
         glass_enabled,
         Neutral::default(),
-        accent_choice,
+        Accent::Named(accent_choice),
     )
 }
 
-/// The theme the interface draws with. Without a colour of the user's own it follows the system.
-/// With one, the window takes the colour as strongly as
+/// The theme the interface draws with in the window's default theme. Without a colour of the
+/// user's own it follows the system. With one, the window takes the colour as strongly as
 /// `background_opacity` says, the interface turns dark or light with the result, and its
 /// neutrals lean toward the colour's hue. Either way the glass shows through as `tint_opacity`
-/// lets it.
+/// lets it. Callers that know the space on screen use [`for_look`] with its own look.
 pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
-    let theme = resolved(settings, system_dark);
+    for_look(&settings.look(None), system_dark)
+}
+
+/// The theme for a resolved [`Look`]: the settings and the chosen theme laid together.
+pub(crate) fn for_look(look: &Look, system_dark: bool) -> Theme {
+    let mut theme = resolved(look, system_dark);
+    theme.pin(&look.overrides);
     if INCREASED_CONTRAST.get() {
         theme.with_increased_contrast()
     } else {
@@ -195,47 +272,73 @@ pub(crate) fn for_settings(settings: &Settings, system_dark: bool) -> Theme {
     }
 }
 
-fn resolved(settings: &Settings, system_dark: bool) -> Theme {
-    let appearance_dark = system_dark;
-    let alpha = window_alpha(settings);
-    let Some(picked) = settings.background_color else {
+/// Glass over a web page can have the opposite contrast to the browser window.
+pub(crate) fn toolbar_theme(look: &Look, background: Color) -> Theme {
+    let dark = background.to_oklab()[0] < DARK_BELOW_LIGHTNESS;
+    let mut theme = tinted(
+        dark,
+        window_alpha(look),
+        glass(look),
+        Neutral::default(),
+        look.accent,
+    );
+    theme.pin(&look.overrides);
+    if INCREASED_CONTRAST.get() {
+        theme.with_increased_contrast()
+    } else {
+        theme
+    }
+}
+
+fn resolved(look: &Look, system_dark: bool) -> Theme {
+    let forced = match look.mode {
+        Mode::Auto => None,
+        Mode::Light => Some(false),
+        Mode::Dark => Some(true),
+    };
+    let alpha = window_alpha(look);
+    let Some(picked) = look.background else {
         return tinted(
-            appearance_dark,
+            forced.unwrap_or(system_dark),
             alpha,
-            glass(settings),
+            glass(look),
             Neutral::default(),
-            settings.accent_color,
+            look.accent,
         );
     };
-    let strength = f32::from(settings.background_opacity.min(100)) / 100.0;
+    let strength = f32::from(look.background_opacity.min(100)) / 100.0;
     let base = tinted(
-        appearance_dark,
+        forced.unwrap_or(system_dark),
         1.0,
         false,
         Neutral::default(),
-        settings.accent_color,
+        look.accent,
     );
     let window = base.window.mix(background_color(picked), strength);
+    let window_to = look
+        .gradient_to
+        .map(|to| base.window.mix(background_color(to), strength));
     let [lightness, a, b, _] = window.to_oklab();
     let neutral = Neutral {
         hue: b.atan2(a).to_degrees().rem_euclid(360.0),
         chroma: (a.hypot(b) * COLOR_NEUTRAL_CHROMA).min(COLOR_NEUTRAL_CHROMA_MAX),
     };
     let mut theme = tinted(
-        lightness < DARK_BELOW_LIGHTNESS,
+        forced.unwrap_or(lightness < DARK_BELOW_LIGHTNESS),
         alpha,
-        glass(settings),
+        glass(look),
         neutral,
-        settings.accent_color,
+        look.accent,
     );
     theme.window = window.alpha(alpha);
+    theme.window_to = window_to.map(|to| to.alpha(alpha));
     theme
 }
 
 /// Whether the interface draws glass: always on macOS, and on Linux where the compositor blurs
 /// behind the window. Elsewhere the window stays opaque whatever the setting says.
-pub(crate) fn glass(settings: &Settings) -> bool {
-    settings.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
+pub(crate) fn glass(look: &Look) -> bool {
+    look.glass_enabled && (cfg!(elaris_ui = "macos") || COMPOSITOR_BLUR.get())
 }
 
 /// Hosts `content` in a native glass surface when `enabled`. Only macOS has one; elsewhere the
@@ -257,11 +360,11 @@ pub(crate) fn native_glass_panel(
 }
 
 /// How much of the window's tint covers the glass behind it.
-pub(crate) fn window_alpha(settings: &Settings) -> f32 {
-    if !glass(settings) {
+pub(crate) fn window_alpha(look: &Look) -> f32 {
+    if !glass(look) {
         return 1.0;
     }
-    let tint = f32::from(settings.tint_opacity.min(100)) / 100.0;
+    let tint = f32::from(look.tint_opacity.min(100)) / 100.0;
     if cfg!(elaris_ui = "linux") {
         // Reduce visual noise sooner on compositors with a light blur, without losing clear glass
         // at zero. The protocol controls the region, not the blur radius.
@@ -273,8 +376,8 @@ pub(crate) fn window_alpha(settings: &Settings) -> f32 {
 
 /// Whether a frosted layer thickens Liquid Glass as the tint rises, so the glass blurs more the
 /// more opaque it gets. Compositor blur has one strength, so only macOS layers it.
-pub(crate) fn frosts(settings: &Settings) -> bool {
-    cfg!(elaris_ui = "macos") && glass(settings) && settings.glass_style == GlassStyle::Liquid
+pub(crate) fn frosts(look: &Look) -> bool {
+    cfg!(elaris_ui = "macos") && glass(look) && look.glass_style == GlassStyle::Liquid
 }
 
 pub(crate) fn background_color(color: BackgroundColor) -> Color {
@@ -298,12 +401,12 @@ impl Default for Neutral {
     }
 }
 
-fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: AccentColor) -> Theme {
+fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Accent) -> Theme {
     let neutral = |lightness: f32, chroma: f32| oklch(lightness, chroma + tint.chroma, tint.hue);
     // Copy keeps nearly neutral, so it reads the same over any colour.
     let ink =
         |lightness: f32, chroma: f32| oklch(lightness, chroma + tint.chroma * INK_TINT, tint.hue);
-    let accent_swatch = accent_color(accent_choice);
+    let accent_swatch = accent_of(accent_choice);
     let accent = accent_focus_color(accent_choice, dark);
     let selection = if dark {
         accent_swatch.mix(Color::BLACK, 0.58)
@@ -326,11 +429,13 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
     if dark {
         Theme {
             dark,
+            window_to: None,
             window: neutral(0.185, 0.004).alpha(alpha),
             page: neutral(0.232, 0.005),
             internal_page: neutral(0.232, 0.005)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
-            settings_surface: neutral(0.255, 0.006),
+            settings_surface: neutral(0.255, 0.006).alpha(chrome_alpha),
+            settings_panel: neutral(0.255, 0.006).alpha(chrome_alpha),
             separator: oklcha(1.0, 0.0, 0.0, 0.07),
             text: ink(0.955, 0.003),
             text_muted: ink(0.81, 0.008),
@@ -343,7 +448,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             build_badge_edge: oklch(1.0, 0.0, 0.0).alpha(0.5),
             #[cfg(not(elaris_ui = "linux"))]
             window_control: oklcha(1.0, 0.0, 0.0, 0.16),
-            address_field: neutral(0.24, 0.006).alpha(field_alpha),
+            address_field: neutral(0.262, 0.006).alpha(field_alpha),
             control_border: neutral(0.56, 0.015),
             focus: accent,
             danger: oklch(0.72, 0.16, 25.0),
@@ -369,11 +474,13 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
     } else {
         Theme {
             dark,
+            window_to: None,
             window: neutral(0.956, 0.007).alpha(alpha),
             page: oklch(1.0, 0.0, 0.0),
             internal_page: oklch(1.0, 0.0, 0.0)
                 .alpha((alpha + INTERNAL_PAGE_OPACITY_BOOST).min(1.0)),
-            settings_surface: neutral(0.971, 0.005),
+            settings_surface: neutral(0.971, 0.005).alpha(chrome_alpha),
+            settings_panel: neutral(0.995, 0.002).alpha(chrome_alpha),
             separator: neutral(0.2, 0.02).alpha(0.08),
             text: ink(0.2, 0.008),
             text_muted: ink(0.38, 0.016),
@@ -386,7 +493,7 @@ fn tinted(dark: bool, alpha: f32, glass: bool, tint: Neutral, accent_choice: Acc
             build_badge_edge: oklch(1.0, 0.0, 0.0).alpha(0.5),
             #[cfg(not(elaris_ui = "linux"))]
             window_control: neutral(0.2, 0.02).alpha(0.16),
-            address_field: neutral(0.985, 0.004).alpha(field_alpha),
+            address_field: neutral(0.929, 0.006).alpha(field_alpha),
             control_border: neutral(0.55, 0.015),
             focus: accent,
             danger: oklch(0.55, 0.2, 27.0),
@@ -425,8 +532,8 @@ const PAGE_SELECTION_LIGHT_MIX: f32 = 0.7;
 const PAGE_SELECTION_DARK_ALPHA: f32 = 0.6;
 
 /// The page text selection colours for this accent, as `0xAARRGGBB` for light and dark pages.
-pub(crate) fn page_selection_colors(accent: AccentColor) -> (u32, u32) {
-    let swatch = accent_color(accent);
+pub(crate) fn page_selection_colors(accent: Accent) -> (u32, u32) {
+    let swatch = accent_of(accent);
     let argb = |color: Color| {
         let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
         channel(color.a) << 24 | channel(color.r) << 16 | channel(color.g) << 8 | channel(color.b)
@@ -439,9 +546,31 @@ pub(crate) fn page_selection_colors(accent: AccentColor) -> (u32, u32) {
     (argb(light), argb(dark))
 }
 
-fn accent_focus_color(accent: AccentColor, dark: bool) -> Color {
+/// The swatch of a named or custom accent.
+pub(crate) fn accent_of(accent: Accent) -> Color {
+    match accent {
+        Accent::Named(named) => accent_color(named),
+        Accent::Custom(rgba) => color_of(rgba),
+    }
+}
+
+pub(crate) fn color_of(rgba: Rgba) -> Color {
+    let [r, g, b, a] = rgba.to_unit();
+    Color { r, g, b, a }
+}
+
+fn accent_focus_color(accent: Accent, dark: bool) -> Color {
     let lightness = if dark { 0.72 } else { 0.55 };
-    let (_, chroma, hue) = accent_values(accent);
+    let (chroma, hue) = match accent {
+        Accent::Named(named) => {
+            let (_, chroma, hue) = accent_values(named);
+            (chroma, hue)
+        }
+        Accent::Custom(rgba) => {
+            let [_, a, b, _] = color_of(rgba).to_oklab();
+            (a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
+        }
+    };
     oklch(lightness, chroma, hue)
 }
 
@@ -454,6 +583,56 @@ fn accent_values(accent: AccentColor) -> (f32, f32, f32) {
         AccentColor::Green => (0.67, 0.16, 150.0),
         AccentColor::Gray => (0.65, 0.015, HUE),
     }
+}
+
+/// A folder icon's colour. Light and dark share chroma and hue; dark runs lighter so every colour
+/// reads the same against its sidebar.
+fn folder_color(color: FolderColor, dark: bool) -> Color {
+    let (light, dark_lightness, chroma, hue) = match color {
+        FolderColor::Red => (0.58, 0.74, 0.17, 25.0),
+        FolderColor::Orange => (0.62, 0.78, 0.15, 58.0),
+        FolderColor::Yellow => (0.60, 0.86, 0.13, 92.0),
+        FolderColor::Green => (0.58, 0.76, 0.14, 150.0),
+        FolderColor::Teal => (0.58, 0.76, 0.1, 195.0),
+        FolderColor::Blue => (0.58, 0.74, 0.15, 255.0),
+        FolderColor::Purple => (0.58, 0.74, 0.15, 300.0),
+        FolderColor::Pink => (0.6, 0.76, 0.16, 350.0),
+    };
+    oklch(if dark { dark_lightness } else { light }, chroma, hue)
+}
+
+/// `color` at its appearance's lightness, moved away from `surfaces` until it keeps 3:1 on each
+/// of them, as a custom window colour can sit near it.
+fn folder_ink_on(color: FolderColor, dark: bool, surfaces: &[Color]) -> Color {
+    let [start, a, b, _] = folder_color(color, dark).to_oklab();
+    let (chroma, hue) = (a.hypot(b), b.atan2(a).to_degrees());
+    let darken = surfaces.iter().all(|surface| surface.luminance() > 0.18);
+    let mut lightness = start;
+    loop {
+        let ink = oklch(lightness, chroma, hue);
+        let legible = surfaces
+            .iter()
+            .all(|&surface| contrast(ink, surface) >= FOLDER_INK_CONTRAST);
+        if legible || !(0.0..=1.0).contains(&lightness) {
+            return ink;
+        }
+        lightness += if darken { -0.01 } else { 0.01 };
+    }
+}
+
+/// The least a folder's ink contrasts with what it sits on, as WCAG asks of icons.
+const FOLDER_INK_CONTRAST: f32 = 3.0;
+
+/// WCAG's contrast ratio of `foreground` drawn over the opaque `background`.
+fn contrast(foreground: Color, background: Color) -> f32 {
+    let foreground = paint(foreground, background).luminance();
+    let background = background.luminance();
+    (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
+}
+
+/// `foreground` drawn source-over on the opaque `background`. Rune colours are linear sRGB.
+fn paint(foreground: Color, background: Color) -> Color {
+    background.mix(foreground.alpha(1.0), foreground.a)
 }
 
 /// The sidebar left of the page: its width at launch, and the range dragging its edge keeps it
@@ -483,8 +662,8 @@ pub(crate) const RUBBER_BAND_REACH: f32 = 44.0;
 /// How the edge springs back once released: quick, with a lively overshoot.
 pub(crate) const SIDEBAR_SETTLE: Spring = Spring::new(0.32, 0.42);
 pub(crate) const SIDEBAR_PADDING: f32 = space::S2 + space::S1 / 2.0;
-/// The docked sidebar's padding on the side facing the page, so the gap between its rows and the
-/// page matches the page's inset from the window's other edges.
+/// The docked sidebar's padding on both sides, so the gap between its rows and the window edge
+/// and the page matches the page's inset.
 pub(crate) const SIDEBAR_PAGE_PADDING: f32 = VIEWPORT_INSET;
 pub(crate) const SIDEBAR_GAP: f32 = space::S2;
 /// Space above and below a sidebar divider, so the divider sits close to the sections it separates.
@@ -492,51 +671,37 @@ pub(crate) const SIDEBAR_DIVIDER_PADDING: f32 = space::S1;
 /// The "Clear" button at the end of the regular tabs' divider.
 pub(crate) const SIDEBAR_CLEAR_GAP: f32 = space::S1;
 pub(crate) const SIDEBAR_CLEAR_ICON: f32 = 12.0;
-/// The row level with the window controls, holding the navigation buttons: the height of the
-/// titlebar band macOS drags, since the controls sit centred in it.
-pub(crate) const HORIZONTAL_STRIP_HEIGHT: f32 = HEADER_HEIGHT - 4.0;
-pub(crate) const HORIZONTAL_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
-pub(crate) const HORIZONTAL_NAV_HEIGHT: f32 = HORIZONTAL_FIELD_HEIGHT;
-pub(crate) const HORIZONTAL_CHROME_HEIGHT: f32 = HORIZONTAL_STRIP_HEIGHT + HORIZONTAL_NAV_HEIGHT;
-/// The address bar's width when compact tabs share its row.
-pub(crate) const COMPACT_ADDRESS_WIDTH: f32 = 320.0;
+pub(crate) const TOOLBAR_FIELD_HEIGHT: f32 = FIELD_HEIGHT - 8.0;
+pub(crate) const COMPACT_TOOLBAR_WIDTH: f32 = 480.0;
+pub(crate) const COMPACT_FIELD_HEIGHT: f32 = 34.0;
+/// The floating compact toolbar once the page has scrolled down: a small pill with the address.
+pub(crate) const COMPACT_PILL_WIDTH: f32 = 148.0;
+pub(crate) const COMPACT_PILL_HEIGHT: f32 = 22.0;
+/// When scrolling folds the floating toolbar.
+pub(crate) const TOOLBAR_SCROLL: crate::tab::ToolbarScroll = crate::tab::ToolbarScroll {
+    shrink_after: 24.0,
+    return_after: 96.0,
+    hold: std::time::Duration::from_millis(400),
+};
+pub(crate) const COMPACT_TOOLBAR_HEIGHT: f32 = COMPACT_FIELD_HEIGHT + 2.0 * space::S1;
 /// The narrowest a toolbar address bar beside the vertical sidebar's header gets.
 pub(crate) const TOOLBAR_ADDRESS_MIN: f32 = 160.0;
-pub(crate) const HORIZONTAL_TAB_HEIGHT: f32 = ROW_HEIGHT - 8.0;
-pub(crate) const HORIZONTAL_TAB_RADIUS: f32 = radius::SM;
+pub(crate) const COMPACT_BUTTON_RADIUS: f32 = radius::SM;
 /// Matches the toolbar buttons beside it.
-pub(crate) const HORIZONTAL_FIELD_RADIUS: f32 = ICON_BUTTON_RADIUS;
+pub(crate) const TOOLBAR_FIELD_RADIUS: f32 = ICON_BUTTON_RADIUS;
 /// The toolbar address bar's suggestions sit this far in from the field they extend, so the rows
 /// and the scope chip share a concentric corner: the field's, less this inset.
 /// Inset of the editing field's icon and text, which the suggestions' rows line up with. The
 /// same as the idle field's, so opening it shifts nothing.
-pub(crate) const HORIZONTAL_EDIT_PADDING: f32 = ROW_PADDING;
+pub(crate) const TOOLBAR_EDIT_PADDING: f32 = ROW_PADDING;
 pub(crate) const TOOLBAR_RESULTS_PADDING: f32 = space::S1;
 /// Concentric with the editing field's corners: the radius less the gap to what sits inside.
-pub(crate) const TOOLBAR_INNER_RADIUS: f32 = HORIZONTAL_FIELD_RADIUS - TOOLBAR_RESULTS_PADDING;
+pub(crate) const TOOLBAR_INNER_RADIUS: f32 = TOOLBAR_FIELD_RADIUS - TOOLBAR_RESULTS_PADDING;
 pub(crate) const TOOLBAR_CHIP_RADIUS: f32 =
-    HORIZONTAL_FIELD_RADIUS - (HORIZONTAL_FIELD_HEIGHT - CLOSE_BUTTON) / 2.0;
-pub(crate) const HORIZONTAL_COMPACT_TAB: f32 = HORIZONTAL_TAB_HEIGHT;
-/// The close control on a horizontal tab, sized for the strip's tighter height.
-pub(crate) const HORIZONTAL_CLOSE_BUTTON: f32 = 18.0;
-pub(crate) const HORIZONTAL_CLOSE_ICON: f32 = 12.0;
-/// An icon-only pinned tab away from its pinned page, which also holds its back arrow.
-pub(crate) const HORIZONTAL_AWAY_TAB: f32 = HORIZONTAL_COMPACT_TAB + CLOSE_BUTTON;
-/// An icon-only tab widened to show its compact close button.
-pub(crate) const HORIZONTAL_CLOSE_TAB: f32 = HORIZONTAL_COMPACT_TAB + HORIZONTAL_CLOSE_BUTTON;
-/// The hairline between the strip's favourites, pinned and regular tabs, and the room it takes.
-pub(crate) const HORIZONTAL_DIVIDER_HEIGHT: f32 = 16.0;
-pub(crate) const HORIZONTAL_DIVIDER_SPACE: f32 = 1.0 + TAB_GAP;
-pub(crate) const HORIZONTAL_TAB_MIN: f32 = 96.0;
-pub(crate) const HORIZONTAL_TAB_MAX: f32 = 200.0;
-/// The bookmarks bar under the horizontal toolbar, and its items.
-pub(crate) const BOOKMARKS_BAR_HEIGHT: f32 = 30.0;
-pub(crate) const BOOKMARKS_BAR_PADDING: f32 = space::S2;
-pub(crate) const BOOKMARKS_BAR_GAP: f32 = space::S1;
-pub(crate) const BOOKMARKS_BAR_ITEM_HEIGHT: f32 = 24.0;
-pub(crate) const BOOKMARKS_BAR_ITEM_MAX: f32 = 180.0;
-/// Bar items are flat; only their hover shows this slight rounding.
-pub(crate) const BOOKMARKS_BAR_ITEM_RADIUS: f32 = radius::SM;
+    TOOLBAR_FIELD_RADIUS - (TOOLBAR_FIELD_HEIGHT - CLOSE_BUTTON) / 2.0;
+/// A small close control for rows that are tighter than a sidebar tab.
+pub(crate) const COMPACT_CLOSE_BUTTON: f32 = 18.0;
+pub(crate) const COMPACT_CLOSE_ICON: f32 = 12.0;
 pub(crate) const BOOKMARKS_MENU_WIDTH: f32 = 240.0;
 /// The bookmark editor's fields and the space around its body.
 pub(crate) const BOOKMARK_EDITOR_WIDTH: f32 = 290.0;
@@ -608,8 +773,7 @@ pub(crate) const DOWNLOAD_SHELF_GRACE: f64 = 0.35;
 pub(crate) const MENU_SHORTCUT_GAP: f32 = space::S6;
 /// How far each level of the bookmarks page's folder tree sits in.
 pub(crate) const BOOKMARKS_TREE_INDENT: f32 = space::S3;
-pub(crate) const HORIZONTAL_SPLIT_MARKER_HEIGHT: f32 = 2.0;
-pub(crate) const HORIZONTAL_EMPTY_SECTION: f32 = space::S2;
+pub(crate) const SPLIT_MARKER_THICKNESS: f32 = 2.0;
 pub(crate) const HEADER_HEIGHT: f32 = 38.0;
 /// The window-edge target that floats a collapsed sidebar over the page.
 pub(crate) const SIDEBAR_HOT_ZONE: f32 = 6.0;
@@ -785,6 +949,10 @@ pub(crate) const CRASH_PAGE_WIDTH: f32 = 420.0;
 /// Space between sections, and the larger space between categories (twice as wide, so each
 /// category reads as one group).
 pub(crate) const PAGE_SECTION_GAP: f32 = space::S6;
+pub(crate) const DIALOG_INSET: f32 = space::S3 + space::S2;
+pub(crate) const DIALOG_TITLE: elaris_ui::TextStyle =
+    elaris_ui::TextStyle::new(17.0, 600.0).lh(20.0);
+
 /// Width of confirmation and notice dialogs on internal pages.
 pub(crate) const PAGE_DIALOG_WIDTH: f32 = 400.0;
 pub(crate) const PAGE_CATEGORY_GAP: f32 = PAGE_SECTION_GAP * 2.0;
@@ -811,12 +979,12 @@ pub(crate) const SELECTED_BORDER: f32 = 2.0;
 /// Settings search: how long a result's row stays highlighted, and the accent's strength there.
 pub(crate) const SETTINGS_HIGHLIGHT_SECONDS: f64 = 1.6;
 pub(crate) const PAGE_HIGHLIGHT_ALPHA: f32 = 0.16;
-/// How long a category button's press ripple remains mounted before it fades away.
-pub(crate) const SETTINGS_NAV_RIPPLE_SECONDS: f64 = 0.42;
-pub(crate) const SETTINGS_NAV_RIPPLE_EXPAND_SECONDS: f64 = 0.28;
-pub(crate) const SETTINGS_NAV_RIPPLE_FADE_START_SECONDS: f64 = 0.12;
-pub(crate) const SETTINGS_NAV_RIPPLE_ALPHA: f32 = 0.12;
-pub(crate) const SETTINGS_NAV_RIPPLE_START_SCALE: f32 = 0.08;
+/// Shared press-ripple timing, scale and opacity for interactables that opt into the effect.
+pub(crate) const PRESS_RIPPLE_SECONDS: f64 = 0.42;
+pub(crate) const PRESS_RIPPLE_EXPAND_SECONDS: f64 = 0.28;
+pub(crate) const PRESS_RIPPLE_FADE_START_SECONDS: f64 = 0.12;
+pub(crate) const PRESS_RIPPLE_ALPHA: f32 = 0.12;
+pub(crate) const PRESS_RIPPLE_START_SCALE: f32 = 0.08;
 /// Width shared by field-style controls (selects, segmented controls, sliders) in page rows.
 pub(crate) const PAGE_CONTROL_WIDTH: f32 = 220.0;
 /// Height of the colour area beside the hue and opacity sliders in Appearance.
@@ -858,7 +1026,7 @@ pub(crate) const OMNIBOX_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle
 pub(crate) const OMNIBOX_BORDER_WIDTH: f32 = 1.0;
 /// The ring around the toolbar field while it is being edited with no suggestions below.
 pub(crate) const OMNIBOX_FOCUS_BORDER_WIDTH: f32 = 2.0;
-pub(crate) const OMNIBOX_SHADOW_Y: f32 = 16.0;
+pub(crate) const OMNIBOX_SHADOW_Y: f32 = 10.0;
 pub(crate) const OMNIBOX_SHADOW_BLUR: f32 = 22.0;
 /// How strongly the omnibox frosts the interface behind it where there's no Liquid Glass, and
 /// how much of its tint shows over that.
@@ -870,10 +1038,10 @@ pub(crate) const OMNIBOX_SEARCH_BUTTON_PADDING: f32 = 6.0;
 pub(crate) const OMNIBOX_SEARCH_BUTTON_GAP: f32 = 4.0;
 /// A long search engine name is cut off here, leaving room for the query.
 pub(crate) const OMNIBOX_CHIP_TEXT_MAX: f32 = 160.0;
-const OVERLAY_ROW_OFFSET: f32 = 4.0;
+const OVERLAY_ROW_OFFSET: f32 = 2.0;
 /// Keep the last row responsive even for long menus and download lists.
-pub(crate) const OVERLAY_ROW_STAGGER: f32 = 0.01;
-pub(crate) const OVERLAY_ROW_MAX_DELAY: f32 = 0.05;
+pub(crate) const OVERLAY_ROW_STAGGER: f32 = 0.004;
+pub(crate) const OVERLAY_ROW_MAX_DELAY: f32 = 0.02;
 
 pub(crate) fn overlay_row_delay(index: usize, reduced: bool) -> f32 {
     if reduced {
@@ -935,11 +1103,8 @@ pub(crate) const CUSTOMIZE_SWAP: SpringPair =
 pub(crate) const FIND_WIDTH: f32 = 344.0;
 pub(crate) const FIND_HEIGHT: f32 = 44.0;
 pub(crate) const FIND_INSET: f32 = 16.0;
-/// The notice that pages are painted on the CPU: its width and its distance from the page's corner.
-pub(crate) const CPU_NOTICE_WIDTH: f32 = 420.0;
-pub(crate) const CPU_NOTICE_INSET: f32 = 16.0;
 /// How long a website permission prompt ignores clicks, so a page cannot time one under the pointer.
-pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.6;
+pub(crate) const PERMISSION_PROMPT_ARM_SECONDS: f64 = 0.2;
 /// The passkey prompt's QR code: its side, the modules' quiet border around it, and the colours a
 /// phone's camera needs (dark on light, whatever the theme).
 pub(crate) const PASSKEY_QR_SIDE: f32 = 184.0;
@@ -986,8 +1151,8 @@ pub(crate) const PASSKEY_SUCCESS_SECONDS: f64 = 1.5;
 pub(crate) const PASSKEY_LIST_MAX_HEIGHT: f32 = 208.0;
 /// How long the page-zoom chip stays up after a zoom change, in seconds.
 pub(crate) const ZOOM_CHIP_SECONDS: f64 = 2.0;
-/// The page-zoom chip's fixed width, so a change in its number does not resize it.
-pub(crate) const ZOOM_CHIP_WIDTH: f32 = 48.0;
+/// The page-zoom stepper's value keeps a stable width while the percentage changes.
+pub(crate) const ZOOM_VALUE_MIN_WIDTH: f32 = 48.0;
 pub(crate) const FIND_RADIUS: f32 = radius::LG;
 /// Square icon tile at the head of a permission request.
 pub(crate) const ICON_TILE: f32 = 36.0;
@@ -1001,11 +1166,12 @@ pub(crate) const FIND_SHADOW_Y: f32 = 3.0;
 pub(crate) const FIND_SHADOW_BLUR: f32 = 12.0;
 pub(crate) const FIND_INPUT_TEXT: elaris_ui::TextStyle = elaris_ui::TextStyle::new(14.0, 400.0);
 
-/// Toasts: compact single-line pills that rise over the window's bottom edge and stack behind one
-/// another.
-pub(crate) const TOAST_WIDTH: f32 = 280.0;
-pub(crate) const TOAST_HEIGHT: f32 = 40.0;
-pub(crate) const TOAST_RADIUS: f32 = TOAST_HEIGHT / 2.0;
+/// Bottom-right notification cards.
+pub(crate) const TOAST_WIDTH: f32 = 200.0;
+pub(crate) const TOAST_WIDE_WIDTH: f32 = 340.0;
+pub(crate) const TOAST_HEIGHT: f32 = 38.0;
+pub(crate) const TOAST_DETAIL_HEIGHT: f32 = 52.0;
+pub(crate) const TOAST_RADIUS: f32 = radius::MD;
 pub(crate) const TOAST_INSET: f32 = 16.0;
 /// The space between toasts when the stack is open, and between a toast's icon and text.
 pub(crate) const TOAST_GAP: f32 = 8.0;
@@ -1014,7 +1180,7 @@ pub(crate) const TOAST_PEEK: f32 = 8.0;
 pub(crate) const TOAST_STACK_SHRINK: f32 = 0.05;
 pub(crate) const TOAST_STACK_FADE: f32 = 0.25;
 pub(crate) const TOAST_ICON: f32 = 14.0;
-pub(crate) const TOAST_PAD_X: f32 = 14.0;
+pub(crate) const TOAST_PAD_X: f32 = 12.0;
 pub(crate) const TOAST_SHADOW_Y: f32 = 4.0;
 pub(crate) const TOAST_SHADOW_BLUR: f32 = 14.0;
 
@@ -1026,9 +1192,8 @@ pub(crate) const SIDEBAR_PEEK_BLUR: f32 = 48.0;
 pub(crate) const SIDEBAR_PEEK_TINT_ALPHA: f32 = 0.84;
 /// The tint layered over native Liquid Glass to make the floating sidebar easier to read.
 pub(crate) const SIDEBAR_PEEK_GLASS_TINT_ALPHA: f32 = 0.22;
-/// How far a toast starts below its place and how much it shrinks, as it rises in and falls out.
+/// How far a toast starts below its place as it rises in and falls out.
 pub(crate) const TOAST_RISE: f32 = 12.0;
-pub(crate) const TOAST_SCALE: f32 = 0.97;
 /// How far the page behind an open Peek shrinks, so the card reads as the focus.
 pub(crate) const PEEK_BACKGROUND_SCALE: f32 = 0.985;
 /// The springs a toast enters and leaves on: no bounce, so it never overshoots into its neighbours.
@@ -1048,17 +1213,19 @@ pub(crate) const MENU_MIN_WIDTH: f32 = 160.0;
 pub(crate) const MENU_GAP: f32 = 6.0;
 /// Keep point-anchored menus inside Rune's anchored-overlay window margin when choosing a side.
 pub(crate) const MENU_WINDOW_MARGIN: f32 = 8.0;
-pub(crate) const MENU_ROW_HEIGHT: f32 = 28.0;
+pub(crate) const MENU_ROW_HEIGHT: f32 = 23.0;
 /// The rows a menu with a search field shows before it scrolls.
 pub(crate) const MENU_SEARCH_ROWS: f32 = 10.0;
-pub(crate) const MENU_ROW_PADDING: f32 = space::S2 + space::S1 / 2.0;
+pub(crate) const MENU_ROW_PADDING: f32 = space::S2;
 pub(crate) const MENU_ICON: f32 = 14.0;
 pub(crate) const MENU_ICON_GAP: f32 = space::S2;
-pub(crate) const MENU_SEPARATOR_GAP: f32 = space::S1;
+/// How far a nested menu row, such as a subfolder, steps in from its parent.
+pub(crate) const MENU_INDENT: f32 = space::S3;
+pub(crate) const MENU_SEPARATOR_GAP: f32 = 3.0;
 pub(crate) const MENU_SHADOW_Y: f32 = 8.0;
 pub(crate) const MENU_SHADOW_BLUR: f32 = 22.0;
 /// The scale a menu panel grows from as it opens.
-pub(crate) const MENU_SCALE_FROM: f32 = 0.97;
+pub(crate) const MENU_SCALE_FROM: f32 = 0.985;
 /// The page menu's header: the page's mark in a rounded tile beside its title and host, above a
 /// row of navigation buttons.
 pub(crate) const MENU_HEADER_TILE: f32 = 32.0;
@@ -1072,6 +1239,12 @@ pub(crate) const MENU_NAV_GAP: f32 = space::S1;
 /// Concentric with the body card, which is concentric with the panel.
 pub(crate) const MENU_NAV_RADIUS: f32 = MENU_ITEM_RADIUS - MENU_INSET;
 
+/// Emphasise the current item without changing text size or row height.
+pub(crate) fn row_type(current: bool) -> elaris_ui::TextStyle {
+    use elaris_ui::tok::type_;
+    if current { type_::TITLE } else { type_::BODY }
+}
+
 /// Rows in the tab list, and the new-tab and appearance buttons that share their shape.
 pub(crate) const ROW_HEIGHT: f32 = 34.0;
 pub(crate) const ROW_RADIUS: f32 = radius::MD;
@@ -1082,10 +1255,24 @@ pub(crate) const TAB_GAP: f32 = space::S1;
 pub(crate) const FOLDER_INDENT: f32 = 24.0;
 /// The most of a list's width that folder indents take together.
 pub(crate) const FOLDER_INDENT_SHARE: f32 = 0.3;
-pub(crate) const FOLDER_CHEVRON: f32 = 12.0;
 /// The raised look of the active tab.
-pub(crate) const ACTIVE_SHADOW_Y: f32 = 0.5;
+pub(crate) const ACTIVE_SHADOW_Y: f32 = 1.0;
 pub(crate) const ACTIVE_SHADOW_BLUR: f32 = 1.5;
+/// How the compact toolbar crossfades to the colour of the page beneath it.
+pub(crate) const TOOLBAR_COLOR_MOTION: Spring = motion::CALM;
+/// How the floating compact toolbar scales between its full size and its pill.
+pub(crate) const TOOLBAR_FLOAT_MOTION: Spring = motion::SETTLE;
+/// The blur, in points, the toolbar's contents dissolve into as it changes size.
+pub(crate) const TOOLBAR_SWAP_BLUR: f32 = 3.0;
+/// The toolbar's contents crossfade and blur into those of its other size.
+pub(crate) fn toolbar_content_swap(reduced_motion: bool) -> Transition {
+    if reduced_motion {
+        return Transition::none();
+    }
+    Transition::opacity()
+        .combined(Transition::blur(TOOLBAR_SWAP_BLUR))
+        .springs(SpringPair::new(TOOLBAR_FLOAT_MOTION, TOOLBAR_FLOAT_MOTION))
+}
 /// How the active tab's highlight moves to the tab pressed.
 pub(crate) const SELECTION_MOTION: Spring = motion::SNAPPY;
 /// Use the same spatial motion policy for both tab layouts, split panes and drag previews.
@@ -1099,6 +1286,10 @@ pub(crate) const TAB_REORDER_MOTION: Spring = Spring::new(0.2, 0.12);
 pub(crate) const TAB_PRESENCE_MOTION: Spring = Spring::new(0.22, 0.0);
 /// The feathered edge a tab row reveals through as it opens: shallow and quick to clear.
 pub(crate) const TAB_PRESENCE_EDGE: elaris_ui::StreamEdge = elaris_ui::edge::FAST_FEATHER;
+/// How the rows of a pinned or regular list fold open and shut, a folder's rows as one block.
+/// The lists and the sections around them fold on this one spring for its own time, so rows
+/// below a folder move with its fold's edge, in its section and in the next.
+pub(crate) const TAB_FOLD_MOTION: Spring = Spring::new(0.12, 0.0);
 pub(crate) const TAB_DRAG_SCROLL_EDGE: f32 = 34.0;
 pub(crate) const TAB_DRAG_SCROLL_MAX: f32 = 520.0;
 pub(crate) const TAB_DRAG_SHADOW_Y: f32 = 3.0;
@@ -1129,19 +1320,84 @@ pub(crate) const SPLIT_TILE_PANE_RADIUS: f32 = 7.0;
 
 /// The web page's container: how far it sits in from the window's edges, and its corners.
 pub(crate) const VIEWPORT_INSET: f32 = space::S1 + space::S1 / 2.0;
-/// The horizontal layout keeps a small breathing room around the webview.
-pub(crate) const HORIZONTAL_VIEWPORT_INSET: f32 = 4.0;
-/// The horizontal-layout page sits the same distance below the toolbar as it does from the sides.
-pub(crate) const HORIZONTAL_VIEWPORT_TOP_INSET: f32 = HORIZONTAL_VIEWPORT_INSET;
 // Keep the page's corners concentric with the window's rounded edge: an inset surface
 // needs the outer radius minus its inset, or its curve will look oversized at the edge.
 pub(crate) const WINDOW_RADIUS: f32 = 20.0;
 pub(crate) const VIEWPORT_RADIUS: f32 = (WINDOW_RADIUS - VIEWPORT_INSET).max(0.0);
-/// Squarer than the window's concentric curve, to suit the compact horizontal chrome around it.
-pub(crate) const HORIZONTAL_VIEWPORT_RADIUS: f32 = radius::MD + space::S1 / 2.0;
 /// The status badge's inset from the web page container's lower-right corner.
 #[cfg(not(feature = "ladybird-bridge"))]
 pub(crate) const VIEWPORT_BADGE_INSET: f32 = space::S3;
+
+/// Spaces: the dock of space icons, the tint a space gives the window, and the motion of
+/// switching.
+///
+/// A dock cell is at most `SPACE_CELL_MAX` wide. Once the even share falls under
+/// `SPACE_CELL_OPEN` the open space keeps that width and the others shrink, drawn as
+/// `SPACE_DOT_SQUEEZED` dots, as Arc's dock does.
+pub(crate) const SPACE_CELL_MAX: f32 = 34.0;
+/// The room above and below the sidebar's bottom row of buttons, which the dock shares.
+pub(crate) const SIDEBAR_FOOT_PADDING: f32 = space::S1;
+pub(crate) const SPACE_CELL_OPEN: f32 = 22.0;
+/// The mark a space with no icon draws, and the one every space but the open one draws in a
+/// squeezed dock.
+pub(crate) const SPACE_DOT: f32 = 8.0;
+pub(crate) const SPACE_DOT_SQUEEZED: f32 = 4.0;
+/// A space's icon, the size of the other toolbar buttons' glyphs.
+pub(crate) const SPACE_ICON: f32 = ICON;
+/// How faint the mark of a space that is not on screen is drawn.
+pub(crate) const SPACE_DIM_OPACITY: f32 = 0.45;
+/// The tint of a space's colour at the top and the foot of the window.
+/// The height of a theme tile's preview.
+pub(crate) const THEME_TILE_HEIGHT: f32 = 56.0;
+pub(crate) const SPACE_TINT_TOP: f32 = 0.22;
+pub(crate) const SPACE_TINT_BOTTOM: f32 = 0.06;
+/// The feedback past the last space (Arc's `NewSpaceSwipe`): a strip at the sidebar's edge that
+/// clips a disc, which rides a spring that swings a little past and settles.
+/// The glow at the sidebar's edge while pulling to make a space: how far it reaches into the
+/// sidebar and up and down the edge, its peak light, and the share of that it has before the
+/// ring is full.
+pub(crate) const SPACE_GLOW_WIDTH: f32 = 90.0;
+pub(crate) const SPACE_GLOW_HEIGHT: f32 = 260.0;
+pub(crate) const SPACE_GLOW_ALPHA: f32 = 0.22;
+pub(crate) const SPACE_GLOW_FLOOR: f32 = 0.5;
+/// The shadow under the space creator cards.
+pub(crate) const SPACE_EDGE_SHADOW_Y: f32 = 2.0;
+pub(crate) const SPACE_EDGE_SHADOW_BLUR: f32 = 8.0;
+pub(crate) const SPACE_EDGE_STRIP: f32 = 82.0;
+pub(crate) const SPACE_EDGE_DISC: f32 = 30.0;
+pub(crate) const SPACE_EDGE_REST_GAP: f32 = 12.0;
+pub(crate) const SPACE_EDGE_START_PAST: f32 = 5.0;
+pub(crate) const SPACE_EDGE_RING: f32 = 1.75;
+/// How faint the ring's track is before the pull fills it.
+pub(crate) const SPACE_EDGE_TRACK_ALPHA: f32 = 0.22;
+pub(crate) const SPACE_EDGE_READY_ALPHA: f32 = 0.16;
+pub(crate) const SPACE_EDGE_GLYPH: f32 = 14.0;
+pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
+/// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
+pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
+/// The ring around the badge the editor shows.
+pub(crate) const SPACE_RING_WIDTH: f32 = 1.5;
+/// The page that makes a space: its padding, the gaps between sections, its title, the cards
+/// fanned across its top and the rows' shape.
+pub(crate) const SPACE_CREATOR_PADDING: f32 = space::S3 + space::S1;
+pub(crate) const SPACE_CREATOR_GAP: f32 = space::S3;
+pub(crate) const SPACE_CREATOR_TITLE: elaris_ui::TextStyle = elaris_ui::TextStyle::new(18.0, 700.0);
+pub(crate) const SPACE_CREATOR_ARRIVAL: f32 = 40.0;
+/// A long flight to the dock should stop at the mark without overshooting the window.
+pub(crate) const SPACE_CREATOR_LAND: Spring = Spring::new(0.4, 0.0);
+pub(crate) const SPACE_CREATOR_CARD_W: f32 = 52.0;
+pub(crate) const SPACE_CREATOR_CARD_H: f32 = 64.0;
+pub(crate) const SPACE_CREATOR_CARD_STEP: f32 = 38.0;
+pub(crate) const SPACE_CREATOR_CARD_RADIUS: f32 = 10.0;
+pub(crate) const SPACE_CREATOR_CARD_GLYPH: f32 = 22.0;
+pub(crate) const SPACE_CREATOR_LIFT: f32 = 8.0;
+/// How far the outer cards turn, in radians.
+pub(crate) const SPACE_CREATOR_FAN: f32 = 0.14;
+pub(crate) const SPACE_CREATOR_ROW_HEIGHT: f32 = 34.0;
+pub(crate) const SPACE_CREATOR_ROW_PADDING: f32 = space::S3;
+pub(crate) const SPACE_CREATOR_ROW_RADIUS: f32 = radius::MD;
+pub(crate) const SPACE_CREATOR_CHIP_HEIGHT: f32 = 24.0;
+pub(crate) const SPACE_CREATOR_BADGE: f32 = 34.0;
 
 #[cfg(test)]
 mod tests {
@@ -1156,7 +1412,7 @@ mod tests {
 
     #[test]
     fn page_selection_follows_the_accent() {
-        let (light, dark) = page_selection_colors(AccentColor::Blue);
+        let (light, dark) = page_selection_colors(Accent::Named(AccentColor::Blue));
         // Opaque on light pages, for Ladybird to make translucent; translucent on dark ones.
         assert_eq!(light >> 24, 0xff);
         assert_eq!(
@@ -1165,18 +1421,10 @@ mod tests {
         );
         // Light enough that dark text stays readable through it.
         assert!(light & 0xff > 0xc0, "{light:#010x}");
-        assert_ne!(page_selection_colors(AccentColor::Pink), (light, dark));
-    }
-
-    fn contrast(foreground: Color, background: Color) -> f32 {
-        let foreground = paint(foreground, background).luminance();
-        let background = background.luminance();
-        (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
-    }
-
-    // Rune colours are linear sRGB. Model source-over against an opaque surface.
-    fn paint(foreground: Color, background: Color) -> Color {
-        background.mix(foreground.alpha(1.0), foreground.a)
+        assert_ne!(
+            page_selection_colors(Accent::Named(AccentColor::Pink)),
+            (light, dark)
+        );
     }
 
     #[test]
@@ -1200,6 +1448,51 @@ mod tests {
             }
             assert_eq!(tinted.text.a, 1.0);
         }
+    }
+
+    #[test]
+    fn folder_colours_stand_out_on_the_sidebar_and_the_picker() {
+        let custom = |hex: &str| {
+            let settings = Settings {
+                background_color: BackgroundColor::from_hex(hex),
+                background_opacity: 100,
+                glass_enabled: false,
+                ..Settings::default()
+            };
+            resolved(&settings.look(None), false)
+        };
+        let themes = [false, true]
+            .map(|dark| palette(dark, true, 100, AccentColor::ALL[0]))
+            .into_iter()
+            // Greys around where the interface turns dark, the closest a folder colour gets.
+            .chain(["#b0b0b0", "#a0a0a0", "#909090", "#808080", "#d0a070"].map(custom));
+        for theme in themes {
+            let window = theme.window.alpha(1.0);
+            let tinted = paint(theme.hover.alpha(theme.hover.a * 0.75), window);
+            let panel = theme.overlay_panel;
+            for color in FolderColor::ALL {
+                let sidebar = theme.folder_ink(Some(color));
+                let picker = theme.folder_picker_ink(Some(color));
+                for (ink, surface) in [
+                    (sidebar, window),
+                    (sidebar, paint(theme.hover, window)),
+                    (sidebar, paint(theme.hover, tinted)),
+                    (picker, panel),
+                    (picker, paint(theme.hover, panel)),
+                    (picker, paint(theme.overlay_selected, panel)),
+                ] {
+                    let ratio = contrast(ink, surface);
+                    let dark = theme.dark;
+                    assert!(ratio >= 3.0, "{color:?} (dark={dark}): {ratio:.2} < 3");
+                }
+            }
+        }
+        // The usual sidebar keeps each colour as designed.
+        let light = palette(false, true, 100, AccentColor::ALL[0]);
+        assert_eq!(
+            light.folder_ink(Some(FolderColor::Orange)).hex(),
+            folder_color(FolderColor::Orange, false).hex()
+        );
     }
 
     #[test]
@@ -1237,6 +1530,132 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn address_and_favourite_wells_sit_below_the_current_tab() {
+        for dark in [false, true] {
+            for accent in AccentColor::ALL {
+                let t = palette(dark, false, 100, accent);
+                let well = t.address_field.luminance();
+                let window = t.window.luminance();
+                let active = t.tab_active.luminance();
+                assert!(well < active);
+                assert_eq!(
+                    well > window,
+                    dark,
+                    "only dark wells are lighter than the rail"
+                );
+            }
+        }
+    }
+
+    /// A theme's own look with glass off, so the window is opaque to measure against.
+    fn solid(spec: &elaris_core::theme::ThemeSpec, system_dark: bool) -> Theme {
+        let mut look = Look::new(&Settings::default(), spec);
+        look.glass_enabled = false;
+        for_look(&look, system_dark)
+    }
+
+    #[test]
+    fn every_preset_keeps_chrome_readable_in_either_system_appearance() {
+        for (id, spec) in elaris_core::theme::presets::all() {
+            for system_dark in [false, true] {
+                let t = solid(spec, system_dark);
+                assert_eq!(t.window.a, 1.0);
+                for (role, base) in [
+                    ("window", t.window),
+                    ("active tab", t.tab_active),
+                    ("address field", t.address_field),
+                ] {
+                    let base = paint(base, t.window);
+                    for treatment in [Color::TRANSPARENT, t.hover, t.press] {
+                        let background = paint(treatment, base);
+                        for (name, foreground, minimum) in [
+                            ("text", t.text, 4.5),
+                            ("muted text", t.text_muted, 4.5),
+                            ("icon", t.icon, 3.0),
+                            ("focus", t.focus, 3.0),
+                        ] {
+                            let ratio = contrast(foreground, background);
+                            assert!(
+                                ratio >= minimum,
+                                "{id} {role} {name} (system dark {system_dark}): {ratio:.2}"
+                            );
+                        }
+                    }
+                }
+                if let Some(to) = t.window_to {
+                    for name_and_color in [("text", t.text), ("muted", t.text_muted)] {
+                        assert!(contrast(name_and_color.1, to) >= 4.5, "{id} gradient end");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_theme_decides_light_or_dark_whatever_the_system_says() {
+        use elaris_core::theme::Mode;
+        for (id, spec) in elaris_core::theme::presets::all() {
+            for system_dark in [false, true] {
+                let want = match spec.mode {
+                    Some(Mode::Dark) => Some(true),
+                    Some(Mode::Light) => Some(false),
+                    _ => None,
+                };
+                assert_eq!(
+                    want.unwrap_or(system_dark),
+                    solid(spec, system_dark).dark,
+                    "{id}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_custom_accent_and_pinned_colours_reach_the_theme_and_contrast_still_wins() {
+        use elaris_core::theme::{Accent, Rgba, ThemeSpec};
+        let mut spec = ThemeSpec {
+            accent: Some(Accent::Custom(Rgba::rgb(0x12, 0xab, 0x56))),
+            ..ThemeSpec::default()
+        };
+        spec.overrides
+            .insert("text_muted".into(), Rgba::rgb(0x10, 0x10, 0x10));
+        spec.overrides
+            .insert("tab_active".into(), Rgba::parse("#ff000080").unwrap());
+        let t = solid(&spec, true);
+        assert_eq!(t.text_muted, color_of(Rgba::rgb(0x10, 0x10, 0x10)));
+        assert!((t.tab_active.a - 0.5).abs() < 0.01);
+        assert!(t.accent.to_oklab()[1].hypot(t.accent.to_oklab()[2]) > 0.05);
+        assert_ne!(
+            t.accent,
+            solid(&ThemeSpec::default(), true).accent,
+            "the custom accent replaces the blue"
+        );
+        // Increase Contrast beats a pinned colour: muted copy takes the text colour.
+        follow_system_contrast(true);
+        let strong = solid(&spec, true);
+        follow_system_contrast(false);
+        assert_eq!(strong.text_muted, strong.text.alpha(1.0));
+    }
+
+    #[test]
+    fn a_gradient_theme_fades_the_window_and_a_plain_one_does_not() {
+        let presets = elaris_core::theme::presets::all();
+        let spec = |id: &str| {
+            presets
+                .iter()
+                .find(|(known, _)| *known == id)
+                .unwrap()
+                .1
+                .clone()
+        };
+        let aurora = solid(&spec("aurora"), true);
+        let to = aurora.window_to.expect("aurora fades");
+        assert_ne!(to, aurora.window);
+        assert!(solid(&spec("graphite"), true).window_to.is_none());
+        assert!(solid(&spec("elaris"), true).window_to.is_none());
     }
 
     #[test]
@@ -1345,13 +1764,13 @@ mod tests {
             ..Settings::default()
         };
         follow_compositor_blur(true);
-        assert_eq!(window_alpha(&settings), 0.0);
+        assert_eq!(window_alpha(&settings.look(None)), 0.0);
         settings.tint_opacity = Settings::default().tint_opacity;
-        assert!(window_alpha(&settings) > 0.25);
+        assert!(window_alpha(&settings.look(None)) > 0.25);
         settings.tint_opacity = 100;
-        assert!((window_alpha(&settings) - WAYLAND_MAX_TINT).abs() < f32::EPSILON);
+        assert!((window_alpha(&settings.look(None)) - WAYLAND_MAX_TINT).abs() < f32::EPSILON);
         follow_compositor_blur(false);
-        assert_eq!(window_alpha(&settings), 1.0);
+        assert_eq!(window_alpha(&settings.look(None)), 1.0);
     }
 
     #[test]
@@ -1365,7 +1784,7 @@ mod tests {
         for blur in [false, true] {
             follow_compositor_blur(blur);
             let glass_on = mac || blur;
-            assert_eq!(glass(&settings), glass_on);
+            assert_eq!(glass(&settings.look(None)), glass_on);
             assert_eq!(for_settings(&settings, true).window.a == 1.0, !glass_on);
         }
         follow_compositor_blur(false);
@@ -1374,7 +1793,7 @@ mod tests {
             ..settings
         };
         follow_compositor_blur(true);
-        assert!(!glass(&off), "the setting still turns glass off");
+        assert!(!glass(&off.look(None)), "the setting still turns glass off");
         follow_compositor_blur(false);
     }
 

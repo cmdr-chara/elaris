@@ -8,8 +8,8 @@ mod editor;
 mod panel;
 mod results;
 
-pub(in crate::ui) use address_bar::{address_bar, editing};
+pub(in crate::ui) use address_bar::address_bar;
 pub(crate) use panel::view;
 pub(in crate::ui) use panel::{
-    centered_native_glass_scrim, centered_scrim, scrim, surface, surface_with_glass,
+    centered_native_glass_scrim, centered_scrim, host_modal, scrim, surface, surface_with_glass,
 };

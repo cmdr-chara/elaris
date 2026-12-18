@@ -68,89 +68,32 @@ impl StartupMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TabLayout {
-    #[default]
-    Vertical,
-    Horizontal,
-}
-
-impl TabLayout {
-    pub const ALL: [Self; 2] = [Self::Vertical, Self::Horizontal];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Vertical => "Vertical",
-            Self::Horizontal => "Horizontal",
-        }
-    }
-
-    pub fn config_key(self) -> &'static str {
-        match self {
-            Self::Vertical => "vertical",
-            Self::Horizontal => "horizontal",
-        }
-    }
-}
-
 /// A named arrangement of the browser chrome, available from the browser's context menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutPreset {
     pub id: LayoutPresetId,
     pub label: &'static str,
-    pub tab_layout: TabLayout,
     pub address_bar: AddressBarPosition,
-    pub compact_tabs: bool,
-    pub horizontal_address_bar_full_width: bool,
-    pub show_tab_strip_when_empty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutPresetId {
-    Classic,
-    Dynamic,
-    Compact,
+    CompactToolbar,
     Vertical,
 }
 
 /// The single registry for named browser layouts. Consumers should use this to display or apply
 /// presets rather than re-creating their settings in UI code.
-pub const LAYOUT_PRESETS: [LayoutPreset; 4] = [
+pub const LAYOUT_PRESETS: [LayoutPreset; 2] = [
     LayoutPreset {
-        id: LayoutPresetId::Classic,
-        label: "Classic",
-        tab_layout: TabLayout::Horizontal,
-        address_bar: AddressBarPosition::Toolbar,
-        compact_tabs: false,
-        horizontal_address_bar_full_width: true,
-        show_tab_strip_when_empty: true,
-    },
-    LayoutPreset {
-        id: LayoutPresetId::Dynamic,
-        label: "Dynamic",
-        tab_layout: TabLayout::Horizontal,
-        address_bar: AddressBarPosition::Toolbar,
-        compact_tabs: false,
-        horizontal_address_bar_full_width: true,
-        show_tab_strip_when_empty: false,
-    },
-    LayoutPreset {
-        id: LayoutPresetId::Compact,
-        label: "Compact",
-        tab_layout: TabLayout::Horizontal,
-        address_bar: AddressBarPosition::Toolbar,
-        compact_tabs: true,
-        horizontal_address_bar_full_width: false,
-        show_tab_strip_when_empty: false,
+        id: LayoutPresetId::CompactToolbar,
+        label: "Compact toolbar",
+        address_bar: AddressBarPosition::CompactToolbar,
     },
     LayoutPreset {
         id: LayoutPresetId::Vertical,
         label: "Vertical",
-        tab_layout: TabLayout::Vertical,
         address_bar: AddressBarPosition::Sidebar,
-        compact_tabs: false,
-        horizontal_address_bar_full_width: true,
-        show_tab_strip_when_empty: false,
     },
 ];
 
@@ -163,22 +106,23 @@ impl LayoutPresetId {
     }
 }
 
-/// Where the vertical layout puts the address bar: atop the sidebar, or in a toolbar above the
-/// page. The horizontal layout always uses its toolbar.
+/// Where the address bar sits: atop the sidebar, or in a toolbar above the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AddressBarPosition {
     #[default]
     Sidebar,
     Toolbar,
+    CompactToolbar,
 }
 
 impl AddressBarPosition {
-    pub const ALL: [Self; 2] = [Self::Sidebar, Self::Toolbar];
+    pub const ALL: [Self; 3] = [Self::Sidebar, Self::Toolbar, Self::CompactToolbar];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Sidebar => "Sidebar",
             Self::Toolbar => "Toolbar",
+            Self::CompactToolbar => "Compact",
         }
     }
 
@@ -186,6 +130,7 @@ impl AddressBarPosition {
         match self {
             Self::Sidebar => "sidebar",
             Self::Toolbar => "toolbar",
+            Self::CompactToolbar => "compact-toolbar",
         }
     }
 }
@@ -203,12 +148,14 @@ pub enum ToolbarItem {
     Bookmarks,
     History,
     Settings,
+    /// The dock of spaces, which switches between them and makes another.
+    Spaces,
     /// Empty room between groups of buttons. A row holds as many as it has room for.
     Spacer,
 }
 
 impl ToolbarItem {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::SidebarToggle,
         Self::Back,
         Self::Forward,
@@ -218,6 +165,7 @@ impl ToolbarItem {
         Self::Bookmarks,
         Self::History,
         Self::Settings,
+        Self::Spaces,
         Self::Spacer,
     ];
 
@@ -232,6 +180,7 @@ impl ToolbarItem {
             Self::Bookmarks => "Bookmarks",
             Self::History => "History",
             Self::Settings => "Settings",
+            Self::Spaces => "Spaces",
             Self::Spacer => "Spacer",
         }
     }
@@ -247,6 +196,7 @@ impl ToolbarItem {
             Self::Bookmarks => "bookmarks",
             Self::History => "history",
             Self::Settings => "settings",
+            Self::Spaces => "spaces",
             Self::Spacer => "spacer",
         }
     }
@@ -261,8 +211,7 @@ impl ToolbarItem {
     }
 }
 
-/// Where toolbar buttons sit. With vertical tabs: the row atop the sidebar, and the row below its
-/// tabs. With horizontal tabs: before the address bar, and after it.
+/// Where toolbar buttons sit: the row atop the sidebar, and the row below its tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarArea {
     Start,
@@ -301,7 +250,8 @@ impl Default for Toolbar {
             ],
             end: vec![
                 ToolbarItem::Downloads,
-                ToolbarItem::Bookmarks,
+                ToolbarItem::Spacer,
+                ToolbarItem::Spaces,
                 ToolbarItem::Spacer,
                 ToolbarItem::Settings,
             ],
@@ -531,8 +481,33 @@ impl PageStyle {
     }
 }
 
-/// Who draws the window frame on Linux. It is read once at launch, so a change applies after a
-/// restart.
+/// How the compact toolbar sits over the page: in a row of its own above it, or floating on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CompactToolbarStyle {
+    #[default]
+    Docked,
+    Floating,
+}
+
+impl CompactToolbarStyle {
+    pub const ALL: [Self; 2] = [Self::Docked, Self::Floating];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Docked => "Docked",
+            Self::Floating => "Floating",
+        }
+    }
+
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Self::Docked => "docked",
+            Self::Floating => "floating",
+        }
+    }
+}
+
+/// Who draws the window frame on Linux and Windows. Changes apply after a restart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowDecorations {
     /// System decorations on tiling window managers, Elaris's own elsewhere.
@@ -540,7 +515,7 @@ pub enum WindowDecorations {
     Auto,
     /// The compositor's frame, or none at all on tiling window managers.
     System,
-    /// A borderless window with Elaris's own controls.
+    /// Elaris draws the title bar and window controls.
     Elaris,
 }
 
@@ -737,6 +712,9 @@ impl BrowsingDataKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub confirm_quit: bool,
+    /// Deleting a folder that holds tabs asks first.
+    pub confirm_folder_delete: bool,
+    pub show_space_name: bool,
     pub automatic_update_checks: bool,
     pub automatic_update_downloads: bool,
     pub clear_on_quit: BTreeSet<BrowsingDataKind>,
@@ -747,39 +725,28 @@ pub struct Settings {
     pub autoplay: crate::permissions::AutoplayPolicy,
     /// Darkens pages that don't provide a dark theme of their own.
     pub force_dark: bool,
-    pub tab_layout: TabLayout,
     pub address_bar: AddressBarPosition,
-    /// The horizontal layout puts its tabs, navigation and address bar in a single row.
-    pub compact_tabs: bool,
     /// The interface's font family: a CSS family list naming installed or bundled fonts.
     pub font: String,
     /// A hidden vertical sidebar leaves a toolbar above the page. Off, with the address bar in the
     /// sidebar, the page fills the window and the sidebar floats in with the address bar.
     pub collapsed_toolbar: bool,
-    /// Opens a blank tab when a horizontal window starts without an explicit page.
-    pub open_tab_on_startup: bool,
-    /// Keeps the horizontal tab row visible when no tabs are open.
-    pub show_tab_strip_when_empty: bool,
-    /// Lets the horizontal layout's address field use the full width in an empty window.
-    pub horizontal_address_bar_full_width: bool,
-    /// The horizontal layout shows pinned tabs as full tabs with titles instead of icons.
-    pub horizontal_full_pinned_tabs: bool,
     pub sidebar_side: SidebarSide,
     pub new_tab_position: NewTabPosition,
     pub page_style: PageStyle,
+    pub compact_toolbar_style: CompactToolbarStyle,
     /// What closing a pinned or favourite tab does.
     pub pinned_close: PinnedClose,
     /// Restored pinned and favourite tabs open their pinned page instead of the last one shown.
     pub pinned_restore_home: bool,
     /// An address typed into a pinned or favourite tab opens in a new tab when it is on another site.
     pub pinned_other_sites_in_new_tab: bool,
-    /// The horizontal layout shows its bookmarks bar, when it holds bookmarks.
-    pub bookmarks_bar: bool,
     pub toolbar: Toolbar,
     /// The vertical sidebar's width in points, as last dragged; none keeps the built-in width.
     pub sidebar_width: Option<u16>,
     /// The vertical sidebar was last left hidden, so new windows open with it hidden.
     pub sidebar_collapsed: bool,
+    pub feedback_bar_dismissed: bool,
     pub window_decorations: WindowDecorations,
     /// Draw Linux page frames in Rune instead of a Wayland layer.
     pub rune_compositor: bool,
@@ -789,6 +756,8 @@ pub struct Settings {
     /// Whether every pane of a split shows its title; otherwise only the focused pane does.
     pub split_all_titles: bool,
     pub accent_color: AccentColor,
+    /// The themes `theme.toml` and the presets offer, and which one is the default.
+    pub themes: crate::theme::ThemeBook,
     pub search_engine: SearchEngine,
     /// The user's own providers from `[search.engines]`, in config order.
     pub custom_search_engines: Vec<CustomSearchEngine>,
@@ -824,6 +793,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             confirm_quit: true,
+            confirm_folder_delete: true,
+            show_space_name: true,
             automatic_update_checks: true,
             automatic_update_downloads: true,
             clear_on_quit: BTreeSet::new(),
@@ -832,31 +803,27 @@ impl Default for Settings {
             site_force_dark: BTreeMap::new(),
             autoplay: crate::permissions::AutoplayPolicy::Allow,
             force_dark: false,
-            tab_layout: TabLayout::default(),
             address_bar: AddressBarPosition::default(),
-            compact_tabs: false,
             font: DEFAULT_FONT.to_owned(),
             collapsed_toolbar: true,
-            open_tab_on_startup: false,
-            show_tab_strip_when_empty: false,
-            horizontal_address_bar_full_width: true,
-            horizontal_full_pinned_tabs: false,
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
             page_style: PageStyle::default(),
+            compact_toolbar_style: CompactToolbarStyle::default(),
             pinned_close: PinnedClose::default(),
             pinned_restore_home: false,
             pinned_other_sites_in_new_tab: true,
-            bookmarks_bar: true,
             toolbar: Toolbar::default(),
             sidebar_width: None,
             sidebar_collapsed: false,
+            feedback_bar_dismissed: false,
             window_decorations: WindowDecorations::default(),
             rune_compositor: false,
             show_dock_tag: true,
             split_view_limit: 2,
             split_all_titles: true,
             accent_color: AccentColor::Blue,
+            themes: crate::theme::ThemeBook::default(),
             search_engine: SearchEngine::Google,
             custom_search_engines: Vec::new(),
             built_in_keywords: BTreeMap::new(),
@@ -1121,6 +1088,8 @@ impl Settings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsChange {
     ConfirmQuit(bool),
+    ConfirmFolderDelete(bool),
+    ShowSpaceName(bool),
     AutomaticUpdate {
         checks: bool,
         enabled: bool,
@@ -1129,25 +1098,20 @@ pub enum SettingsChange {
     PageZoom(u16),
     SiteZoom(String, Option<u16>),
     Autoplay(crate::permissions::AutoplayPolicy),
-    TabLayout(TabLayout),
     AddressBar(AddressBarPosition),
-    CompactTabs(bool),
     Font(String),
     CollapsedToolbar(bool),
-    OpenTabOnStartup(bool),
-    ShowTabStripWhenEmpty(bool),
-    HorizontalAddressBarFullWidth(bool),
-    HorizontalFullPinnedTabs(bool),
     SidebarSide(SidebarSide),
     NewTabPosition(NewTabPosition),
     PageStyle(PageStyle),
+    CompactToolbarStyle(CompactToolbarStyle),
     PinnedClose(PinnedClose),
     PinnedRestoreHome(bool),
     PinnedOtherSitesInNewTab(bool),
-    BookmarksBar(bool),
     Toolbar(Toolbar),
     SidebarWidth(u16),
     SidebarCollapsed(bool),
+    FeedbackBarDismissed(bool),
     WindowDecorations(WindowDecorations),
     RuneCompositor(bool),
     ShowDockTag(bool),

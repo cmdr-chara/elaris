@@ -216,7 +216,10 @@ impl AppState {
             filters.clone(),
         ));
         self.browser
-            .send_application(Command::SetCustomContentBlockerFilters(filters));
+            .send_application(Command::SetCustomContentBlockerFilters(
+                filters,
+                self.engine_owner().key(),
+            ));
         self.content_blocking_dialog = None;
         self.content_blocking_error = None;
         self.toasts.show(tx, "Custom filters saved");

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::browser::folders::Node;
 use crate::omnibox;
 use crate::storage::{Paths, Storage};
 use elaris_session::SessionTab;
@@ -671,7 +670,7 @@ fn split_session_restores_placement_ratio_and_focused_tab() {
         .unwrap();
     state.browser.place_split(second, 0);
     state.browser.set_viewport([1008.0, 600.0]);
-    state.browser.resize_split(625.0);
+    state.browser.resize_split(0, 625.0);
     state.activate(first);
 
     let json = serde_json::to_string(&state.session_snapshot()).unwrap();
@@ -683,7 +682,7 @@ fn split_session_restores_placement_ratio_and_focused_tab() {
     let right = restored.browser.tab(split.panes[1].unwrap()).unwrap();
     assert_eq!(left.url, "https://two.example");
     assert_eq!(right.url, "https://one.example");
-    assert_eq!(split.ratio, 0.625);
+    assert_eq!(split.dividers[0], 0.625);
     assert_eq!(restored.browser.focused_side(), 1);
     assert_eq!(restored.session_snapshot(), session);
 }
@@ -1210,7 +1209,7 @@ fn an_open_add_pane_picker_keeps_the_split_in_the_session() {
 }
 
 #[test]
-fn resizing_a_split_grid_marks_the_session_changed() {
+fn dragging_the_second_divider_resizes_only_the_last_two_panes() {
     use elaris_ui::{Env, Runtime};
 
     let mut state = AppState::new(Some("one.example"));
@@ -1221,22 +1220,42 @@ fn resizing_a_split_grid_marks_the_session_changed() {
     state.browser.place_split(one, 0);
     state.browser.place_split(two, 1);
     state.browser.place_split(three, 2);
+    assert!(
+        state
+            .browser
+            .move_pane(2, 1, crate::browser::split::PaneDrop::After)
+    );
     let mut runtime = Runtime::new(state, crate::ui::view, (960.0, 640.0), Env::new(false, 1.0));
     runtime.frame(0.0);
+    runtime.frame(1.0 / 60.0);
+    let widths = |runtime: &Runtime<AppState>| {
+        [one, two, three].map(|id| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(&format!("web-pane-{}", id.raw())))
+                .unwrap()
+                .rect[2]
+        })
+    };
+    let before = widths(&runtime);
     let [x, y, w, h] = runtime
         .elements()
         .into_iter()
-        .find(|element| element.key.as_deref() == Some("split-grid-divider-0"))
+        .find(|element| element.key.as_deref() == Some("split-grid-divider-1"))
         .unwrap()
         .rect;
     let [x, y] = [x + w / 2.0, y + h / 2.0];
     let revision = runtime.state.browser.session_revision();
     runtime.pointer_down(x, y);
     runtime.pointer_move(x + 60.0, y);
-    runtime.frame(1.0 / 60.0);
-    runtime.pointer_up(x + 60.0, y);
     runtime.frame(2.0 / 60.0);
-    assert_ne!(runtime.state.browser.split.unwrap().ratio, 0.5);
+    runtime.pointer_up(x + 60.0, y);
+    runtime.frame(3.0 / 60.0);
+    let after = widths(&runtime);
+    assert_eq!(before[0], after[0]);
+    assert!((after[1] - before[1] - 60.0).abs() <= 1.0);
+    assert!((before[2] - after[2] - 60.0).abs() <= 1.0);
     assert_ne!(runtime.state.browser.session_revision(), revision);
 }
 
@@ -1715,6 +1734,30 @@ fn a_parked_split_saves_and_restores_every_member() {
 }
 
 #[test]
+fn closing_the_last_window_of_a_profile_keeps_its_tabs_while_another_profile_is_open() {
+    let _registry = super::session_registry_guard();
+    let root = tempfile::tempdir().unwrap();
+    let profiles = crate::profiles::Profiles::open(Paths::for_profile_root(root.path())).unwrap();
+    let work = profiles.create("Work").unwrap();
+    let services = profiles.services(work).unwrap();
+    let mut window = AppState::new_in(services.shared(), Some("https://work.example/"));
+    window.storage = Some(Arc::clone(services.storage()));
+    window._profile = Some(Arc::clone(&services));
+    crate::app::registry::note_window_profile(window.window_id, work);
+    let other = AppState::new(None);
+    register_test_window(window.window_id);
+    register_test_window(other.window_id);
+
+    crate::app::window_closed(&mut window, &mut Tx::default());
+    crate::app::unregister_window(other.window_id);
+    services.storage().flush_on_close().unwrap();
+
+    let (restore, urls) = restored_urls(services.paths());
+    assert!(restore);
+    assert_eq!(urls, ["https://work.example/"]);
+}
+
+#[test]
 fn a_private_window_does_not_stop_the_last_normal_window_from_restoring() {
     let _registry = super::session_registry_guard();
     let (root, paths, storage) = closed_window_storage("private-remains");
@@ -1768,6 +1811,23 @@ fn folder_state() -> (AppState, Vec<crate::tab::TabId>) {
     state.browser.set_folder_collapsed(pinned, true);
     state.browser.create_folder(&tabs[3..5], "Work").unwrap();
     (state, tabs)
+}
+
+#[test]
+fn a_restored_tab_on_screen_peeks_out_of_its_closed_folder() {
+    let (mut state, tabs) = folder_state();
+    state.browser.activate_tab(tabs[0]);
+    let mut restored = AppState::new(None);
+    restored.restore_session(&state.session_snapshot());
+    let active = restored.browser.active_tab().unwrap().id();
+    let hidden: Vec<bool> = restored
+        .folder_outline(TabSection::Pinned)
+        .into_iter()
+        .filter(|line| matches!(line.kind, crate::browser::folders::LineKind::Tab(_)))
+        .map(|line| line.hidden)
+        .collect();
+    assert_eq!(restored.browser.tabs()[0].id(), active);
+    assert_eq!(hidden, [false, true]);
 }
 
 fn folder_names(state: &AppState) -> Vec<(String, bool, Vec<usize>)> {
@@ -1853,6 +1913,9 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             parent: None,
             pinned: None,
             slot: None,
+            space: None,
+            icon: None,
+            color: None,
         },
         elaris_session::SessionFolder {
             name: "Late".into(),
@@ -1861,6 +1924,9 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             parent: None,
             pinned: None,
             slot: None,
+            space: None,
+            icon: None,
+            color: None,
         },
         elaris_session::SessionFolder {
             name: "  ".into(),
@@ -1869,6 +1935,9 @@ fn restoring_folders_skips_positions_it_cannot_use() {
             parent: None,
             pinned: None,
             slot: None,
+            space: None,
+            icon: None,
+            color: None,
         },
     ];
     let mut restored = AppState::new(None);
@@ -1936,25 +2005,62 @@ fn an_empty_folder_makes_a_blank_session_restorable() {
 }
 
 #[test]
-fn a_folder_whose_blank_tab_restore_skips_keeps_its_place() {
-    let mut state = AppState::new(Some("https://a.example/"));
-    let blank = state.browser.open_tab("about:blank").unwrap();
-    state.browser.open_tab("https://c.example/").unwrap();
-    let folder = state.browser.create_folder(&[blank], "B").unwrap();
-    assert_eq!(
-        state.browser.section_root(TabSection::Regular)[1],
-        Node::Folder(folder)
+fn spaces_their_tabs_and_folders_survive_a_restart() {
+    let mut state = AppState::new(Some("home.example"));
+    let work = state
+        .browser
+        .create_space("Work", Some("blue".into()), None)
+        .unwrap();
+    state.browser.focus_space(work);
+    let a = state.browser.open_tab("a.example").unwrap();
+    let b = state.browser.open_tab("b.example").unwrap();
+    state.browser.create_folder(&[a, b], "Pair").unwrap();
+    let session = state.session_snapshot();
+    let bytes = elaris_session::encode(&[session], true).unwrap();
+    let session = elaris_session::decode(&bytes).unwrap().unwrap().remove(0);
+
+    let mut restored = AppState::new(None);
+    restored.restore_session(&session);
+    let browser = &restored.browser;
+    assert_eq!(browser.spaces().len(), 2);
+    assert_eq!(browser.active_space(), work);
+    assert_eq!(browser.shown_tabs().len(), 2);
+    assert_eq!(browser.folders().len(), 1);
+    assert_eq!(browser.tabs().len(), 3);
+    let mut restored = restored;
+    restored
+        .browser
+        .focus_space(restored.browser.spaces().first());
+    assert_eq!(restored.browser.shown_tabs().len(), 1);
+    assert!(
+        restored.browser.shown_tabs()[0]
+            .url
+            .contains("home.example")
     );
+}
+
+#[test]
+fn a_session_without_spaces_restores_into_the_first() {
+    let state = AppState::new(Some("home.example"));
+    let session = state.session_snapshot();
+    assert!(session.spaces.is_empty());
+    let mut restored = AppState::new(None);
+    restored.restore_session(&session);
+    assert_eq!(restored.browser.spaces().len(), 1);
+    assert_eq!(restored.browser.shown_tabs().len(), 1);
+}
+
+#[test]
+fn a_spaces_search_engine_survives_a_restart() {
+    let mut state = AppState::new(Some("home.example"));
+    let id = state.browser.create_space("Reading", None, None).unwrap();
+    state
+        .browser
+        .set_space_search_engine(id, Some("brave".into()));
     let session = state.session_snapshot();
 
     let mut restored = AppState::new(None);
-    restored.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
-    restored.settings.open_tab_on_startup = false;
     restored.restore_session(&session);
-    let root = restored.browser.section_root(TabSection::Regular);
-    assert_eq!(restored.browser.tabs().len(), 2);
-    assert!(
-        matches!(root, [Node::Tab(_), Node::Folder(_), Node::Tab(_)]),
-        "{root:?}"
-    );
+    let space = restored.browser.spaces().get(id).unwrap();
+    assert_eq!(space.search_engine.as_deref(), Some("brave"));
 }

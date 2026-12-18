@@ -20,21 +20,21 @@ mod layout;
 mod memory;
 mod nav;
 mod privacy;
+mod profiles;
+mod results;
 mod row;
 mod search;
 mod shell;
 mod sites;
-mod sketch;
+mod style;
 mod versions;
 mod visual;
 
 #[cfg(test)]
 mod tests;
 
-use elaris_ui::tok::{radius, space, type_};
-use elaris_ui::{El, GrowthSpec, Transition, col, row, text};
+use elaris_ui::{El, col, row, text};
 
-use crate::app::AppState;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
@@ -66,9 +66,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-general",
             title: "General",
+            group: Some("Browser"),
             icon: &icons::SETTINGS,
         },
-        summary: "Startup, default browser and downloads.",
+        summary: "Startup, downloads and profiles.",
         entries: general::ENTRIES,
         sections: general::sections,
     },
@@ -76,6 +77,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-appearance",
             title: "Appearance",
+            group: None,
             icon: &icons::PALETTE,
         },
         summary: "How the window looks.",
@@ -86,9 +88,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-search",
             title: "Search",
+            group: None,
             icon: &icons::SEARCH,
         },
-        summary: "The address bar's search engines and their keywords.",
+        summary: "Choose a search engine and set up keyword shortcuts.",
         entries: engines::ENTRIES,
         sections: engines::sections,
     },
@@ -96,9 +99,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-bookmarks",
             title: "Bookmarks",
+            group: None,
             icon: &icons::STAR,
         },
-        summary: "Bring bookmarks in from another browser, or take them with you.",
+        summary: "Import bookmarks from a browser or file, or export a copy.",
         entries: bookmarks::ENTRIES,
         sections: bookmarks::sections,
     },
@@ -106,9 +110,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-layout",
             title: "Tabs & sidebar",
+            group: None,
             icon: &icons::SIDEBAR,
         },
-        summary: "Where tabs and the address bar sit, and how pinned tabs behave.",
+        summary: "Arrange your tabs, sidebar and address bar.",
         entries: layout::ENTRIES,
         sections: layout::sections,
     },
@@ -116,9 +121,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-sites",
             title: "Site settings",
+            group: Some("Websites & performance"),
             icon: &icons::SITE_CONTROLS,
         },
-        summary: "How pages load, and what individual sites may do.",
+        summary: "Set page defaults and manage permissions for saved sites.",
         entries: sites::ENTRIES,
         sections: sites::sections,
     },
@@ -126,9 +132,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-privacy",
             title: "Privacy & security",
+            group: None,
             icon: &icons::LOCK,
         },
-        summary: "Content blocking, browsing data and what is cleared when Elaris quits.",
+        summary: "Block unwanted content and choose what to clear on quit.",
         entries: privacy::ENTRIES,
         sections: privacy::sections,
     },
@@ -136,9 +143,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-performance",
             title: "Performance",
+            group: None,
             icon: &icons::ACTIVITY,
         },
-        summary: "Memory Saver hibernates tabs you aren't using.",
+        summary: "Manage when inactive tabs go to sleep.",
         entries: memory::ENTRIES,
         sections: memory::sections,
     },
@@ -146,9 +154,10 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: KEYBOARD_CATEGORY,
             title: "Keyboard shortcuts",
+            group: Some("Tools & support"),
             icon: &icons::KEYBOARD,
         },
-        summary: "Rebind any action. Changes are saved to config.toml.",
+        summary: "Customize keyboard shortcuts. Changes are saved to config.toml.",
         entries: keyboard::ENTRIES,
         sections: keyboard::sections,
     },
@@ -156,6 +165,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: "settings-advanced",
             title: "Advanced",
+            group: None,
             icon: &icons::SYSTEM,
         },
         summary: "Platform options and the configuration file.",
@@ -166,6 +176,7 @@ static CATEGORIES: &[Category] = &[
         nav: NavItem {
             key: ABOUT_CATEGORY,
             title: "About",
+            group: None,
             icon: &icons::INFO,
         },
         summary: "Version, updates and acknowledgements.",
@@ -214,6 +225,7 @@ pub(super) fn view(cx: &mut PageContext) -> El {
         .iter()
         .find(|category| category.nav.key == cx.state.settings_category())
         .unwrap_or(&CATEGORIES[0]);
+    style::configure_controls(cx);
     shell::shell(cx, current)
 }
 
@@ -229,6 +241,7 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
         .center_y()
         .child(
             text(title)
+                .px(theme::PAGE_GROUP_PADDING)
                 .font(theme::PAGE_SECTION_TITLE)
                 .color(theme.text)
                 .role("heading")
@@ -245,87 +258,11 @@ fn section_content(title: &str, theme: &Theme, action: Option<El>, content: El) 
 }
 
 fn settings_group(theme: &Theme) -> El {
-    widgets::group(theme)
-        .fill(theme.overlay_panel)
+    widgets::surface(theme)
+        .radius(style::CARD_RADIUS)
+        .clip_rounded(style::CARD_RADIUS)
+        .fill(theme.settings_panel)
         .border(1.0, theme.separator)
-}
-
-/// A [`section`] whose card opens with a live `preview`, which the Preview button beside its
-/// title folds shut and open. `shut` is the fold; `toggle` flips it. A shut preview isn't built.
-fn previewed_section(
-    title: &str,
-    theme: &Theme,
-    shut: bool,
-    toggle: fn(&mut AppState),
-    preview: impl FnOnce() -> El,
-    rows: impl IntoIterator<Item = El>,
-) -> El {
-    let chevron = elaris_ui::icon(&icons::CHEVRON_DOWN, 12.0)
-        .color(theme.icon)
-        .rotate(if shut {
-            -std::f32::consts::FRAC_PI_2
-        } else {
-            0.0
-        })
-        .rotate_motion(theme::TAB_PRESENCE_MOTION);
-    let button = row()
-        .key(format!("settings-preview-toggle-{title}"))
-        .h(23.0)
-        // Overhangs the title's line so the heading keeps its height.
-        .my(-2.0)
-        .px(space::S2)
-        .gap(space::S1)
-        .center_y()
-        .radius(radius::SM)
-        .hover(theme.hover)
-        .press(theme.press)
-        .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
-        .focusable(true)
-        .role("button")
-        .label(format!("{title} preview"))
-        .expanded(!shut)
-        .on_press_tx(move |state: &mut AppState, tx| {
-            toggle(state);
-            tx.animated();
-        })
-        .child(
-            text("Preview")
-                .font(type_::LABEL)
-                .color(theme.text_muted)
-                .a11y_hidden(),
-        )
-        .child(chevron);
-    let preview = (!shut).then(|| {
-        col()
-            .key(format!("settings-preview-{title}"))
-            .w_full()
-            .fold_glide(theme::TAB_PRESENCE_MOTION)
-            .transition(Transition::opacity())
-            .child(
-                col()
-                    .w_full()
-                    .padding(theme::PAGE_GROUP_PADDING)
-                    .child(preview()),
-            )
-            .child(widgets::separator(theme))
-    });
-    section_content(
-        title,
-        theme,
-        Some(button),
-        // The preview folds on the group's growth while the rows below snap, as in any
-        // other settings group. Each is keyed, so neither takes the other's place.
-        settings_group(theme)
-            .growth(GrowthSpec::default())
-            .children(preview)
-            .child(
-                col()
-                    .key(format!("settings-rows-{title}"))
-                    .w_full()
-                    .instant_changes()
-                    .children(widgets::padded_rows(theme, rows)),
-            ),
-    )
 }
 
 /// Settings groups resize immediately when their contents change.

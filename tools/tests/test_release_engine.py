@@ -3,7 +3,9 @@ import contextlib
 import os
 import plistlib
 import shutil
+import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -57,6 +59,7 @@ class ExactReleaseEngine(unittest.TestCase):
                 entitlement = native.CPP_BUILD_DIR / "Services" / service / f"{helper}.entitlements"
                 entitlement.parent.mkdir(parents=True)
                 entitlement.write_bytes(plistlib.dumps({"com.apple.security.cs.disable-library-validation": True}))
+                entitlement.with_suffix(".release.entitlements").write_bytes(plistlib.dumps({}))
         suffix = "dylib" if arch == MACH else "so"
         bridge = native.CPP_BUILD_DIR / "lib" / f"libelaris_ladybird.{suffix}"
         bridge.write_bytes(arch)
@@ -114,6 +117,13 @@ class ExactReleaseEngine(unittest.TestCase):
                 native.export(KEY)
             self.assertFalse((native.CACHE / native.MANIFEST).exists())
 
+    def test_missing_mac_release_entitlement_cannot_be_exported(self):
+        with patch.object(native.sys, "platform", "darwin"):
+            self.populate_native_outputs()
+            (native.CPP_BUILD_DIR / "Services/WebContent/ladybird-render.release.entitlements").unlink()
+            with self.assertRaisesRegex(ValueError, "entitlements.*ladybird-render"):
+                native.export(KEY)
+
     def test_bundle_miss_hit_and_corrupt_hit(self):
         trace = []
 
@@ -159,6 +169,117 @@ class ExactReleaseEngine(unittest.TestCase):
             project.bundle(args)
             self.assertEqual(trace, ["native", "cargo", "package"])
             self.assertNotIn("reused", native.BUILD_INFO.read_text())
+
+    def test_strict_release_links_but_never_rebuilds_a_missing_corrupt_or_mismatched_engine(self):
+        args = argparse.Namespace(release_engine_artifact=KEY, canary=False)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(native.sys, "platform", "linux"))
+            stack.enter_context(patch.object(native, "run_key", return_value="release-engine-v1-" + "1" * 64))
+            key = stack.enter_context(patch.object(native, "key", return_value=KEY))
+            native_build = stack.enter_context(patch.object(project.engine, "build_for_elaris"))
+            fallback = stack.enter_context(patch.object(project, "build"))
+            stack.enter_context(patch.object(project, "_build_stamp", return_value=self.root / "stamp"))
+            stack.enter_context(patch.object(project, "bridge_lib_dir", return_value="native/lib"))
+            stack.enter_context(patch.object(project, "_configure_bridge_environment"))
+            cargo = stack.enter_context(patch.object(project, "run_step"))
+            package = stack.enter_context(patch.object(project.packaging, "linux_prefix_bundle"))
+
+            with self.assertRaisesRegex(SystemExit, "invalid release engine artifact"):
+                project.bundle(args)
+            self.populate_native_outputs()
+            native.export(KEY)
+            self.remove_native_outputs()
+            key.return_value = "release-engine-v1-" + "a" * 64
+            with self.assertRaisesRegex(SystemExit, "incompatible release engine artifact"):
+                project.bundle(args)
+            key.return_value = KEY
+            project.bundle(args)
+            self.remove_native_outputs()
+            (native.CACHE / "helpers/ladybird-render").write_bytes(b"broken")
+            with self.assertRaisesRegex(SystemExit, "invalid release engine artifact"):
+                project.bundle(args)
+            self.assertFalse(native.CPP_BUILD_DIR.exists())
+            cargo.assert_called_once()
+            package.assert_called_once()
+            native_build.assert_not_called()
+            fallback.assert_not_called()
+
+    def test_unaudited_pin_only_supports_a_one_run_handoff(self):
+        with patch.dict(os.environ, {"GITHUB_RUN_ID": "100", "ELARIS_BASELINE_CPU": "1"}), \
+             patch.object(native, "_output", return_value="d" * 40), \
+             patch.object(native.sys, "platform", "linux"):
+            with self.assertRaisesRegex(ValueError, "not been audited"):
+                native.prepare_key()
+            cold = native.run_key()
+            self.populate_native_outputs()
+            native.export(cold)
+            self.remove_native_outputs()
+            os.environ["GITHUB_RUN_ID"] = "101"
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                native.validate(native.run_key())
+            os.environ["GITHUB_RUN_ID"] = "100"
+            with patch.object(native.platform, "machine", return_value="aarch64"):
+                self.assertNotEqual(native.run_key(), cold)
+            native.restore(native.run_key())
+
+    def test_shared_engine_cache_is_gated_by_runtime_checks_and_bypassed_on_release_retry(self):
+        workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
+        producer = (workflows / "release-engine.yml").read_text()
+        self.assertIn("inputs.warm || github.run_attempt == '1'", producer)
+        self.assertIn("steps.engine-key.outputs.cacheable == 'true' && steps.build.outcome == 'success'", producer)
+        cache = "uses: actions/cache/save@v4\n        with:\n          path: build/release-engine-cache"
+        self.assertLess(producer.index("id: development"), producer.index(cache))
+        self.assertIn("inputs.warm && github.ref == 'refs/heads/main' && steps.development.outputs.name != ''",
+                      producer.split(cache)[0])
+        for file in ("release.yml", "release-linux.yml"):
+            workflow = (workflows / file).read_text()
+            self.assertLess(workflow.index("Smoke test the packaged browser"), workflow.index(cache))
+            if file == "release-linux.yml":
+                self.assertLess(workflow.index("Check the Linux glibc baseline"), workflow.index(cache))
+            self.assertIn("github.ref == 'refs/heads/main' && needs.engine.outputs.save-key != ''", workflow.split(cache)[0])
+
+    def test_release_handoff_preserves_native_files_and_rejects_bad_id_or_digest(self):
+        # Exercise the same shell scripts as Actions without downloading anything.
+        github = Path(__file__).resolve().parents[2] / ".github"
+        workflow = (github / "workflows/release-engine.yml").read_text()
+        action = (github / "actions/release-engine-input/action.yml").read_text()
+        archive = textwrap.dedent(workflow.split("id: archive", 1)[1].split("run: |", 1)[1].split("\n      - ", 1)[0])
+        guard, extract = [
+            textwrap.dedent(body.split("\n    - ", 1)[0]) for body in action.split("run: |")[1:]
+        ]
+        runner = self.root / "runner"
+        (runner / "release-engine").mkdir(parents=True)
+        output = self.root / "output"
+        env = dict(os.environ, RUNNER_TEMP=str(runner), GITHUB_OUTPUT=str(output))
+
+        def run(script, **variables):
+            return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.root, env={**env, **variables})
+
+        with patch.object(native.sys, "platform", "linux"):
+            self.populate_native_outputs()
+            native.export(KEY)
+            self.remove_native_outputs()
+            build = self.root / "build"
+            native.CACHE.rename(build / "release-engine-cache")
+            native.HSTS_FILE.parent.rename(build / "release-engine-inputs")
+            run(archive).check_returncode()
+            archive_file = runner / "engine.tar.gz"
+            digest = native._hash(archive_file)
+            self.assertEqual(output.read_text().strip(), f"sha256={digest}")
+            archive_file.rename(runner / "release-engine/engine.tar.gz")
+            shutil.rmtree(build)
+            self.assertNotEqual(run(guard, ARTIFACT_ID="", DIGEST=digest).returncode, 0)
+            self.assertNotEqual(run(guard, ARTIFACT_ID="1,2", DIGEST=digest).returncode, 0)
+            run(guard, ARTIFACT_ID="123", DIGEST=digest).check_returncode()
+            self.assertNotEqual(run(extract, DIGEST="0" * 64).returncode, 0)
+            self.assertFalse(build.exists())
+            run(extract, DIGEST=digest).check_returncode()
+            (build / "release-engine-cache").rename(native.CACHE)
+            (build / "release-engine-inputs").rename(native.HSTS_FILE.parent)
+            self.assertEqual(native.HSTS_FILE.read_bytes(), b'{"entries": []}')
+            native.restore(KEY)
+            self.assertTrue((native.VCPKG_INSTALLED / "triplet/lib/libsupport.so").is_symlink())
+            self.assertTrue(os.access(native.CPP_BUILD_DIR / "libexec/ladybird-render", os.X_OK))
 
     def test_changed_or_unavailable_fingerprint_uses_no_exact_cache(self):
         executable = self.root / "target/release/elaris"
@@ -272,9 +393,11 @@ class ExactReleaseEngine(unittest.TestCase):
             if command[:2] == ("git", "ls-files"):
                 paths = command[4:]
                 self.assertIn("tools/elaris_cli/engine.py", paths)
+                self.assertIn(".github/workflows/release-engine.yml", paths)
+                self.assertIn(".github/actions/release-setup-linux", paths)
                 self.assertNotIn("tools/elaris_cli", paths)
                 self.assertNotIn("tools/elaris_cli/macos_sign.py", paths)
-                self.assertNotIn("tools/cli.py", paths)
+                self.assertIn("tools/elaris_cli/project.py", paths)
                 return "bridge.cpp\0bridge/README.md\0"
             return "toolchain identity"
 
@@ -286,6 +409,10 @@ class ExactReleaseEngine(unittest.TestCase):
              patch.dict(os.environ, {"ELARIS_BASELINE_CPU": "1"}, clear=True):
             original = native.key()
             with patch.object(native.platform, "machine", return_value="aarch64"):
+                self.assertNotEqual(native.key(), original)
+            with patch.object(native, "_linux_abi", return_value=["changed ABI"]):
+                self.assertNotEqual(native.key(), original)
+            with patch.dict(os.environ, {"CXXFLAGS": "-fno-omit-frame-pointer"}):
                 self.assertNotEqual(native.key(), original)
             browser.write_text("changed Rust source")
             readme.write_text("Updated bridge documentation")

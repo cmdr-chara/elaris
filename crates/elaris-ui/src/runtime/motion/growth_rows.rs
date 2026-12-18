@@ -63,6 +63,17 @@ impl RuntimeCore {
                 if let Some(&i) = self.tree.node_index.get(&id) { self.paint.row_dy[i] += dy; }
             }
         }
+        // An exit can outlive its fold. Keep a row that slid under the top edge clipped
+        // after its height track is gone, or it flashes back at its original position.
+        for id in self.scene.exiting() {
+            if let Some(&i) = self.tree.node_index.get(id)
+                && self.paint.row_h[i] < 0.0 && self.tree.nodes[i].glide.is_some()
+                && self.tree.nodes[i].parent.is_some_and(|p| self.tree.nodes[p].folds_from_bottom)
+            {
+                self.paint.row_h[i] = 0.0;
+                self.paint.row_mask[i] = 0.0;
+            }
+        }
         for id in emptied {
             if let Some(g) = self.motion.grows.get_mut(&id) { g.forget_folded(); }
         }

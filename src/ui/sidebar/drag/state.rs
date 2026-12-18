@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use elaris_ui::Live;
+use elaris_ui::{Live, Tx};
 
 use super::geometry::{section_index, valid_rect};
 use super::types::{DragVisual, TabDropTarget};
@@ -15,7 +15,6 @@ use crate::tab::{FolderId, Tab, TabId, TabSection};
 use crate::ui::theme;
 
 pub(crate) struct TabDragState {
-    pub(super) horizontal: bool,
     pub(super) gesture: Option<Gesture>,
     pub(super) incoming: Option<(TabId, TabDropTarget)>,
     pub(super) outside: bool,
@@ -24,6 +23,7 @@ pub(crate) struct TabDragState {
     pub(super) tab_rects: HashMap<TabId, [f32; 4]>,
     group_rects: HashMap<TabId, [f32; 4]>,
     pub(super) folder_rects: HashMap<FolderId, [f32; 4]>,
+    pub(super) collapsed: Vec<FolderId>,
     /// Each section's folder outline, synced when a drag starts or enters the window.
     pub(super) outlines: [Vec<Line>; TabSection::ORDER.len()],
     /// Splits the favourites grid shows as one tile each.
@@ -41,7 +41,6 @@ pub(crate) struct TabDragState {
 impl Default for TabDragState {
     fn default() -> Self {
         Self {
-            horizontal: false,
             gesture: None,
             incoming: None,
             outside: false,
@@ -50,6 +49,7 @@ impl Default for TabDragState {
             tab_rects: HashMap::new(),
             group_rects: HashMap::new(),
             folder_rects: HashMap::new(),
+            collapsed: Vec::new(),
             outlines: Default::default(),
             favourite_splits: Vec::new(),
             section_rects: [None; TabSection::ORDER.len()],
@@ -86,6 +86,11 @@ pub(super) struct Dragging {
     pub(super) pressed: Pressed,
     pub(super) target: Option<TabDropTarget>,
     pub(super) valid: bool,
+    pub(super) header: Option<FolderId>,
+    pub(super) open_at: Option<f64>,
+    /// The slot the list shows. A drop into a folder that shows nothing inside, shut or empty,
+    /// keeps the last one, so the header stays under the pointer instead of sliding away.
+    pub(super) shown: Option<TabDropTarget>,
 }
 
 pub(super) struct Settling {
@@ -105,11 +110,6 @@ pub(super) struct Settling {
 impl TabDragState {
     pub(crate) fn set_viewport(&mut self, rect: [f32; 4]) {
         self.viewport = Some(rect);
-    }
-
-    pub(crate) fn set_horizontal_viewport(&mut self, rect: [f32; 4]) {
-        self.horizontal = true;
-        self.set_viewport(rect);
     }
 
     pub(crate) fn set_section_rect(&mut self, section: TabSection, rect: [f32; 4]) {
@@ -209,6 +209,48 @@ impl TabDragState {
         }
     }
 
+    pub(crate) fn set_collapsed_folders(&mut self, folders: &[Folder]) {
+        self.collapsed = folders
+            .iter()
+            .filter(|folder| folder.collapsed)
+            .map(|folder| folder.id)
+            .collect();
+    }
+
+    pub(crate) fn drop_header(&self) -> Option<FolderId> {
+        match &self.gesture {
+            Some(Gesture::Dragging(drag)) if !self.outside => drag.header,
+            _ => None,
+        }
+    }
+
+    pub(crate) fn folder_to_open(&mut self, now: f64, tx: &mut Tx) -> Option<FolderId> {
+        let folder = self
+            .drop_header()
+            .filter(|id| self.collapsed.contains(id))?;
+        let Some(Gesture::Dragging(drag)) = &mut self.gesture else {
+            return None;
+        };
+        let due = *drag
+            .open_at
+            .get_or_insert(now + super::super::hover::OPEN_DELAY);
+        if now < due {
+            tx.wake_at(due);
+            return None;
+        }
+        Some(folder)
+    }
+
+    /// The folder a drag over this window would drop into, from this window or another.
+    pub(crate) fn drop_folder(&self) -> Option<FolderId> {
+        match &self.gesture {
+            Some(Gesture::Dragging(dragging)) if dragging.valid && !self.outside => {
+                dragging.target.and_then(|target| target.folder)
+            }
+            _ => self.incoming.and_then(|(_, target)| target.folder),
+        }
+    }
+
     pub(crate) fn set_favourite_grid(&mut self, rect: [f32; 4]) {
         if rect.into_iter().all(f32::is_finite) && rect[2] > 0.0 && rect[3] >= 0.0 {
             self.favourite_grid = Some(rect);
@@ -301,10 +343,6 @@ impl TabDragState {
         self.scroll.clone()
     }
 
-    pub(crate) fn has_preview(&self) -> bool {
-        self.is_dragging() || self.incoming.is_some()
-    }
-
     /// Whether a tab is being dragged over this window, from this window or another.
     pub(crate) fn drag_over(&self) -> bool {
         self.is_dragging() || self.incoming_visual.is_some()
@@ -345,6 +383,9 @@ impl TabDragState {
 
     pub(crate) fn set_outside(&mut self, outside: bool) -> bool {
         let changed = self.outside != outside;
+        if outside && let Some(Gesture::Dragging(drag)) = &mut self.gesture {
+            drag.open_at = None;
+        }
         self.outside = outside;
         changed
     }

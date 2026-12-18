@@ -10,6 +10,7 @@ use elaris_ui::{El, GrowthSpec, Key, col, el, icon, row, text};
 use elaris_ui_kit::{Button, ButtonVariant, Dialog};
 
 use crate::app::{AppState, BookmarkEditorOrigin};
+use crate::shortcuts::Shortcut;
 use crate::ui::components::controls;
 use crate::ui::components::menu::{Menu, MenuItem};
 use crate::ui::icons;
@@ -112,12 +113,13 @@ pub(super) fn view(cx: &mut PageContext) -> PageLayout {
                 theme,
             )
         } else if query.is_empty() {
-            widgets::message(
-                &icons::STAR,
-                "No bookmarks here",
-                "Bookmark a page with the star in the address field, or press Command-D.",
-                theme,
-            )
+            let mut hint = String::from("Bookmark a page with the star in the address field");
+            if let Some(binding) = Shortcut::BookmarkPage.hint() {
+                hint.push_str(", or press ");
+                hint.push_str(&binding);
+            }
+            hint.push('.');
+            widgets::message(&icons::STAR, "No bookmarks here", &hint, theme)
         } else {
             widgets::message(
                 &icons::SEARCH,
@@ -243,7 +245,7 @@ fn folder_tree(bookmarks: &Bookmarks, open: BookmarkId, theme: &Theme) -> El {
             )
             .child(
                 text(folder.label().to_owned())
-                    .font(type_::BODY)
+                    .font(theme::row_type(selected))
                     .color(theme.text)
                     .single_line()
                     .truncate()
@@ -439,7 +441,12 @@ fn edit_dialog(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
         .open(true)
         .fit()
         .on_close(|state: &mut AppState| state.close_bookmark_editor())
-        .child(col().px(space::S3).pb(space::S3).child(body))
+        .child(
+            col()
+                .px(theme::DIALOG_INSET)
+                .pb(theme::DIALOG_INSET)
+                .child(body),
+        )
         .build(&kit, overlays);
     overlays.extend(body_layer);
 }

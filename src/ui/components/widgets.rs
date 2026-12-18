@@ -7,7 +7,7 @@
 
 use elaris_ui::tok::{space, type_};
 use elaris_ui::{
-    Align, El, GrowthSpec, Icon, Key, TextEdit, Tx, col, el, icon, row, text, text_input,
+    Align, Color, El, GrowthSpec, Icon, Key, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
 use elaris_ui_kit::Kit;
 
@@ -244,6 +244,10 @@ pub(crate) fn text_field(
             enter
         },
     );
+    field_frame(theme, field)
+}
+
+pub(crate) fn field_frame(theme: &Theme, field: El) -> El {
     row()
         .w_full()
         .min_w(0.0)
@@ -311,10 +315,47 @@ pub(crate) fn message(glyph: &'static Icon, title: &str, detail: &str, theme: &T
         )
 }
 
-/// Rune Kit's standard switch draws its checked track with the strong icon token; page
-/// switches use the accent instead.
+/// Standard switches normally reuse the page background for the thumb. Keep glass
+/// confined to the page and give the thumb the same visible inset in both states.
 pub(crate) fn switch_kit(kit: &Kit) -> Kit {
     let mut kit = kit.clone();
-    kit.c.std_icon_strong = kit.c.bg_accent;
+    let mut metrics = elaris_ui_kit::StandardSwitchMetrics::kit(&kit);
+    metrics.inset = 2.0;
+    metrics.thumb = metrics.track_height - 2.0 * metrics.inset;
+    kit.metrics.standard_switch = Some(metrics);
+
+    let c = &mut kit.c;
+    c.std_icon_invert = Color::WHITE;
+    c.std_icon_strong = c.bg_accent.alpha(1.0);
+    c.surface_base = c.border_hover.alpha(1.0);
+    c.border_weak = c.surface_base;
+    // The off thumb includes a one-point border outside its fill.
+    c.std_border = c.surface_base;
+    c.surface_hover = c.surface_base.mix(c.std_text.alpha(1.0), 0.1);
+    c.border_hover = c.surface_hover;
+    c.surface_disabled = c.surface_disabled.alpha(1.0);
+    c.border_disabled = c.surface_disabled;
     kit
+}
+
+#[test]
+fn switches_ignore_page_transparency() {
+    use elaris_core::appearance::AccentColor;
+
+    for dark in [false, true] {
+        let colors = |glass| {
+            let theme = theme::palette(dark, glass, 20, AccentColor::ALL[0]);
+            let c = switch_kit(&theme.kit(theme.settings_surface)).c;
+            [
+                c.std_icon_invert,
+                c.std_icon_strong,
+                c.surface_base,
+                c.surface_hover,
+                c.surface_disabled,
+            ]
+        };
+        let solid = colors(false);
+        assert_eq!(solid, colors(true));
+        assert!(solid.iter().all(|color| color.a == 1.0));
+    }
 }

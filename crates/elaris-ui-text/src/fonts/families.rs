@@ -164,6 +164,17 @@ impl TextSystem {
         true
     }
 
+    /// Sets this window's slots without changing other windows or the shared measurer.
+    #[doc(hidden)]
+    pub fn set_window_families(&mut self, sans: &str, mono: &str) -> bool {
+        self.window_families = true;
+        if self.families() == (sans, mono) {
+            return false;
+        }
+        self.apply_families(sans, mono);
+        true
+    }
+
     /// Updates this text system's slots without touching measurement state, for
     /// [`measure::with_text`]'s thread-local measurer.
     pub(crate) fn apply_families(&mut self, sans: &str, mono: &str) {
@@ -228,7 +239,9 @@ impl TextSystem {
             }
             self.chosen = chosen.epoch;
             let mut c = false;
-            if let Some((sans, mono)) = chosen.families.as_ref() {
+            if !self.window_families
+                && let Some((sans, mono)) = chosen.families.as_ref()
+            {
                 c |= self.set_families(sans, mono);
             }
             if let Some(emoji) = chosen.emoji.as_ref() {

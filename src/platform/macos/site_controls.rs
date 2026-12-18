@@ -163,7 +163,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 host.show(Shown {
                     popover: native(anchor, scheme),
                     size: site_permissions::size(&site, state.site_controls_page),
-                    settings: state.settings.clone(),
+                    settings: state.settings_in_view(),
                     site,
                     page: state.site_controls_page,
                     done: state.site_action_done.map(|(action, _)| action),
@@ -189,6 +189,7 @@ impl Host {
             self.handle.resize(next.size);
         }
         self.handle.update(move |popover, tx| {
+            AppState::apply_interface_font(tx, &next.settings.font);
             popover.settings = next.settings;
             popover.site = Some(next.site);
             popover.page = next.page;

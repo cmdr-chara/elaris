@@ -94,7 +94,7 @@ fn download(record: Record) -> Option<Download> {
     download.bytes_downloaded = record.bytes_downloaded;
     download.total_bytes = record.total_bytes;
     download.error = record.error;
-    download.started_at = UNIX_EPOCH + Duration::from_secs(record.started_at);
+    download.started_at = UNIX_EPOCH.checked_add(Duration::from_secs(record.started_at))?;
     Some(download)
 }
 
@@ -141,6 +141,21 @@ mod tests {
             loaded[0].id, downloads[0].id,
             "restored records get fresh ids"
         );
+    }
+
+    #[test]
+    fn an_out_of_range_timestamp_does_not_hide_other_downloads() {
+        let valid = finished(Status::Completed, false);
+        let mut invalid = record(&valid).unwrap();
+        invalid.started_at = u64::MAX;
+        let records = [invalid, record(&valid).unwrap()];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("downloads.json");
+        std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
+
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].started_at, valid.started_at);
     }
 
     #[test]

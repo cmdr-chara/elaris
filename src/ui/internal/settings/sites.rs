@@ -8,7 +8,7 @@ use elaris_ui::tok::type_;
 use elaris_ui_kit::{Button, ButtonVariant, SegmentedControl};
 
 use crate::app::AppState;
-use crate::ui::components::widgets::{setting_with, text_field};
+use crate::ui::components::widgets::setting_with;
 use crate::ui::internal::PageContext;
 use elaris_core::permissions::AutoplayPolicy;
 
@@ -101,14 +101,13 @@ fn saved(cx: &mut PageContext) -> El {
             ],
         );
     }
-    let filter = text_field(
-        cx.theme,
+    let filter = super::row::filter(
+        cx,
         &cx.state.site_filter,
         "site-filter",
         "Filter saved sites",
-        "Filter sites",
         |state| &mut state.site_filter,
-        |_, _| {},
+        |state, _| state.site_filter.clear(),
     );
     let query = cx.state.site_filter.text.trim().to_lowercase();
     let all = cx.state.site_exceptions();

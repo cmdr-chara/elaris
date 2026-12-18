@@ -179,18 +179,55 @@ _WINDOWS_ENGINE = (
 )
 
 
+LINUX_PACKAGES = {
+    "apt-get": DEBIAN_PACKAGES,
+    "dnf": FEDORA_PACKAGES,
+    "pacman": ARCH_PACKAGES,
+    "zypper": OPENSUSE_PACKAGES,
+}
+
+
+def linux_package_manager() -> str:
+    manager = _linux_package_manager()
+    if not manager:
+        raise SystemExit(
+            "elaris: no supported Linux package manager found (apt, dnf, pacman, or zypper); "
+            "see SETUP.md for manual setup or Docker"
+        )
+    return manager
+
+
 def install_ui_system_dependencies() -> None:
-    """Install only what a UI-only build needs, leaving Ladybird and its package sources alone."""
+    """Skip package manager and sudo on repeat runs when the UI prerequisites already work."""
     if platform.system() in {"Darwin", "Windows"}:
         return  # Git and the Apple or Visual Studio command-line tools are bootstrapping prerequisites.
     if platform.system() != "Linux":
         raise SystemExit("elaris: UI setup is supported on macOS, Linux and Windows; see SETUP.md")
-    manager = _linux_package_manager()
-    if manager is None:
-        raise SystemExit(
-            "elaris: no supported Linux package manager found; see SETUP.md or use ./elaris desktop"
-        )
+    if linux_ui_ready():
+        return
+    manager = linux_package_manager()
     _install_linux_packages(_privileged_prefix(), manager, UI_LINUX_PACKAGES[manager])
+
+
+def linux_ui_ready() -> bool:
+    """Probe before prompting for sudo. The Rust bootstrap may need curl."""
+    if not command_path("c++") or not (command_path("curl") or command_path("rustup")):
+        return False
+    try:
+        _verify_linux_ui()
+    except SystemExit:
+        return False
+    return True
+
+
+def _verify_linux_ui() -> None:
+    require("git", "cc", "pkg-config")
+    missing = [
+        library for library in ("xkbcommon", "wayland-client")
+        if subprocess.run(["pkg-config", "--exists", library], capture_output=True, check=False).returncode
+    ]
+    if missing:
+        raise SystemExit(f"elaris: pkg-config cannot find {', '.join(missing)}; check PKG_CONFIG_PATH")
 
 
 def verify_ui_system_dependencies() -> None:
@@ -202,8 +239,7 @@ def verify_ui_system_dependencies() -> None:
         if sdk.returncode or not sdk.stdout.strip():
             raise SystemExit("elaris: install/select the Apple command-line tools with xcode-select --install")
     elif system == "Linux":
-        require("git", "cc", "pkg-config")
-        run("pkg-config", "--exists", "--print-errors", "xkbcommon", "wayland-client")
+        _verify_linux_ui()
     elif system == "Windows":
         require("git")
         _verify_msvc()
@@ -249,21 +285,9 @@ def install_system_dependencies() -> None:
     if system != "Linux":
         raise SystemExit(f"elaris: automatic setup is not supported on {system}; see SETUP.md")
 
-    package_manager = _linux_package_manager()
-    if package_manager is None:
-        raise SystemExit(
-            "elaris: no supported Linux package manager found (apt, dnf, pacman, or zypper); "
-            "install the prerequisites from SETUP.md and rerun ./elaris setup --skip-system-deps"
-        )
-
-    packages_by_manager = {
-        "apt-get": DEBIAN_PACKAGES,
-        "dnf": FEDORA_PACKAGES,
-        "pacman": ARCH_PACKAGES,
-        "zypper": OPENSUSE_PACKAGES,
-    }
+    package_manager = linux_package_manager()
     privileged = _privileged_prefix()
-    packages = packages_by_manager[package_manager]
+    packages = LINUX_PACKAGES[package_manager]
     if package_manager == "apt-get":
         _install_apt_dependencies(privileged, packages)
     else:

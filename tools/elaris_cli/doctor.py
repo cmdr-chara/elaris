@@ -1,6 +1,7 @@
 """`./elaris doctor`: report what this machine is missing for UI-only or full-browser development."""
 
 import argparse
+import platform
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,8 @@ def attempt(name: str, check: Callable[[], Optional[str]], fix: str, *, required
     """Run a check that reports trouble by raising SystemExit, as the setup verifiers do."""
     try:
         return Finding(name, "ok", check() or "")
+    except (OSError, subprocess.CalledProcessError) as error:
+        return Finding(name, "fail" if required else "warn", str(error), fix)
     except SystemExit as error:
         reason = error.code.removeprefix("elaris: ") if isinstance(error.code, str) else "check failed"
         return Finding(name, "fail" if required else "warn", reason, fix)
@@ -49,20 +52,25 @@ def _pinned_toolchain() -> Optional[str]:
     channel = dependencies.pinned_rust_channel()
     if not command_path("rustup"):
         raise SystemExit("rustup is not installed")
-    listed = subprocess.run(["rustup", "toolchain", "list"], capture_output=True, text=True, check=False).stdout
-    if channel and not any(line.startswith(channel) for line in listed.splitlines()):
+    listed = subprocess.run(["rustup", "toolchain", "list"], capture_output=True, text=True, check=True).stdout
+    names = [line.split()[0] for line in listed.splitlines() if line.split()]
+    if channel and not any(name == channel or name.startswith(f"{channel}-") for name in names):
         raise SystemExit(f"Rust {channel} (rust-toolchain.toml) is not installed")
+    if not command_path("cargo"):
+        raise SystemExit("Cargo is missing from PATH")
     return channel
 
 
 def _submodule() -> Optional[str]:
     if not (ENGINE / ".git").exists():
         raise SystemExit("vendor/ladybird is not checked out")
-    state = subprocess.run(
+    result = subprocess.run(
         ["git", "submodule", "status", "vendor/ladybird"], cwd=ROOT, capture_output=True, text=True, check=False
-    ).stdout[:1]
-    if state == "+":
+    )
+    if result.stdout.startswith("+"):
         raise SystemExit("vendor/ladybird is not at the pinned revision")
+    if result.returncode or not result.stdout.startswith(" "):
+        raise SystemExit("could not verify vendor/ladybird; check git submodule status")
     return "at the pinned revision"
 
 
@@ -87,18 +95,25 @@ def _incremental_caches() -> Optional[str]:
 
 
 def findings(*, ui_only: bool) -> list:
+    setup = "./elaris setup --ui" if ui_only else "./elaris setup"
+    apple = platform.system() == "Darwin"
     results = [
         attempt("git", _present("git"), "install Git"),
-        attempt("rustup", _present("rustup"), "run ./elaris setup --ui"),
-        attempt("pinned Rust toolchain", _pinned_toolchain, "run ./elaris setup --ui"),
-        attempt("UI system libraries", dependencies.verify_ui_system_dependencies, "run ./elaris setup --ui"),
+        attempt("pinned Rust toolchain", _pinned_toolchain, f"run {setup}"),
+        attempt(
+            "UI system libraries", dependencies.verify_ui_system_dependencies,
+            "run xcode-select --install" if apple else f"run {setup}",
+        ),
         attempt("disk space", _disk, "free some space or run ./elaris clean", required=False),
         attempt("build caches", _incremental_caches, "run ./elaris clean --stale --days 1", required=False),
     ]
     if not ui_only:
         results += [
             attempt("Ladybird checkout", _submodule, "run git submodule update --init --recursive"),
-            attempt("engine system dependencies", dependencies.verify_system_dependencies, "run ./elaris setup"),
+            attempt(
+                "engine system dependencies", dependencies.verify_system_dependencies,
+                "select Xcode 26+, install Homebrew, then run ./elaris setup" if apple else "run ./elaris setup",
+            ),
             attempt("engine build", _engine_build, "run ./elaris build --ladybird", required=False),
         ]
     results += [
@@ -118,8 +133,10 @@ def doctor(args: argparse.Namespace) -> None:
             print(f"       {ui.paint('fix: ' + finding.fix, 'accent')}")
     failed = [f for f in results if f.status == "fail"]
     if failed:
-        raise SystemExit(f"{len(failed)} required item(s) missing. Fix them, then run ./elaris doctor again")
+        command = "./elaris doctor --ui" if args.ui else "./elaris doctor"
+        raise SystemExit(f"{len(failed)} required item(s) missing. Fix them, then run {command} again")
     ui.success("Ready to build")
+    ui.next_steps([("./elaris run --ui" if args.ui else "./elaris run", "Build if needed, then launch")])
 
 
 def register_commands(commands) -> None:

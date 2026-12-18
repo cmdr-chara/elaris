@@ -19,6 +19,12 @@ pub(in crate::ui) fn drag_overlay(
     reduced_motion: bool,
 ) {
     let active = state.browser.active_tab().map(Tab::id);
+    // A full-width card can cover the entire highlighted header.
+    let card_opacity = if state.tab_drag.drop_header().is_some() {
+        0.35
+    } else {
+        1.0
+    };
     let show_inline = {
         #[cfg(elaris_ui = "macos")]
         let show = !crate::platform::macos::drag_overlay::shown();
@@ -43,15 +49,22 @@ pub(in crate::ui) fn drag_overlay(
             .dragged_folder()
             .and_then(|folder| state.browser.folder(folder))
     {
-        overlays.push(single_drag_visual(
-            &folder.name,
-            icon(&icons::FOLDER, theme::ICON).color(theme.text_muted),
-            false,
-            visual,
-            theme,
-            reduced_motion,
-            DragPresentation::Local { settling: false },
-        ));
+        overlays.push(
+            single_drag_visual(
+                &folder.name,
+                icon(
+                    folder.icon.map_or(&icons::FOLDER, icons::folder_icon),
+                    theme::ICON,
+                )
+                .color(theme.folder_ink(folder.color)),
+                false,
+                visual,
+                theme,
+                reduced_motion,
+                DragPresentation::Local { settling: false },
+            )
+            .opacity(card_opacity),
+        );
     } else if show_inline
         && !crate::app::cross_window_drag::shows_elsewhere(state.window_id)
         && let Some(visual) = state.tab_drag.visual()
@@ -83,15 +96,10 @@ pub(in crate::ui) fn drag_overlay(
                 DragPresentation::Incoming,
             ));
         } else {
-            overlays.push(tab_drag_visual(
-                state,
-                tab,
-                &members,
-                active,
-                visual,
-                theme,
-                reduced_motion,
-            ));
+            overlays.push(
+                tab_drag_visual(state, tab, &members, active, visual, theme, reduced_motion)
+                    .opacity(card_opacity),
+            );
         }
     }
 }
@@ -203,9 +211,7 @@ fn split_drag_visual(
         .gap(2.0)
         .px(3.0)
         .center_y()
-        .radius(if visual.horizontal {
-            theme::HORIZONTAL_TAB_RADIUS
-        } else if favourite {
+        .radius(if favourite {
             theme::FAVOURITE_TILE_RADIUS
         } else {
             theme::ROW_RADIUS
@@ -225,9 +231,7 @@ fn split_drag_visual(
             .h(visual.to_size[1] - 6.0)
             .grow(1.0)
             .center_y()
-            .radius(if visual.horizontal {
-                theme::HORIZONTAL_TAB_RADIUS
-            } else if favourite {
+            .radius(if favourite {
                 theme::SPLIT_TILE_PANE_RADIUS
             } else {
                 theme::ROW_RADIUS - 3.0
@@ -310,9 +314,7 @@ fn single_drag_visual(
         })
         .gap(if favourite { 0.0 } else { theme::ROW_GAP })
         .center_y()
-        .radius(if visual.horizontal {
-            theme::HORIZONTAL_TAB_RADIUS
-        } else if favourite {
+        .radius(if favourite {
             theme::FAVOURITE_TILE_RADIUS
         } else {
             theme::ROW_RADIUS

@@ -7,10 +7,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::{folders, input_routing, peek, split};
+use super::{folders, input_routing, peek, spaces::SpaceMemory, split};
 use crate::engine::Engine;
 use crate::tab::{Tab, TabId};
 use elaris_core::downloads::DownloadList;
+use elaris_session::spaces::{SpaceId, Spaces};
 
 /// What one poll found.
 #[derive(Default)]
@@ -50,6 +51,7 @@ pub(crate) struct Polled {
     pub(crate) content_blocker_rules_errors: Vec<String>,
     /// Links opened in new tabs without switching to them.
     pub(crate) background_tabs: Vec<TabId>,
+    pub(crate) activate: Option<TabId>,
     /// Popups pages opened, as (opener, request, activate), for the app to give a window.
     pub(crate) popups: Vec<(TabId, u64, bool)>,
     /// What pages loaded in hidden views reported.
@@ -62,6 +64,8 @@ pub(crate) struct Polled {
     pub(crate) processes: Option<(TabId, Result<Vec<elaris_core::processes::Process>, String>)>,
     /// Why a process the Task Manager in this tab asked to end could not be ended.
     pub(crate) processes_error: Option<(TabId, String)>,
+    /// The installed extensions, for the extensions page in this tab.
+    pub(crate) extensions: Vec<(TabId, Result<elaris::ladybird::ExtensionList, String>)>,
     /// Pages whose process crashed or ran out of memory in this poll.
     pub(crate) crashed: Vec<(TabId, elaris::engine_api::Crash)>,
     /// The engine failed and was started again, so this window's tabs open again.
@@ -97,9 +101,16 @@ pub(crate) struct Browser {
     pub(super) folders: Vec<folders::Folder>,
     /// The pinned and regular sections' root entries; see [`folders`].
     pub(super) folder_roots: [Vec<folders::Node>; 2],
-    /// The split on screen right after Add Pane, and its rows before, so cancelling the picker
-    /// puts back an even grid that Add Pane Below made explicit.
-    pub(crate) added_pane: Option<(split::Split, Option<[u8; split::MAX_PANES]>)>,
+    /// The window's spaces. Private windows keep only the default one.
+    pub(super) spaces: Spaces,
+    /// The space on screen. `folder_roots` and the sidebar's tabs are this space's.
+    pub(super) active_space: SpaceId,
+    /// The roots of every other space, which swap with `folder_roots` when one comes on screen.
+    pub(super) parked_roots: std::collections::HashMap<SpaceId, [Vec<folders::Node>; 2]>,
+    /// What each space remembers while another is on screen.
+    pub(super) space_memory: std::collections::HashMap<SpaceId, SpaceMemory>,
+    /// Splits after and before Add Pane, so cancellation restores the original layout.
+    pub(crate) added_pane: Option<(split::Split, split::Split)>,
     pub(crate) split_view_limit: usize,
     /// The window's current page shape and chrome can cover the edges of a hosted surface.
     pub(super) hosted_pages_allowed: bool,
@@ -166,6 +177,10 @@ impl Default for Browser {
             parked_splits: Vec::new(),
             folders: Vec::new(),
             folder_roots: Default::default(),
+            spaces: Spaces::default(),
+            active_space: SpaceId::FIRST,
+            parked_roots: Default::default(),
+            space_memory: Default::default(),
             added_pane: None,
             split_view_limit: 2,
             hosted_pages_allowed: cfg!(target_os = "macos"),

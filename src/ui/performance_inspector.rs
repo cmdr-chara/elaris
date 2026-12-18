@@ -336,8 +336,11 @@ pub(crate) fn toggle_gpu_diagnostics(state: &mut State) {
     }
 }
 
-fn resume_display_updates(state: &mut State, tx: &mut Tx) {
-    state.display_updates_paused = false;
+fn toggle_display_updates(state: &mut State, tx: &mut Tx) {
+    state.display_updates_paused = !state.display_updates_paused;
+    if state.display_updates_paused {
+        return;
+    }
     state.next_refresh_at = 0.0;
     state.refresh_from_registry();
     tx.wake_after(Duration::ZERO);
@@ -402,5 +405,52 @@ mod tests {
             assert_eq!(model::frame_graph(&state, metric).scale_ms, None);
         }
         assert_eq!(model::statistics(&state, Metric::TotalCpu), None);
+    }
+
+    #[test]
+    fn inspector_sections_and_display_controls_follow_user_input() {
+        use elaris_ui::{Env, Runtime};
+
+        fn press(ui: &mut Runtime<State>, label: &str) {
+            let [x, y, w, h] = ui
+                .elements()
+                .into_iter()
+                .find(|el| !el.exiting && el.text.as_deref() == Some(label))
+                .unwrap_or_else(|| panic!("missing button: {label}"))
+                .rect;
+            let (x, y) = (x + w / 2.0, y + h / 2.0);
+            ui.pointer_move(x, y);
+            ui.pointer_down(x, y);
+            ui.pointer_up(x, y);
+            ui.frame(0.016);
+        }
+
+        let mut state = State::default();
+        state.refresh_from_sources(vec![source(1)]);
+        let mut ui = Runtime::new(state, view, (1040., 720.), Env::default());
+        ui.set_system_reduced_motion(true);
+        ui.frame(0.016);
+
+        press(&mut ui, "Pause display");
+        assert!(!ui.state.can_refresh());
+        for (tab, content) in [
+            ("Animations", "Animation sources · retained frames"),
+            ("Invalidation", "Request causes · retained frames"),
+            ("Resources", "Recorder frame-history storage"),
+            ("Overview", "Presentation classifications"),
+            ("Frames", "No frames in this capture"),
+        ] {
+            press(&mut ui, tab);
+            assert!(
+                ui.elements()
+                    .iter()
+                    .any(|el| !el.exiting && el.text.as_deref() == Some(content)),
+                "missing {content} in {tab}"
+            );
+        }
+        press(&mut ui, "GPU pass");
+        assert_eq!(ui.state.graph_metric, GraphMetric::GpuRenderPass);
+        press(&mut ui, "Resume display");
+        assert!(ui.state.can_refresh());
     }
 }

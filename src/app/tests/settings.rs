@@ -3,7 +3,7 @@
 use super::*;
 use crate::omnibox;
 use elaris_core::address::SearchEngine;
-use elaris_core::settings::{ContentBlockList, DownloadDirectory};
+use elaris_core::settings::{BrowsingDataKind, ContentBlockList, DownloadDirectory};
 use elaris_ui::Mods;
 use std::collections::BTreeSet;
 
@@ -110,16 +110,17 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
     // Choosing an item moves the selected-category indicator immediately.
     runtime.pointer_down(x, y);
     runtime.frame(0.016);
-    assert!(runtime.state.settings_nav_ripple.is_some());
-    let ripple_started = runtime.state.settings_nav_ripple.as_ref().unwrap().started;
-    let initial_scale = runtime.state.settings_nav_ripple.as_ref().unwrap().scale;
+    assert_eq!(runtime.state.press_ripples.len(), 1);
+    let ripple_started = runtime.state.press_ripples[0].started;
+    let initial_scale = runtime.state.press_ripples[0].scale;
     runtime.update(|state, tx| {
-        state.advance_settings_nav_ripple(
-            ripple_started + crate::ui::theme::SETTINGS_NAV_RIPPLE_FADE_START_SECONDS + 0.1,
+        crate::ui::press_ripple::advance(
+            state,
+            ripple_started + crate::ui::theme::PRESS_RIPPLE_FADE_START_SECONDS + 0.1,
             tx,
         );
     });
-    let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
+    let ripple = &runtime.state.press_ripples[0];
     assert!(ripple.scale > initial_scale, "ripple radius expands");
     assert!(ripple.opacity < 1.0, "ripple fades as it expands");
     assert_eq!(
@@ -141,8 +142,13 @@ fn settings_navigation_hover_stays_in_place_while_selection_is_instant() {
         rect(&runtime, "settings-advanced-nav-title").unwrap(),
         setup_title
     );
-    let ripple = runtime.state.settings_nav_ripple.as_ref().unwrap();
-    let ripple_key = format!("settings-nav-ripple-{}", ripple.id);
+    let ripple = runtime
+        .state
+        .press_ripples
+        .iter()
+        .find(|ripple| ripple.key == "settings-advanced")
+        .unwrap();
+    let ripple_key = format!("press-ripple-{}", ripple.id);
     let ripple_rect = rect(&runtime, &ripple_key).unwrap();
     let far_x = ripple.x.max(setup[2] - ripple.x);
     let far_y = ripple.y.max(setup[3] - ripple.y);
@@ -512,6 +518,44 @@ fn the_interface_font_is_applied_once_per_change() {
 }
 
 #[test]
+fn a_second_window_keeps_each_profiles_interface_font() {
+    let new_window = || {
+        elaris_ui::Runtime::new(
+            AppState::new(Some("example.com")),
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::new(false, 1.0),
+        )
+    };
+    let mut first = new_window();
+    first.update(|state, tx| {
+        state.settings.font = "IBM Plex Sans".to_owned();
+        state.sync_font(tx);
+    });
+    first.frame(0.0);
+
+    let mut second = new_window();
+    second.update(|state, tx| {
+        state.settings.font = "Inter".to_owned();
+        state.sync_font(tx);
+    });
+    second.frame(0.0);
+    first.frame(0.0);
+
+    assert_eq!(first.font_families(), ("IBM Plex Sans, Inter", "Inter"));
+    assert_eq!(second.font_families(), ("Inter", "Inter"));
+
+    second.update(|state, tx| {
+        state.settings.font = "IBM Plex Mono".to_owned();
+        state.sync_font(tx);
+    });
+    second.frame(0.0);
+    first.frame(0.0);
+    assert_eq!(second.font_families(), ("IBM Plex Mono, Inter", "Inter"));
+    assert_eq!(first.font_families(), ("IBM Plex Sans, Inter", "Inter"));
+}
+
+#[test]
 fn the_font_picker_lists_the_current_font_then_matching_families() {
     let mut state = AppState::new(Some("example.com"));
     state.settings.font = "Geist".to_owned();
@@ -534,58 +578,6 @@ fn the_font_picker_can_browse_past_eighty_families() {
     let choices = state.font_choices();
     assert_eq!(choices.len(), 101);
     assert_eq!(choices.last().map(String::as_str), Some("Family 099"));
-}
-
-#[test]
-fn a_settings_preview_folds_shut_and_open_under_its_heading() {
-    let mut state = AppState::new(Some("elaris://settings"));
-    state.show_settings_category("settings-layout");
-    let mut runtime = elaris_ui::Runtime::new(
-        state,
-        crate::ui::view,
-        (1280.0, 2400.0),
-        elaris_ui::Env::new(false, 1.0),
-    );
-    runtime.frame(0.0);
-    runtime.frame(1.0);
-    let drawn = |runtime: &elaris_ui::Runtime<AppState>, key: &str| {
-        runtime.presented(key).map(|(rect, _)| rect)
-    };
-    let toggle = |runtime: &mut elaris_ui::Runtime<AppState>| {
-        let [x, y, w, h] = drawn(runtime, "settings-preview-toggle-Sidebar").expect("toggle");
-        runtime.pointer_down(x + w / 2.0, y + h / 2.0);
-        runtime.pointer_up(x + w / 2.0, y + h / 2.0);
-    };
-    let [_, top, _, open_height] =
-        drawn(&runtime, "settings-preview-Sidebar").expect("preview starts open");
-
-    toggle(&mut runtime);
-    runtime.frame(1.0);
-    runtime.frame(1.0);
-    assert!(runtime.state.sidebar_preview_shut);
-    assert!(drawn(&runtime, "settings-preview-Sidebar").is_none());
-    assert_eq!(
-        drawn(&runtime, "settings-rows-Sidebar").expect("rows")[1],
-        top
-    );
-
-    // Opening, the preview grows from under the heading and the rows ride its bottom edge.
-    toggle(&mut runtime);
-    let mut grew = false;
-    for _ in 0..20 {
-        runtime.frame(1.0 / 60.0);
-        let preview = drawn(&runtime, "settings-preview-Sidebar").expect("preview");
-        let rows = drawn(&runtime, "settings-rows-Sidebar").expect("rows");
-        assert_eq!(preview[1], top);
-        assert!((rows[1] - (preview[1] + preview[3])).abs() < 0.01);
-        grew |= preview[3] > 0.5 && preview[3] < open_height - 0.5;
-    }
-    assert!(grew, "the preview snapped open instead of growing");
-    assert!(!runtime.state.sidebar_preview_shut);
-    runtime.frame(1.0);
-    runtime.frame(1.0);
-    let preview = drawn(&runtime, "settings-preview-Sidebar").expect("preview");
-    assert!((preview[3] - open_height).abs() < 0.01);
 }
 
 #[cfg(elaris_ui = "linux")]
@@ -630,4 +622,31 @@ fn escape_closes_the_active_settings_dropdown_once() {
     assert!(crate::ui::components::menu::escape(&mut state));
     assert_eq!(state.open_dropdown, None);
     assert!(!crate::ui::components::menu::escape(&mut state));
+}
+
+#[test]
+fn clear_data_shows_each_option_label_once() {
+    let mut state = AppState::new(Some("elaris://history"));
+    state.open_clear_data();
+    let mut runtime = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (1280.0, 800.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    runtime.frame(0.0);
+    let elements = runtime.elements();
+    for kind in [
+        BrowsingDataKind::History,
+        BrowsingDataKind::SiteData,
+        BrowsingDataKind::Cache,
+        BrowsingDataKind::DownloadHistory,
+    ] {
+        let label = kind.label();
+        let shown = elements
+            .iter()
+            .filter(|element| !element.exiting && element.text.as_deref() == Some(label))
+            .count();
+        assert_eq!(shown, 1, "{label}");
+    }
 }

@@ -139,6 +139,8 @@ fn an_abandoned_creation_is_removed_but_one_in_progress_is_not() {
             name: "Half".into(),
             state: ProfileState::Creating,
             owner: Some(owner),
+            color: None,
+            icon: None,
         });
         fs::create_dir_all(
             registry
@@ -293,6 +295,8 @@ fn crash_recovery_preserves_a_root_with_an_unrelated_marker() {
         name: "Interrupted".into(),
         state: ProfileState::Creating,
         owner: Some([8; 16]),
+        color: None,
+        icon: None,
     });
     document.next_id = 3;
     registry.save(&document).unwrap();
@@ -370,4 +374,68 @@ fn a_lease_held_through_a_failed_deletion_cannot_open_native_storage() {
     );
     drop(lease);
     registry.delete(id).unwrap();
+}
+
+#[test]
+fn appearance_changes_neither_identity_nor_storage_and_survives_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = registry(dir.path());
+    let work = first.create("Work").unwrap();
+    let home = first.create("Home").unwrap();
+    let paths = first.paths(work);
+    first
+        .set_appearance(work, Some("blue"), Some("briefcase"))
+        .unwrap();
+
+    let reopened = registry(dir.path());
+    let info = reopened.get(work).unwrap();
+    assert_eq!(
+        (info.color.as_deref(), info.icon.as_deref()),
+        (Some("blue"), Some("briefcase"))
+    );
+    assert_eq!(info.id, work);
+    assert_eq!(
+        reopened.paths(work),
+        paths,
+        "customising never moves storage"
+    );
+    // Another profile is never recoloured, and the default keeps its own.
+    let other = reopened.get(home).unwrap();
+    assert_eq!((other.color, other.icon), (None, None));
+    assert_eq!(reopened.get(ProfileId::DEFAULT).unwrap().color, None);
+
+    reopened.set_appearance(work, None, None).unwrap();
+    assert_eq!(reopened.get(work).unwrap().color, None);
+}
+
+#[test]
+fn appearance_tokens_are_short_ascii_and_never_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let id = registry.create("Work").unwrap();
+    for bad in ["", "../etc", "Blue", "a b", "<b>", &"x".repeat(25)] {
+        assert!(
+            registry.set_appearance(id, Some(bad), None).is_err(),
+            "{bad:?}"
+        );
+        assert!(
+            registry.set_appearance(id, None, Some(bad)).is_err(),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        registry.get(id).unwrap().color,
+        None,
+        "a refused change leaves it as it was"
+    );
+}
+
+#[test]
+fn a_registry_written_before_appearance_existed_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = r#"{"version":1,"next_id":3,"profiles":[{"id":1,"name":"Default","state":"active"},{"id":2,"name":"Old","state":"active","owner":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]}]}"#;
+    let registry = damaged(dir.path(), old).unwrap();
+    let listed = registry.list().unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|p| p.color.is_none() && p.icon.is_none()));
 }

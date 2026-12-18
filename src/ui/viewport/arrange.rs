@@ -306,7 +306,7 @@ fn menu(state: &AppState, id: TabId, side: usize, split: &Split, trigger: El) ->
         .item(
             MenuItem::new("Even Out Panes")
                 .icon(&icons::SPLIT_VIEW)
-                .disabled(split.ratio == 0.5)
+                .disabled(split.is_even())
                 .on_select_tx(move |state: &mut AppState, tx| {
                     state.pane_menu = None;
                     state.browser.even_split();

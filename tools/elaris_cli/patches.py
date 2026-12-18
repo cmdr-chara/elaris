@@ -144,7 +144,7 @@ def patches_refresh(_args: argparse.Namespace) -> None:
 
 
 def register_commands(commands) -> None:
-    patches = commands.add_parser("patches", help="Ladybird patch commands")
+    patches = commands.add_parser("patches", help="Check or refresh Elaris patches to Ladybird")
     subcommands = patches.add_subparsers(dest="patches_command", required=True)
     check = subcommands.add_parser("check", help="Check that every patch applies to a Ladybird revision")
     target = check.add_mutually_exclusive_group()

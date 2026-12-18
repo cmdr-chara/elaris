@@ -48,6 +48,7 @@ pub(crate) fn start_workers(state: &mut AppState, waker: elaris_ui::Waker) {
     }
     state.images = elaris_ui::ImageCache::new(waker.clone());
     state.filter_file_import.set_waker(waker.clone());
+    state.feedback.set_waker(waker.clone());
     state.custom_filter_validation.set_waker(waker.clone());
     // Rune's real-time replays call both the headless setup and the native ready hook.
     if std::mem::replace(&mut state.workers_started, true) {
@@ -145,6 +146,16 @@ pub(crate) fn submit_omnibox(state: &mut AppState, tx: &mut Tx) {
 /// The sidebar launcher edits the current address.
 pub(crate) fn open_from_launcher(state: &mut AppState, tx: &mut Tx) {
     state.open_omnibox(omnibox::Mode::Current);
+    state.omnibox.from_compact_launcher = state.compact_toolbar();
+    tx.focus("omnibox-input", false);
+}
+
+/// Opens the new-tab omnibox over the current page without creating a tab yet.
+pub(crate) fn open_new_tab_omnibox(state: &mut AppState, tx: &mut Tx) {
+    if state.mini {
+        return;
+    }
+    state.open_omnibox(omnibox::Mode::New);
     tx.focus("omnibox-input", false);
 }
 
@@ -303,6 +314,7 @@ pub(crate) fn on_window_focus(state: &mut AppState, focused: bool, tx: &mut Tx) 
     state.browser.set_window_focus(focused);
     state.poll_idle(tx);
     if !focused {
+        state.spaces_ui.cancel_swipe();
         crate::ui::dismiss_tab_preview(state);
         crate::ui::tab_switcher::finish(state, None, tx);
     }
@@ -376,7 +388,6 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
     #[cfg(target_os = "macos")]
     crate::platform::macos::drag_overlay::hide(state.window_id);
     super::detach::closing(state);
-    let others_remain = super::session_window_count() > 1;
     super::cross_window_drag::clear(state.window_id);
     state.closing_tab_transfer();
     #[cfg(all(target_os = "linux", feature = "linux-updates"))]
@@ -401,7 +412,7 @@ pub(crate) fn window_closed(state: &mut AppState, _: &mut Tx) {
         && !state.browser.private
         && let Some(storage) = &state.storage
     {
-        if others_remain {
+        if state.profile_has_windows(state.window_profile()) {
             super::remove_window_session(&state.shared, state.window_id, storage);
         } else {
             super::save_closed_final_session(&state.shared, state.window_id, storage);

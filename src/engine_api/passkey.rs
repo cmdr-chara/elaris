@@ -151,7 +151,7 @@ pub struct QrCode {
 
 impl QrCode {
     pub(crate) fn is_square(&self) -> bool {
-        self.modules.len() == self.size * self.size
+        self.size.checked_mul(self.size) == Some(self.modules.len())
             && self
                 .modules
                 .bytes()

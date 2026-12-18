@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Linux window frame and titlebar: who draws the frame, and when the toolbar is revealed.
+//! Shared Linux and Windows frame and titlebar: who draws the frame, and when the toolbar is revealed.
 
 #[cfg(elaris_ui = "linux")]
 #[cfg(not(test))]
@@ -8,7 +8,7 @@ use crate::storage;
 #[cfg(elaris_ui = "linux")]
 use elaris_core::settings::WindowDecorations;
 
-/// How the Linux toolbar stays visible while browsing.
+/// How the toolbar stays visible while browsing.
 #[cfg(elaris_ui = "linux")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LinuxTitlebarMode {
@@ -26,6 +26,9 @@ impl LinuxTitlebarMode {
         if LinuxDecorations::current() == LinuxDecorations::System {
             return Self::Always;
         }
+        if cfg!(target_os = "windows") {
+            return Self::Hover;
+        }
         match std::env::var("ELARIS_LINUX_TITLEBAR") {
             Ok(mode) if mode.eq_ignore_ascii_case("always") => Self::Always,
             _ => Self::Hover,
@@ -33,13 +36,13 @@ impl LinuxTitlebarMode {
     }
 }
 
-/// Who draws the Linux window frame and its controls.
+/// Who draws the window frame and its controls.
 #[cfg(elaris_ui = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LinuxDecorations {
     /// The compositor's frame, or none at all on tiling window managers.
     System,
-    /// A borderless window with Elaris's own controls.
+    /// Elaris draws the title bar and window controls.
     Elaris,
 }
 
@@ -82,22 +85,23 @@ impl LinuxDecorations {
     pub(crate) fn current() -> Self {
         static MODE: std::sync::OnceLock<LinuxDecorations> = std::sync::OnceLock::new();
         *MODE.get_or_init(|| {
-            let var = |name| std::env::var(name).ok();
-            Self::resolve(
-                Self::override_setting().unwrap_or_else(saved_window_decorations),
-                var("XDG_CURRENT_DESKTOP").as_deref(),
-                var("XDG_SESSION_DESKTOP").as_deref(),
-            )
+            Self::for_setting(Self::override_setting().unwrap_or_else(saved_window_decorations))
         })
     }
 
     /// The `ELARIS_LINUX_DECORATIONS` choice, which wins over the saved setting.
     pub(crate) fn override_setting() -> Option<WindowDecorations> {
+        if cfg!(target_os = "windows") {
+            return None;
+        }
         WindowDecorations::from_config_key(&std::env::var("ELARIS_LINUX_DECORATIONS").ok()?)
     }
 
     /// The mode `setting` would give on this desktop.
     pub(crate) fn for_setting(setting: WindowDecorations) -> Self {
+        if cfg!(target_os = "windows") {
+            return Self::resolve(setting, None, None);
+        }
         let var = |name| std::env::var(name).ok();
         Self::resolve(
             setting,
@@ -125,7 +129,7 @@ impl LinuxDecorations {
     }
 }
 
-/// Linux titlebar visibility and its current pointer state.
+/// Shared titlebar visibility and its current pointer state.
 #[cfg(elaris_ui = "linux")]
 pub(crate) struct LinuxTitlebar {
     mode: LinuxTitlebarMode,

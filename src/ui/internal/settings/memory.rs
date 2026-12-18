@@ -74,9 +74,10 @@ fn mode_section(mode: MemorySaver, cx: &PageContext) -> El {
 fn caption(cx: &PageContext) -> El {
     let theme = cx.theme;
     let mut caption = col()
+        .px(theme::PAGE_GROUP_PADDING)
         .gap(theme::PAGE_ROW_COPY_GAP)
         .child(
-            text("Hibernates background tabs to free memory. They pick up where they left off when you return.")
+            text(MEMORY_SAVER.description)
                 .font(type_::BODY)
                 .color(theme.text_muted)
                 .wrap(),

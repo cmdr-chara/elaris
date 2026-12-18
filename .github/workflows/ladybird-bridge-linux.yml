@@ -112,6 +112,20 @@ jobs:
           echo "VCPKG_ROOT=${GITHUB_WORKSPACE}/.git/modules/Build/vcpkg-release" >> "$GITHUB_ENV"
 
       - name: Restore Ladybird dependency and compiler caches
+        id: native-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .git/modules/Build/caches/vcpkg-binary-cache
+            .ccache
+          key: ladybird-bridge-linux-inputs-v3-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ladybird-bridge-linux-inputs-v3-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-
+            ladybird-bridge-linux-inputs-v3-2026.11.12-
+
+      # The cache service includes the path list in the archive version. Accept the old archive on first use.
+      - name: Restore legacy Ladybird cache on miss
+        if: steps.native-cache.outputs.cache-matched-key == ''
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -133,9 +147,6 @@ jobs:
         timeout-minutes: 10
         run: rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy
 
-      - name: Refresh workspace lockfile version
-        run: cargo +1.98.0 update --workspace
-
       - name: Enable ccache for Ladybird builds
         run: |
           mkdir -p /tmp/elaris-ccache
@@ -151,14 +162,33 @@ jobs:
           export CCACHE_DIR="${GITHUB_WORKSPACE}/.ccache"
           ccache -M 3G
 
+      - name: Identify the Rust build environment
+        run: |
+          # Keep the Cargo registry outside the checkout: rust-cache prunes in-repo package outputs.
+          echo "CARGO_HOME=${RUNNER_TEMP}/elaris-bridge-cargo" >> "$GITHUB_ENV"
+          # The image pins the base userspace, but the apt packages installed above can change.
+          toolchain="$(dpkg-query -W | LC_ALL=C sort | sha256sum | cut -d ' ' -f 1)"
+          echo "ELARIS_BRIDGE_TOOLCHAIN=${toolchain}" >> "$GITHUB_ENV"
+
+      - name: Restore Rust dependencies and compiled libraries
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: bridge-linux-2026.11.12-${{ hashFiles('.github/workflows/ladybird-bridge-linux.yml') }}
+          env-vars: ELARIS_BRIDGE_TOOLCHAIN
+          cache-bin: false
+          cache-on-failure: true
+          save-if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+      - name: Refresh workspace lockfile version
+        run: cargo +1.98.0 update --workspace
+
       - name: Prepare an unprivileged Ladybird build user
         run: |
           if ! id elaris-builder >/dev/null 2>&1; then
             useradd --create-home --shell /bin/bash elaris-builder
           fi
-          mkdir -p vendor/ladybird/Build/release .git/modules/Build/caches .ccache build target .cargo
-          chown -R elaris-builder:elaris-builder /opt/rustup vendor/ladybird/Build .git/modules/Build .ccache build target .cargo vendor/ladybird/Meta/CMake/vcpkg
-          echo "CARGO_HOME=${GITHUB_WORKSPACE}/.cargo" >> "$GITHUB_ENV"
+          mkdir -p vendor/ladybird/Build/release .git/modules/Build/caches .ccache build target "$CARGO_HOME"
+          chown -R elaris-builder:elaris-builder /opt/rustup vendor/ladybird/Build .git/modules/Build .ccache build target "$CARGO_HOME" vendor/ladybird/Meta/CMake/vcpkg
           runuser -u elaris-builder -- git config --global --add safe.directory "${GITHUB_WORKSPACE}"
           runuser -u elaris-builder -- git config --global --add safe.directory "${GITHUB_WORKSPACE}/vendor/ladybird"
 
@@ -169,7 +199,10 @@ jobs:
 
       - name: Build Elaris, bridge, and Ladybird helpers
         timeout-minutes: 120
-        run: runuser -u elaris-builder -- ./elaris build --jobs 4
+        run: |
+          ccache --zero-stats
+          trap 'ccache --show-stats || true' EXIT
+          runuser -u elaris-builder -- ./elaris build --jobs 4
 
       - name: Run clang-tidy on Elaris C++ sources
         timeout-minutes: 45
@@ -218,19 +251,6 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run --auto-servernum cargo test --locked --lib -p elaris --features ladybird-bridge native_session_leases
 
-      - name: Backtrace a crashed persistent session test
-        if: failure()
-        timeout-minutes: 10
-        env:
-          ELARIS_SESSION_PROBES: '1'
-          ELARIS_LADYBIRD_LIB_DIR: ${{ github.workspace }}/build/cpp-ladybird/lib
-          LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: |
-          apt-get install -y --no-install-recommends gdb >/dev/null
-          test=$(cargo test --locked --lib -p elaris --features ladybird-bridge --no-run --message-format=json | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -1)
-          xvfb-run --auto-servernum gdb -batch -ex run -ex 'thread apply all bt 25' --args "$test" native_session_leases --test-threads=1 || true
-
       - name: Test two profiles in native sessions
         timeout-minutes: 10
         env:
@@ -248,6 +268,7 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/build/cpp-ladybird/lib:${{ github.workspace }}/vendor/ladybird/Build/release/vcpkg_installed/x64-linux-dynamic/lib
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run --auto-servernum cargo test --locked --bin elaris --features ladybird-bridge -- two_profiles --include-ignored
+
 
       - name: Link and run Rust FFI smoke example
         timeout-minutes: 10
@@ -286,12 +307,10 @@ jobs:
             /tmp/elaris-xvfb.log
 
       - name: Save Ladybird dependency and compiler caches
-        if: always()
+        if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: |
             .git/modules/Build/caches/vcpkg-binary-cache
             .ccache
-            .cargo/registry
-            .cargo/git
-          key: ladybird-bridge-linux-inputs-v2-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ladybird-bridge-linux-inputs-v3-2026.11.12-${{ hashFiles('vendor/ladybird/vcpkg.json', 'vendor/ladybird/vcpkg-configuration.json', 'vendor/ladybird/Meta/CMake/vcpkg/**') }}-${{ github.run_id }}-${{ github.run_attempt }}

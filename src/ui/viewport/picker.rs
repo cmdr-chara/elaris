@@ -23,8 +23,7 @@ fn candidates(state: &AppState) -> Vec<&Tab> {
     let visible = state.browser.visible_tabs();
     state
         .browser
-        .tabs()
-        .iter()
+        .space_tabs()
         .filter(|tab| !visible.contains(&Some(tab.id())))
         .collect()
 }
@@ -65,16 +64,11 @@ pub(super) fn view(state: &AppState, theme: &Theme, side: usize) -> El {
         }
         let id = tab.id();
         let selected = state.split_selection == index;
-        let entry = tab_entry(choice_key(tab), tab, selected, theme)
-            .radius(radius::MD)
-            .on_pointer_move_local(move |state: &mut AppState, _, _| {
+        let entry = tab_entry(choice_key(tab), tab, selected, theme).on_pointer_move_local(
+            move |state: &mut AppState, _, _| {
                 state.split_selection = index;
-            });
-        let entry = if selected {
-            entry.fill(theme.overlay_selected)
-        } else {
-            entry
-        };
+            },
+        );
         list = list.child(entry.on_press_tx(move |state: &mut AppState, tx| {
             state.place_split_tab(id, side);
             tx.focus(focus_key(&state.browser), false);

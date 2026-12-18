@@ -1,0 +1,10 @@
+name = "Midnight"
+description = "Deep blue night, soft glass."
+mode = "dark"
+accent = "blue"
+background = "#1a2347"
+gradient_to = "#0b1020"
+background_strength = 90
+glass = true
+tint = 25
+grain = 12

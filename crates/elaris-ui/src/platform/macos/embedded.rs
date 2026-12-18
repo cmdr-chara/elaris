@@ -398,7 +398,7 @@ struct Embedded {
     layer: Retained<AnyObject>,
     device: crate::compose::DeviceKey,
     srgb: bool,
-    geometry: Option<(NSRect, f64, u32, usize)>,
+    geometry: Option<(NSRect, f64, u32, usize, crate::ColorScheme)>,
     group: Option<String>,
     pending: Option<(wgpu::SurfaceTexture, crate::runtime::SubtreeCapture)>,
     /// Drawn this frame; presented by [`Hosts::present_drawn`] inside the window's transaction.
@@ -542,18 +542,10 @@ impl Hosts {
             rt.repaint_hosted_glass(Vec::new());
             return;
         }
-        // Hosted glass must stay clear of GPU siblings (`Cx::native_glass`), and a page's layer is
-        // one: over it the panels use the regular parent-pass material instead.
-        if !rt.surfaces.is_empty() {
-            self.by_key.clear();
-            self.sync_native_view_hierarchy(window, rt);
-            rt.repaint_hosted_glass(Vec::new());
-            return;
-        }
         let declarations = rt.native_glass().to_vec();
         let mut ready = Vec::with_capacity(declarations.len());
         let mut seen = HashSet::with_capacity(declarations.len());
-        for (order, (key, radius)) in declarations.into_iter().enumerate() {
+        for (order, (key, radius, scheme)) in declarations.into_iter().enumerate() {
             if !seen.insert(key) { continue; }
             let Some(node) = rt.native_glass_node(key) else { continue };
             let group = rt.native_glass_group_for_node(node).and_then(|(group_key, _)| {
@@ -561,7 +553,7 @@ impl Hosts {
                     .get(group_key)
                     .map(|host| (group_key.to_owned(), Retained::clone(&host.content)))
             });
-            if self.prepare_draw(key, radius, order, group, window, gpu, renderer, rt) {
+            if self.prepare_draw(key, radius, scheme, order, group, window, gpu, renderer, rt) {
                 ready.push((key, node));
             }
         }
@@ -737,6 +729,7 @@ impl Hosts {
         &mut self,
         key: &'static str,
         radius: u32,
+        scheme: crate::ColorScheme,
         order: usize,
         group: Option<(String, Retained<AnyObject>)>,
         window: &winit::window::Window,
@@ -747,6 +740,11 @@ impl Hosts {
         if gpu.is_lost() { return false; }
         let Ok(capture) = rt.prepare_subtree_capture(key) else { return false };
         if capture.has_surfaces || capture.size.0.max(capture.size.1) > gpu.device.limits().max_texture_dimension_2d {
+            return false;
+        }
+        // Both rectangles are in window device pixels. Only overlapping panels need
+        // the parent-pass fallback; a sibling above or beside a page can use AppKit.
+        if !rt.is_glass_overlay(key) && rt.surfaces.iter().any(|draw| overlaps_surface(capture.origin_px, capture.size, draw.rect)) {
             return false;
         }
         let device = renderer.device_key();
@@ -786,12 +784,25 @@ impl Hosts {
             None => (parent.bounds(), parent.isFlipped()),
         };
         let frame = frame_in_parent(bounds, flipped, capture.origin_px, capture.size, scale);
-        let geometry = (frame, scale, radius, order);
+        let geometry = (frame, scale, radius, order, scheme);
+        if host.geometry.map_or(crate::ColorScheme::System, |previous| previous.4) != scheme {
+            super::appearance::set_object_appearance(&host.container, scheme);
+        }
+        // Held until the new drawable is configured, so neither the frame change nor the resize
+        // that follows tweens: the glass jumps with its content instead of animating around it.
+        let _guard = NoActions::begin();
         if host.geometry != Some(geometry) {
             // SAFETY: the host owns these live AppKit objects on the main thread.
             unsafe {
-                let _guard = NoActions::begin();
                 let _: () = msg_send![&*host.container, setFrame: frame];
+                // The glass view and its content are sized to the container by hand: left to
+                // autoresizing, they trail a frame change and clip the content against stale bounds.
+                let bounds: NSRect = msg_send![&*host.container, bounds];
+                let views: Retained<objc2_foundation::NSArray<AnyObject>> = msg_send![&*host.container, subviews];
+                if let Some(effect) = views.firstObject() {
+                    let _: () = msg_send![&*effect, setFrame: bounds];
+                    let _: () = msg_send![&*host.content, setFrame: bounds];
+                }
                 let _: () = msg_send![&*host.layer, setContentsScale: scale];
                 let backing: Retained<AnyObject> = msg_send![&*host.container, layer];
                 let _: () = msg_send![&*backing, setZPosition: 2.0 + order as f64];
@@ -908,6 +919,10 @@ fn update_native_value_control(host: &NativeButtonHost, declaration: &crate::nat
     }
 }
 
+fn overlaps_surface([x, y]: [f32; 2], size: (u32, u32), [left, top, width, height]: [f32; 4]) -> bool {
+    x < left + width && left < x + size.0 as f32 && y < top + height && top < y + size.1 as f32
+}
+
 fn frame_in_parent(bounds: NSRect, flipped: bool, origin: [f32; 2], size: (u32, u32), scale: f64) -> NSRect {
     let width = f64::from(size.0) / scale;
     let height = f64::from(size.1) / scale;
@@ -930,6 +945,16 @@ fn frame_for_rect(bounds: NSRect, flipped: bool, rect: [f32; 4]) -> NSRect {
 #[cfg(test)]
 mod tests {
     use super::{NSPoint, NSRect, NSSize, frame_for_rect, frame_in_parent};
+
+    #[test]
+    fn glass_clear_of_a_native_page_can_stay_hosted() {
+        let page = [400.0, 112.0, 1600.0, 1200.0];
+        let overlaps = |origin, size| super::overlaps_surface(origin, size, page);
+        assert!(!overlaps([720.0, 28.0], (960, 68)));
+        assert!(!overlaps([0.0, 200.0], (400, 80)));
+        assert!(overlaps([720.0, 45.0], (960, 68)));
+        assert!(overlaps([600.0, 200.0], (800, 400)));
+    }
 
     #[test]
     fn frame_converts_pixels_to_parent_points() {

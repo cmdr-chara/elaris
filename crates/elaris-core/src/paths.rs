@@ -21,28 +21,44 @@ pub struct Paths {
     pub config_file: PathBuf,
 }
 
+fn home_directory() -> Option<PathBuf> {
+    #[cfg(windows)]
+    return std::env::home_dir();
+    #[cfg(not(windows))]
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
 impl Paths {
     pub fn resolve() -> io::Result<Self> {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let xdg_data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
-        let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let home = home_directory();
+        #[cfg(windows)]
+        let (platform, data_home, config_home) = (
+            Platform::Windows,
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            None::<PathBuf>,
+        );
+        #[cfg(not(windows))]
+        let (platform, data_home, config_home) = (
+            if cfg!(target_os = "macos") {
+                Platform::MacOs
+            } else {
+                Platform::Linux
+            },
+            std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+            std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        );
         let data_dir = std::env::var_os("ELARIS_DATA_DIR")
             .filter(|path| !path.is_empty())
             .map(PathBuf::from);
         let explicit_profile_dir = std::env::var_os("ELARIS_LADYBIRD_PROFILE_DIR")
             .filter(|path| !path.is_empty())
             .map(PathBuf::from);
-        #[cfg(target_os = "macos")]
-        let platform = Platform::MacOs;
-        #[cfg(not(target_os = "macos"))]
-        let platform = Platform::Linux;
-
         Self::resolve_with(
             platform,
             data_dir.as_deref(),
             home.as_deref(),
-            xdg_data_home.as_deref(),
-            xdg_config_home.as_deref(),
+            data_home.as_deref(),
+            config_home.as_deref(),
             explicit_profile_dir.as_deref(),
             cfg!(debug_assertions),
         )
@@ -52,8 +68,8 @@ impl Paths {
         platform: Platform,
         data_dir: Option<&Path>,
         home: Option<&Path>,
-        xdg_data_home: Option<&Path>,
-        xdg_config_home: Option<&Path>,
+        data_home: Option<&Path>,
+        config_home: Option<&Path>,
         explicit_profile_dir: Option<&Path>,
         development: bool,
     ) -> io::Result<Self> {
@@ -66,7 +82,7 @@ impl Paths {
             }
             data_dir.to_path_buf()
         } else {
-            application_dir(platform, home, xdg_data_home, development).ok_or_else(|| {
+            application_dir(platform, home, data_home, development).ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
                     "cannot locate Elaris data directory",
@@ -74,10 +90,10 @@ impl Paths {
             })?
         };
         let profile_dir = profile_directory(&application_dir, explicit_profile_dir);
-        let config_dir = if data_dir.is_some() {
+        let config_dir = if data_dir.is_some() || matches!(platform, Platform::Windows) {
             application_dir.clone()
         } else {
-            config_directory(platform, home, xdg_config_home, development).ok_or_else(|| {
+            config_directory(platform, home, config_home, development).ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
                     "cannot locate Elaris configuration directory",
@@ -122,7 +138,7 @@ impl Paths {
 
 /// A path for a message. The home directory shows as `~`, so logs and errors do not carry the user's name.
 pub fn display_path(path: &Path) -> String {
-    redact_home(path, std::env::var_os("HOME").map(PathBuf::from).as_deref())
+    redact_home(path, home_directory().as_deref())
 }
 
 fn redact_home(path: &Path, home: Option<&Path>) -> String {
@@ -165,9 +181,7 @@ mod redaction_tests {
 }
 
 pub fn default_download_directory() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let home = home_directory().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     #[cfg(target_os = "linux")]
     if let Some(path) = xdg_download_directory(
         &home,
@@ -248,17 +262,18 @@ pub fn profile_directory(application_dir: &Path, explicit: Option<&Path>) -> Pat
 }
 
 #[derive(Clone, Copy)]
-/// The platform whose conventions pick the directories. Both are always available, so the path rules are tested
+/// The platform whose conventions pick the directories. All are always available, so the path rules are tested
 /// on every host.
 pub enum Platform {
     MacOs,
     Linux,
+    Windows,
 }
 
 pub fn application_dir(
     platform: Platform,
     home: Option<&Path>,
-    xdg_data_home: Option<&Path>,
+    data_home: Option<&Path>,
     development: bool,
 ) -> Option<PathBuf> {
     let variant = |root: PathBuf| {
@@ -270,8 +285,15 @@ pub fn application_dir(
     };
     match platform {
         Platform::MacOs => Some(variant(home?.join("Library/Application Support/Elaris"))),
+        Platform::Windows => {
+            let local = data_home
+                .filter(|path| path.is_absolute())
+                .map(Path::to_path_buf)
+                .or_else(|| home.map(|home| home.join("AppData/Local")))?;
+            Some(variant(local.join("Elaris")))
+        }
         Platform::Linux => {
-            let data_home = xdg_data_home
+            let data_home = data_home
                 .filter(|path| path.is_absolute())
                 .map(Path::to_path_buf)
                 .or_else(|| home.map(|home| home.join(".local/share")))?;
@@ -291,12 +313,13 @@ pub fn application_dir(
 pub fn config_directory(
     platform: Platform,
     home: Option<&Path>,
-    _xdg_config_home: Option<&Path>,
+    config_home: Option<&Path>,
     development: bool,
 ) -> Option<PathBuf> {
     let root = match platform {
         Platform::MacOs => home?.join("Library/Application Support/Elaris"),
-        Platform::Linux => _xdg_config_home
+        Platform::Windows => return application_dir(platform, home, config_home, development),
+        Platform::Linux => config_home
             .filter(|path| path.is_absolute())
             .map(Path::to_path_buf)
             .or_else(|| home.map(|home| home.join(".config")))?
@@ -392,6 +415,28 @@ mod resolution_tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
+
+    #[test]
+    fn windows_keeps_settings_with_local_profile_data() {
+        let local = std::env::temp_dir();
+        let paths = Paths::resolve_with(
+            Platform::Windows,
+            None,
+            None,
+            Some(&local),
+            None,
+            None,
+            true,
+        )
+        .unwrap();
+        let root = local.join("Elaris/development");
+        assert_eq!(paths.config_file, root.join("config.toml"));
+        assert_eq!(paths.profile_dir, root.join("profile"));
+        assert_eq!(
+            application_dir(Platform::Windows, Some(&local), None, false),
+            Some(local.join("AppData/Local/Elaris"))
+        );
+    }
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
 

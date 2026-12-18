@@ -675,13 +675,11 @@ fn changing_the_close_setting_takes_the_close_prompt_away() {
 }
 
 #[test]
-fn a_blank_pinned_tab_survives_a_horizontal_startup() {
+fn a_blank_pinned_tab_survives_a_restart() {
     let (mut state, _, pinned, _) = window(false);
     state.browser.tab_mut(pinned).unwrap().url = "about:blank".to_owned();
     let session = state.session_snapshot();
     let mut restored = AppState::new(None);
-    restored.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
-    restored.settings.open_tab_on_startup = false;
     restored.restore_session(&session);
     assert_eq!(restored.browser.tabs()[0].section(), TabSection::Pinned);
 }
@@ -1102,4 +1100,102 @@ fn a_switching_close_waits_for_the_pinned_tab_a_reset_is_asking_about() {
         Some(pinned),
         "the first action is still asking"
     );
+}
+
+/// Ladybird's events for a browser load of `requested` that the site answers at `landed`: the
+/// address the browser asked for, then the commit of the page the server sent it to.
+fn land(state: &mut AppState, fake: &FakeEngine, tab: TabId, requested: &str, landed: &str) {
+    for update in [
+        TabUpdate::Navigation(requested.to_owned()),
+        TabUpdate::Loading(true),
+        TabUpdate::NavigationCommitted(landed.to_owned()),
+        TabUpdate::Navigation(landed.to_owned()),
+        TabUpdate::History {
+            back: false,
+            forward: false,
+        },
+        TabUpdate::Loading(false),
+    ] {
+        fake.updates.send(Update::Tab(tab, update)).unwrap();
+    }
+    state.browser.poll();
+}
+
+#[test]
+fn a_pinned_page_the_site_redirects_stays_home_after_a_reset_and_wake() {
+    const LANDING: &str = "https://home.example/questions";
+    let (mut state, fake, pinned, regular) = window(true);
+    let fake = fake.unwrap();
+    state.browser.set_viewport([800.0, 600.0]);
+    state.browser.note_dark(false);
+    state.browser.tab_mut(pinned).unwrap().engine.pending_load = None;
+
+    // Middle-click with "reset, hibernate and switch".
+    state.close(pinned);
+    approve_close(&mut state, &fake, pinned);
+    assert_eq!(state.browser.active_tab().map(Tab::id), Some(regular));
+    let epoch = state
+        .browser
+        .tab(pinned)
+        .unwrap()
+        .pending_view_reset
+        .unwrap();
+    fake.updates.send(Update::ViewReset(pinned, epoch)).unwrap();
+    state.browser.poll();
+    fake.commands.try_iter().count();
+
+    // Opening it again loads the pinned page afresh, not the page it was on.
+    state.activate(pinned);
+    state.browser.poll();
+    let sent: Vec<_> = fake.commands.try_iter().collect();
+    assert!(sent.iter().any(|command| matches!(command,
+        Command::View(id, ViewCommand::Load(url)) if *id == pinned && url == HOME)));
+    assert!(
+        !sent
+            .iter()
+            .any(|command| matches!(command, Command::View(_, ViewCommand::Restore(_))))
+    );
+
+    // The site answers its home page with another path: still the pinned page.
+    land(&mut state, &fake, pinned, HOME, LANDING);
+    let tab = state.browser.tab(pinned).unwrap();
+    assert_eq!(tab.url, LANDING);
+    assert!(!tab.left_pinned_page());
+    assert_eq!(tab.pinned_page().unwrap().url, HOME);
+
+    // A link the user follows from there leaves it.
+    fake.updates
+        .send(Update::Tab(
+            pinned,
+            TabUpdate::NavigationCommitted(DEEP.to_owned()),
+        ))
+        .unwrap();
+    state.browser.poll();
+    assert!(state.browser.tab(pinned).unwrap().left_pinned_page());
+}
+
+#[test]
+fn a_link_followed_from_a_pinned_page_that_loads_where_asked_leaves_it() {
+    let (mut state, fake, pinned, _) = window(true);
+    let fake = fake.unwrap();
+    state.browser.reset_to_pinned_page(pinned, false).unwrap();
+    let epoch = state
+        .browser
+        .tab(pinned)
+        .unwrap()
+        .pending_view_reset
+        .unwrap();
+    fake.updates.send(Update::ViewReset(pinned, epoch)).unwrap();
+    land(&mut state, &fake, pinned, HOME, HOME);
+    assert!(!state.browser.tab(pinned).unwrap().left_pinned_page());
+
+    // A page that moves on by itself after loading is not the server's answer.
+    fake.updates
+        .send(Update::Tab(
+            pinned,
+            TabUpdate::NavigationCommitted(DEEP.to_owned()),
+        ))
+        .unwrap();
+    state.browser.poll();
+    assert!(state.browser.tab(pinned).unwrap().left_pinned_page());
 }

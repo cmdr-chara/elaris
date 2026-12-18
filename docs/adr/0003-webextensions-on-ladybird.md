@@ -11,7 +11,7 @@ The historical compatibility research and architecture notes are retained in [`d
 
 ## Decision
 
-Elaris discontinues its custom WebExtensions implementation and will adopt Ladybird’s native WebExtensions implementation when it becomes available and is suitable for integration. Until then, Elaris does not provide browser extension support. Elaris-specific integration must remain outside Ladybird’s source tree and use upstream APIs.
+Elaris uses Ladybird’s native WebExtensions implementation. The [bridge](../../bridge/README.md#ladybird-2026510) enables it for ordinary Spaces in the default profile and excludes private windows and other profiles. Elaris-specific integration must remain outside Ladybird’s source tree and use upstream APIs.
 
 ## Consequences
 

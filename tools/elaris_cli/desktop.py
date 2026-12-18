@@ -66,7 +66,7 @@ def desktop(args: argparse.Namespace) -> None:
 def register_commands(commands) -> None:
     command = commands.add_parser(
         "desktop",
-        help="Run the UI-only Elaris full screen in a Linux container, shown in a browser",
+        help="Run the UI-only app in a container, viewed in a browser",
     )
     command.add_argument("--size", default="1600x1000", help="Virtual screen size (default: 1600x1000)")
     command.add_argument("url", nargs="?", help="Address to open, such as example.com")

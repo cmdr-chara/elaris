@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn rest_compacts_live_shelves_and_keeps_the_last_row_uploadable() {
+    let (width, height) = (1024, 513);
+    let pixel = [10, 20, 30, 255];
+    let image = Pixels::new();
+    image.set(width, height, pixel.repeat((width * height) as usize));
+
+    for backing in [Backing::Cpu, Backing::Gpu] {
+        let mut atlas = ImageAtlas::default();
+        atlas.set_backing(backing);
+        let placed = atlas.place(&image, [width as f32, height as f32]).unwrap();
+        atlas.end_frame();
+        atlas.drain_page_uploads(placed.page, true, |_, _, _, _, _| {});
+        assert_eq!(atlas.pages[placed.page].pixel_bytes(), 4 * 1024 * 1024);
+
+        atlas.rest();
+
+        let page = &atlas.pages[placed.page];
+        assert_eq!(page.height, 576);
+        assert_eq!(page.pixel_bytes(), 2304 * 1024);
+        assert_eq!(page.cpu_bytes(), if backing == Backing::Cpu { 2304 * 1024 } else { 0 });
+
+        let mut uploads = 0;
+        atlas.drain_page_uploads(placed.page, false, |x, y, w, h, bytes| {
+            assert_eq!((x, y, w), (0, 0, width));
+            assert!(h >= height);
+            let last_pixel = ((height * w - 1) * 4) as usize;
+            assert_eq!(&bytes[last_pixel..last_pixel + 4], &pixel);
+            uploads += 1;
+        });
+        assert_eq!(uploads, 1);
+        assert_eq!(atlas.place(&image, [width as f32, height as f32]), Some(placed));
+    }
+}
+
+#[test]
 fn dropped_thumbnails_sharing_page_with_persistent_image_are_reclaimed() {
     let mut atlas = ImageAtlas::default();
     let persistent = Pixels::new();

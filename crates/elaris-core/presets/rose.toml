@@ -1,0 +1,10 @@
+name = "Rosé"
+description = "Soft blush light with gentle glass."
+mode = "light"
+accent = "pink"
+background = "#f4cfd9"
+gradient_to = "#e3c3ee"
+background_strength = 75
+glass = true
+tint = 40
+grain = 0

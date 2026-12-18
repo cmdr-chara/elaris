@@ -14,7 +14,7 @@ RUN set -eu; \
         > /etc/apt/sources.list.d/llvm.list; \
     apt-get update -o APT::Update::Error-Mode=any; \
     apt-get install -y --no-install-recommends \
-        clang-tidy-22 libxkbcommon-dev libxkbcommon-x11-0 mesa-vulkan-drivers libvulkan1 passwd patchelf sudo \
+        clang-tidy-22 libpipewire-0.3-dev libxkbcommon-dev libxkbcommon-x11-0 mesa-vulkan-drivers libvulkan1 passwd patchelf sudo \
         util-linux x11-utils x11vnc xvfb openbox novnc websockify sway wayvnc; \
     rm -rf /var/lib/apt/lists/* /tmp/llvm-snapshot.gpg.key
 

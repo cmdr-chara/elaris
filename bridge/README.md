@@ -15,6 +15,33 @@ Ladybird's libraries are declared. Patches are applied in the build tree, not to
 Elaris leaves the spare WebContent process off to reduce idle memory. Set
 `ELARIS_PREWARM_WEB_CONTENT=1` to keep one ready for faster new tabs in development.
 
+## Ladybird 2026.51.0
+
+The default profile owns Ladybird's installed extensions. Its ordinary Spaces share the engine's
+default session and registry. Private windows and additional persistent sessions (including other
+profiles) have no extension host. Ladybird has a single application-wide registry, so do not
+enable it in another session without giving that session its own registry and storage.
+
+The build-tree `extension-registry` patch selects profile ownership in manual mode. The
+`extension-sessions` and `extension-resources` patches restrict the manager, content scripts,
+tab and navigation events, network observation and package access to the owning session.
+The `extension-resources` patch also stops a navigation from asking a source page that lost its process, such as a
+password manager's frame in a tab that just closed, whether it hosts an extension.
+The extensions page is native (`elaris://extensions`) and drives the registry through
+`elaris_ladybird_manage_extensions`; installs are only raised by that call.
+The host presents Ladybird's install and permission text as plain text. Toolbar actions use
+load serials so a stale menu cannot remove a reloaded package. The engine-features test packs
+a local extension, installs it, restarts, checks isolation, opens its popup and removes it.
+The `extension-frame-canvas` patch keeps the frames of an extension transparent over a page of another
+color scheme: without it Ladybird paints an opaque backdrop behind the overlays a password manager injects.
+Drop it once upstream stops giving those frames one.
+The `extension-sandboxed-resources` patch lets a sandboxed page that the Hub made from a file of an extension load
+the other files of that extension. Bitwarden's inline menu frames are sandboxed (opaque origin) and load their own
+scripts and styles, which Ladybird refused. Drop it once upstream lets such a page load its extension's files.
+
+This release handles closing and dismissing colour pickers upstream. The form-picker smoke test
+still covers cancelling, reopening and choosing a colour.
+
 ## Focused local C++ checks
 
 On macOS, after Ladybird's vcpkg dependencies have been installed and built for the host architecture:
@@ -153,6 +180,11 @@ override to Block and request again to check browser denial. Enable microphone
 access in the system and allow the site to check the activity indicator and
 **Stop microphone**. Notifications use Notification Center in the macOS app
 bundle and the desktop notification daemon on the Linux session bus.
+
+Set `ELARIS_TEST_CAMERA=1` for the example to also check the camera: a blocked
+site gets `NotAllowedError`, and an unset one gets a `camera` prompt whose
+denial is saved. It needs no camera hardware. Run it with a real camera and
+allow the prompt by hand to check the picture and the tab's camera indicator.
 
 Defaults can be edited in Elaris's `config.toml` using `ask` or `block`.
 Elaris applies a blocked default in the bridge by refusing the prompt, so a

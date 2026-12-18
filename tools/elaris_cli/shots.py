@@ -50,7 +50,7 @@ def shots(args: argparse.Namespace) -> None:
 def register_commands(commands) -> None:
     command = commands.add_parser(
         "shots",
-        help="Capture screenshots of browser surfaces and the component gallery, and compare them",
+        help="Capture UI screenshots and compare them with a baseline",
         description=(
             "Renders each surface in light and dark at several sizes without a window or the web engine. "
             "Capture a baseline, change the UI, then capture again with --baseline to see which images moved; "

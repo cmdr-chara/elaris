@@ -24,6 +24,10 @@ pub(crate) struct MenuItem {
     shortcut: Option<String>,
     /// The same binding as an AppKit key equivalent on native context menus.
     key_equivalent: Option<elaris_ui::Shortcut>,
+    /// Muted text in the shortcut's place, such as a count. Native menus put it after the label.
+    hint: Option<String>,
+    /// Extra space before the icon slot, for a row nested under the row above.
+    indent: f32,
     select: Option<Select>,
 }
 
@@ -37,6 +41,8 @@ impl MenuItem {
             disabled: false,
             shortcut: None,
             key_equivalent: None,
+            hint: None,
+            indent: 0.0,
             select: None,
         }
     }
@@ -46,6 +52,18 @@ impl MenuItem {
     pub(crate) fn shortcut_of(mut self, shortcut: crate::shortcuts::Shortcut) -> Self {
         self.shortcut = shortcut.hint();
         self.key_equivalent = key_equivalent(shortcut);
+        self
+    }
+
+    /// Muted text at the trailing edge, in the shortcut's place, such as a count.
+    pub(crate) fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// Nests the row `levels` steps under the rows above it, as a tree does.
+    pub(crate) fn indent(mut self, levels: usize) -> Self {
+        self.indent = levels as f32 * theme::MENU_INDENT;
         self
     }
 
@@ -87,7 +105,13 @@ impl MenuItem {
 
     /// The row as a platform menu shows it, under `id`.
     pub(super) fn popup_item(&self, id: String) -> PopupItem {
-        let item = PopupItem::new(id, self.label.clone())
+        // Platform menus draw no indent, so a nested row leads with spaces instead.
+        let levels = (self.indent / theme::MENU_INDENT).round() as usize;
+        let mut title = format!("{}{}", "   ".repeat(levels), self.label);
+        if let Some(hint) = &self.hint {
+            title = format!("{title} ({hint})");
+        }
+        let item = PopupItem::new(id, title)
             .enabled(!self.disabled)
             .checked(self.checked == Some(true));
         match self.key_equivalent.clone() {
@@ -109,8 +133,8 @@ impl MenuItem {
         self,
         key: &str,
         index: usize,
-        delay: f32,
-        side: Side,
+        (delay, side): (f32, Side),
+        reserve_icon: bool,
         state: &AppState,
         theme: &Theme,
     ) -> El {
@@ -127,6 +151,7 @@ impl MenuItem {
             .label(self.label.clone())
             .h(theme::MENU_ROW_HEIGHT)
             .px(theme::MENU_ROW_PADDING)
+            .pl(theme::MENU_ROW_PADDING + self.indent)
             .gap(theme::MENU_ICON_GAP)
             .center_y()
             .radius(theme::MENU_ITEM_RADIUS)
@@ -138,16 +163,13 @@ impl MenuItem {
             .focus_selected(self.checked == Some(true))
             .disabled(disabled)
             .enter_delay(if reduced { 0.0 } else { delay })
-            .transition(theme::overlay_row_transition(reduced, side));
+            .transition(theme::overlay_row_transition(reduced, side))
+            .animated_changes();
         if disabled {
             entry = entry.opacity(theme.disabled_opacity);
         }
         let row = owner.clone();
-        let menu = key.to_owned();
         entry = entry.on_hover_change(move |state: &mut AppState, inside, tx| {
-            if inside {
-                super::submenu::close_sibling(state, &menu, tx);
-            }
             highlight::hover_row(state, &row, inside, tx);
         });
 
@@ -156,7 +178,7 @@ impl MenuItem {
         } else {
             theme.text
         };
-        if self.has_icon() {
+        if reserve_icon {
             let glyph = match (self.lead, self.icon) {
                 (Some(lead), _) => Some(lead),
                 (None, Some(icon_glyph)) => {
@@ -179,7 +201,7 @@ impl MenuItem {
                 .single_line()
                 .a11y_hidden(),
         );
-        if let Some(keys) = self.shortcut {
+        if let Some(keys) = self.shortcut.or(self.hint) {
             entry = entry
                 .child(el().grow(1.0).min_w(theme::MENU_SHORTCUT_GAP))
                 .child(

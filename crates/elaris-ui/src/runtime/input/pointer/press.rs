@@ -107,6 +107,8 @@ impl RuntimeCore {
             self.pointer.pos = Some((x, y));
             return false;
         }
+        // A press whose release was lost no longer presses anything on this one's.
+        self.pointer.primary_repost = None;
         // A second primary press while one is already held (for example mouse and touch sharing
         // one pointer on a layer-shell overlay, or a lost release) ends the held drag or press
         // cleanly before targeting the new one.
@@ -140,8 +142,11 @@ impl RuntimeCore {
         }
         if let Some(i) = self.modal_blocking_point(x, y) {
             self.host.titlebar.other_press();
-            if self.tree.nodes[i].handlers.modal.as_ref().is_some_and(|m| m.outside && m.dismiss.is_some()) {
-                self.frame.queue.push(Action::Dismiss(self.tree.nodes[i].path.clone()));
+            if let Some(m) = self.tree.nodes[i].handlers.modal.as_ref().filter(|m| m.outside && m.dismiss.is_some()) {
+                let path = self.tree.nodes[i].path.clone();
+                // The release presses what lies under it (`Self::run_button_repost`).
+                if m.primary_repost { self.pointer.primary_repost = Some((path.clone(), self.outer_modal_path(i), (x, y))); }
+                self.frame.queue.push(Action::Dismiss(path));
             }
             return false;
         }
@@ -238,6 +243,14 @@ impl RuntimeCore {
         #[cfg(target_os = "linux")]
         self.primary_released();
         self.host.titlebar.release_primary();
+        if let Some((modal, outer, down)) = self.pointer.primary_repost.take() {
+            // A press that travelled past the click slop was a drag, which reaches nothing.
+            if press_run::within_slop(down, (x, y)) {
+                self.frame.queue.push(Action::ButtonRepost { button: crate::PointerButton::Primary, modal, outer, down, up: (x, y) });
+            }
+            self.pointer.pos = Some((x, y));
+            return;
+        }
         if self.finish_app_drag_on_up(x, y) {
             self.pointer.pos = Some((x, y));
             return;

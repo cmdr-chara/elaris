@@ -21,7 +21,8 @@ pub(in crate::ui) fn keycaps(theme: &Theme, caps: &[String]) -> El {
                 .center()
                 .radius(radius::SM)
                 .fill(theme.overlay_control)
-                .border(1.0, theme.control_border)
+                .continuous_corners()
+                .border(1.0, theme.overlay_border)
                 .child(
                     text(cap.as_str())
                         .font(type_::LABEL)

@@ -106,7 +106,7 @@ impl RuntimeCore {
     /// (x, y), else the selectable text there (its Copy menu): an app's context menu on a row
     /// wins over its text's.
     pub(in crate::runtime) fn secondary_target(&self, x: f32, y: f32) -> Option<&str> {
-        let id = self.hit.top_hit(|id, r| self.hit_contains(id, r, x, y))?;
+        let id = self.hit.top_hit(|id, r| self.hit_contains(id, r, x, y) && !self.secondary_passes(id))?;
         let mut index = *self.tree.node_index.get(&id)?;
         let mut text = None;
         let mut first = true;
@@ -133,6 +133,12 @@ impl RuntimeCore {
             index = p;
         }
         text
+    }
+
+    /// Whether a secondary press passes through node `id` (`El::secondary_passes_below`).
+    fn secondary_passes(&self, id: NodeId) -> bool {
+        self.tree.node_index.get(&id)
+            .is_some_and(|&i| self.tree.nodes[i].focus.get().is_some_and(|f| f.secondary_below))
     }
 
     /// Whether active modal `i` is a menu modal (`role == "menu"` on itself or a direct child),
@@ -211,6 +217,12 @@ impl RuntimeCore {
                 }
             }
             return;
+        }
+        if let Some(i) = self.top_hit(x, y)
+            && self.tree.nodes[i].focus.get().is_some_and(|f| f.secondary_below)
+            && self.tree.nodes[i].handlers.get().is_some_and(|h| h.on_press.is_some())
+        {
+            self.frame.queue.push(Action::ScrimDismiss(self.tree.nodes[i].path.clone()));
         }
         self.tint_down(x, y, crate::PointerButton::Secondary);
         let secondary_drag = self.secondary_drag_down(x, y);

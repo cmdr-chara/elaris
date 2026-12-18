@@ -1,0 +1,50 @@
+name: Warm release Ladybird
+
+# Only main caches are shared across release tags. This never builds or signs Elaris.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - vendor/ladybird
+      - bridge/**
+      - '!bridge/**/*.md'
+      - Cargo.toml
+      - build.rs
+      - src/ladybird/bridge/ffi.rs
+      - tools/elaris_cli/dev_engine.py
+      - tools/elaris_cli/packaging.py
+      - .github/workflows/warm-release-engine.yml
+      - elaris
+      - rust-toolchain.toml
+      - .gitmodules
+      - .github/workflows/release-engine.yml
+      - .github/actions/release-setup-*/action.yml
+      - tools/cli.py
+      - tools/elaris_cli/common.py
+      - tools/elaris_cli/cpp.py
+      - tools/elaris_cli/dependencies.py
+      - tools/elaris_cli/engine.py
+      - tools/elaris_cli/patches.py
+      - tools/elaris_cli/project.py
+      - tools/elaris_cli/release_engine.py
+      - tools/elaris_cli/version.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-release-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [macos-arm64, linux-x86_64, linux-aarch64]
+    uses: ./.github/workflows/release-engine.yml
+    with:
+      target: ${{ matrix.target }}
+      warm: true

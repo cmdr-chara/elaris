@@ -1,68 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Tabs & sidebar: where tabs, the sidebar and the address bar sit, pinned tabs and Split View.
-//! Layout presets and the page style are in Appearance.
+//! Tabs & sidebar: the browser layout, where the sidebar and the address bar sit, pinned
+//! tabs and Split View. Each choice with a shape is drawn as a miniature window. The page style
+//! is in Appearance.
 
 use elaris_ui::El;
 use elaris_ui_kit::SegmentedControl;
 
 use crate::app::AppState;
 use crate::ui::components::menu::Dropdown;
-use crate::ui::components::widgets::switch_kit;
 use crate::ui::internal::PageContext;
 use crate::ui::theme;
 use elaris_core::settings::{
-    AddressBarPosition, NewTabPosition, PinnedClose, SidebarSide, TabLayout,
+    AddressBarPosition, CompactToolbarStyle, LAYOUT_PRESETS, NewTabPosition, PinnedClose,
+    SidebarSide,
 };
 
 use super::entry::Entry;
-use super::row::{preference, setting, toggle};
-use super::{previewed_section, section, sketch};
+use super::row::{preference, setting};
+use super::{section, visual};
 
-const TAB_LAYOUT: Entry = Entry::new("tab-layout", "Tab layout", "Choose where open tabs appear.")
-    .keywords(&["vertical", "horizontal", "sidebar", "tab bar"]);
-const COMPACT_TABS: Entry = Entry::new(
-    "compact-tabs",
-    "Compact tabs",
-    "Put the tabs, navigation and address bar in a single row.",
+const LAYOUT: Entry = Entry::new(
+    "browser-layout",
+    "Browser layout",
+    "Where the tabs and the address bar sit.",
 )
-.keywords(&["single row", "toolbar"])
-.when(horizontal);
-const HORIZONTAL_PINNED: Entry = Entry::new(
-    "horizontal-pinned-tabs",
-    "Pinned tabs",
-    "Show pinned tabs as icons, or as full tabs with their titles.",
-)
-.keywords(&["favourites", "icons"])
-.when(horizontal);
-const OPEN_TAB_ON_STARTUP: Entry = Entry::new(
-    "open-tab-on-startup",
-    "Open a new tab on startup",
-    "Start horizontal windows with a blank tab ready for an address.",
-)
-.keywords(&["blank", "launch", "session"])
-.when(horizontal);
-const TAB_STRIP_WHEN_EMPTY: Entry = Entry::new(
-    "tab-row-when-empty",
-    "Show tab row when empty",
-    "Keep the horizontal tab row visible when no tabs are open.",
-)
-.keywords(&["tab strip", "empty window"])
-.when(horizontal);
-const EMPTY_ADDRESS_BAR: Entry = Entry::new(
-    "empty-window-address-bar",
-    "Empty window address bar",
-    "Choose a centered compact field or one that fills the available width.",
-)
-.keywords(&["width", "centered", "full width"])
-.when(horizontal);
+.keywords(&["toolbar", "compact", "vertical", "preset"]);
 const NEW_TAB_BUTTON: Entry = Entry::new(
     "new-tab-button",
     "New Tab button",
-    "Choose where New Tab sits in the vertical sidebar, or hide the button.",
+    "Choose where New Tab sits in the sidebar, or hide the button.",
 )
-.keywords(&["plus", "add tab", "top", "bottom"])
-.when(vertical);
+.keywords(&["plus", "add tab", "top", "bottom"]);
 const PINNED_CLOSE: Entry = Entry::new(
     "pinned-close",
     "When closing a pinned tab",
@@ -81,19 +50,29 @@ const PINNED_NEW_TAB: Entry = Entry::new(
     "An address for another site, typed into a favourite or pinned tab, opens in a new tab.",
 )
 .keywords(&["favourite", "navigate"]);
+const FOLDER_DELETE: Entry = Entry::new(
+    "confirm-folder-delete",
+    "Ask before deleting a folder with tabs",
+    "Delete Folder asks first when the folder holds tabs. An empty folder always goes at once.",
+)
+.keywords(&["folder", "delete", "confirm", "close"]);
+const SPACE_NAME: Entry = Entry::new(
+    "show-space-name",
+    "Show current space name",
+    "Show the space name and its menu above the sidebar tabs.",
+);
 const SIDEBAR_SIDE: Entry = Entry::new(
     "sidebar-position",
     "Sidebar position",
-    "Choose which side of the window the vertical sidebar sits on.",
+    "Choose which side of the window the sidebar sits on.",
 )
 .keywords(&["left", "right", "edge"]);
 const ADDRESS_BAR: Entry = Entry::new(
     "address-bar",
     "Address bar",
-    "Choose whether the address bar sits in the sidebar or in a toolbar above the page.",
+    "Place the address bar in the sidebar, above the page, or in a compact toolbar inside the page.",
 )
-.keywords(&["omnibox", "url", "toolbar", "sidebar"])
-.when(vertical);
+.keywords(&["omnibox", "url", "compact", "toolbar", "sidebar"]);
 const HIDDEN_SIDEBAR: Entry = Entry::new(
     "hidden-sidebar",
     "When the sidebar is hidden",
@@ -101,6 +80,13 @@ const HIDDEN_SIDEBAR: Entry = Entry::new(
 )
 .keywords(&["collapse", "toolbar", "full window", "reveal"])
 .when(hidden_sidebar_choice);
+const COMPACT_TOOLBAR_STYLE: Entry = Entry::new(
+    "compact-toolbar-style",
+    "Compact toolbar",
+    "Keep the toolbar in a row above the page, or float it over the page, shrinking as you scroll.",
+)
+.keywords(&["floating", "docked", "address bar", "scroll", "shrink"])
+.when(compact_toolbar_choice);
 const SPLIT_LIMIT: Entry = Entry::new(
     "split-view-limit",
     "Maximum panes",
@@ -109,37 +95,31 @@ const SPLIT_LIMIT: Entry = Entry::new(
 .keywords(&["split view", "grid", "side by side"]);
 const SPLIT_ALL_TITLES: Entry = Entry::new(
     "split-all-titles",
-    "Show every pane's title",
-    "Each tab in a split keeps its title until the sidebar runs out of room. The tab strip shows a split off screen as icons only. Off, only the focused tab keeps its title and the rest show their icons.",
+    "Pane titles",
+    "Each tab in a split keeps its title until the sidebar runs out of room. Or only the focused tab keeps its title and the rest show their icons.",
 )
-.keywords(&["split view", "pane", "icons"]);
-
-fn horizontal(state: &AppState) -> bool {
-    state.horizontal_tabs()
-}
-
-fn vertical(state: &AppState) -> bool {
-    !state.horizontal_tabs()
-}
+.keywords(&["split view", "pane", "icons", "every", "focused"]);
 
 fn hidden_sidebar_choice(state: &AppState) -> bool {
-    vertical(state) && state.settings.address_bar == AddressBarPosition::Sidebar
+    state.settings.address_bar == AddressBarPosition::Sidebar
+}
+
+fn compact_toolbar_choice(state: &AppState) -> bool {
+    state.compact_toolbar()
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[
-    &TAB_LAYOUT,
-    &COMPACT_TABS,
-    &HORIZONTAL_PINNED,
-    &OPEN_TAB_ON_STARTUP,
-    &TAB_STRIP_WHEN_EMPTY,
-    &EMPTY_ADDRESS_BAR,
+    &LAYOUT,
     &NEW_TAB_BUTTON,
+    &FOLDER_DELETE,
     &PINNED_CLOSE,
     &PINNED_RESTORE,
     &PINNED_NEW_TAB,
     &SIDEBAR_SIDE,
+    &SPACE_NAME,
     &ADDRESS_BAR,
     &HIDDEN_SIDEBAR,
+    &COMPACT_TOOLBAR_STYLE,
     &SPLIT_LIMIT,
     &SPLIT_ALL_TITLES,
 ];
@@ -148,123 +128,54 @@ pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
     vec![tabs(cx), pinned_tabs(cx), sidebar(cx), split_view(cx)]
 }
 
-/// A switch for a layout setting: the layout animates to its new shape.
-fn layout_switch(
-    cx: &PageContext,
-    label: &'static str,
-    on: bool,
-    set: fn(&mut AppState, bool),
-) -> El {
-    elaris_ui_kit::Switch::new(on)
-        .standard()
-        .label(label)
-        .hide_label()
-        .on_toggle_tx(move |state: &mut AppState, tx| {
-            set(state, !on);
-            tx.animated();
-            tx.motion(theme::SIDEBAR_TOGGLE);
-        })
-        .build(&switch_kit(&cx.kit))
-}
-
-/// A segmented control over `labels` that applies `pick` and animates the layout.
-fn layout_segments(
-    cx: &PageContext,
-    label: &'static str,
-    labels: &[&str],
-    selected: Option<usize>,
-    pick: fn(&mut AppState, usize),
-) -> El {
-    SegmentedControl::new(labels, selected)
-        .width(Some(theme::PAGE_CONTROL_WIDTH))
-        .label(label)
-        .on_pick(move |state: &mut AppState, index, tx| {
-            pick(state, index);
-            tx.animated();
-            tx.motion(theme::SIDEBAR_TOGGLE);
-        })
-        .build(&cx.kit)
-}
-
-/// Where tabs go, and the choices that only make sense for the chosen layout.
+/// The layout presets, then the new-tab button and folder choices.
 fn tabs(cx: &mut PageContext) -> El {
     let state = cx.state;
+    let theme = cx.theme;
     let settings = &state.settings;
-    let tab_layout = layout_segments(
-        cx,
-        "Tab Layout",
-        &TabLayout::ALL.map(TabLayout::label),
-        TabLayout::ALL
-            .iter()
-            .position(|layout| *layout == settings.tab_layout),
-        |state, index| state.set_tab_layout(TabLayout::ALL[index]),
-    );
-    let mut rows = vec![setting(cx, &TAB_LAYOUT, tab_layout)];
-    if horizontal(state) {
-        rows.extend([
-            toggle(
-                cx,
-                &COMPACT_TABS,
-                layout_switch(
-                    cx,
-                    "Compact tabs",
-                    settings.compact_tabs,
-                    AppState::set_compact_tabs,
-                ),
-            ),
-            setting(
-                cx,
-                &HORIZONTAL_PINNED,
-                layout_segments(
-                    cx,
-                    "Pinned tabs",
-                    &["Icons", "Full tabs"],
-                    Some(usize::from(settings.horizontal_full_pinned_tabs)),
-                    |state, index| state.set_horizontal_full_pinned_tabs(index == 1),
-                ),
-            ),
-            preference(
-                cx,
-                &OPEN_TAB_ON_STARTUP,
-                |s| s.settings.open_tab_on_startup,
-                AppState::set_open_tab_on_startup,
-            ),
-            preference(
-                cx,
-                &TAB_STRIP_WHEN_EMPTY,
-                |s| s.settings.show_tab_strip_when_empty,
-                AppState::set_show_tab_strip_when_empty,
-            ),
-            setting(
-                cx,
-                &EMPTY_ADDRESS_BAR,
-                layout_segments(
-                    cx,
-                    "Empty window address bar",
-                    &["Centered compact", "Full width"],
-                    Some(usize::from(settings.horizontal_address_bar_full_width)),
-                    |state, index| state.set_horizontal_address_bar_full_width(index == 1),
-                ),
-            ),
-        ]);
-    } else {
-        let new_tab = SegmentedControl::new(
-            &NewTabPosition::ALL.map(NewTabPosition::label),
-            NewTabPosition::ALL
-                .iter()
-                .position(|position| *position == settings.new_tab_position),
-        )
-        .width(Some(theme::PAGE_CONTROL_WIDTH))
-        .label("New Tab Button")
-        .on_pick(|state: &mut AppState, index, tx| {
-            state.set_new_tab_position(NewTabPosition::ALL[index]);
-            tx.animated();
-            tx.motion(theme::TAB_REORDER_MOTION);
+    let presets = LAYOUT_PRESETS
+        .iter()
+        .map(|preset| {
+            let sketch =
+                visual::layout_sketch(theme, preset, settings.sidebar_side, settings.page_style);
+            (preset.id, preset.label, sketch)
         })
-        .build(&cx.kit);
-        rows.push(setting(cx, &NEW_TAB_BUTTON, new_tab));
-    }
-    section("Tabs", cx.theme, rows)
+        .collect();
+    let current = state.layout_preset();
+    // Rows below can arrange a layout no preset matches, and then none is marked.
+    let custom = current
+        .is_none()
+        .then_some("Custom: the choices below match no preset.");
+    let mut rows = vec![visual::pictures(
+        cx,
+        &LAYOUT,
+        custom,
+        current,
+        presets,
+        AppState::set_layout_preset,
+        None,
+    )];
+    rows.push(visual::pictures(
+        cx,
+        &NEW_TAB_BUTTON,
+        None,
+        Some(settings.new_tab_position),
+        NewTabPosition::ALL
+            .map(|position| {
+                let sketch = visual::new_tab_sketch(state, theme, position);
+                (position, position.label(), sketch)
+            })
+            .into(),
+        AppState::set_new_tab_position,
+        Some(theme::TAB_REORDER_MOTION),
+    ));
+    rows.push(preference(
+        cx,
+        &FOLDER_DELETE,
+        |s| s.settings.confirm_folder_delete,
+        AppState::set_confirm_folder_delete,
+    ));
+    section("Tabs", theme, rows)
 }
 
 /// What favourites and pinned tabs do on close, on launch, and when the address bar leaves their site.
@@ -296,60 +207,81 @@ fn pinned_tabs(cx: &mut PageContext) -> El {
     )
 }
 
-/// The sidebar's side and, for vertical tabs, where the address bar lives.
+/// The sidebar's side, where the address bar lives and what a hidden sidebar leaves.
 fn sidebar(cx: &mut PageContext) -> El {
     let state = cx.state;
-    let mut rows = vec![setting(
+    let theme = cx.theme;
+    let settings = &state.settings;
+    let mut rows = vec![visual::pictures(
         cx,
         &SIDEBAR_SIDE,
-        layout_segments(
-            cx,
-            "Sidebar Position",
-            &SidebarSide::ALL.map(SidebarSide::label),
-            SidebarSide::ALL
-                .iter()
-                .position(|side| *side == state.settings.sidebar_side),
-            |state, index| state.set_sidebar_side(SidebarSide::ALL[index]),
-        ),
+        None,
+        Some(settings.sidebar_side),
+        SidebarSide::ALL
+            .map(|side| {
+                let sketch = visual::sidebar_sketch(state, theme, side, settings.address_bar);
+                (side, side.label(), sketch)
+            })
+            .into(),
+        AppState::set_sidebar_side,
+        Some(theme::SIDEBAR_TOGGLE),
     )];
-    if vertical(state) {
-        rows.push(setting(
+    rows.push(preference(
+        cx,
+        &SPACE_NAME,
+        |s| s.settings.show_space_name,
+        AppState::set_show_space_name,
+    ));
+    rows.push(visual::pictures(
+        cx,
+        &ADDRESS_BAR,
+        None,
+        Some(settings.address_bar),
+        AddressBarPosition::ALL
+            .map(|address| {
+                let sketch = visual::sidebar_sketch(state, theme, settings.sidebar_side, address);
+                (address, address.label(), sketch)
+            })
+            .into(),
+        AppState::set_address_bar,
+        None,
+    ));
+    if hidden_sidebar_choice(state) {
+        rows.push(visual::pictures(
             cx,
-            &ADDRESS_BAR,
-            layout_segments(
-                cx,
-                "Address Bar",
-                &AddressBarPosition::ALL.map(AddressBarPosition::label),
-                AddressBarPosition::ALL
-                    .iter()
-                    .position(|position| *position == state.settings.address_bar),
-                |state, index| state.set_address_bar(AddressBarPosition::ALL[index]),
-            ),
+            &HIDDEN_SIDEBAR,
+            None,
+            Some(settings.collapsed_toolbar),
+            [(true, "Keep toolbar"), (false, "Fill window")]
+                .map(|(kept, label)| {
+                    (
+                        kept,
+                        label,
+                        visual::hidden_sidebar_sketch(state, theme, kept),
+                    )
+                })
+                .into(),
+            AppState::set_collapsed_toolbar,
+            Some(theme::SIDEBAR_TOGGLE),
         ));
-        if hidden_sidebar_choice(state) {
-            rows.push(setting(
-                cx,
-                &HIDDEN_SIDEBAR,
-                layout_segments(
-                    cx,
-                    "When the sidebar is hidden",
-                    &["Keep toolbar", "Fill window"],
-                    Some(usize::from(!state.settings.collapsed_toolbar)),
-                    |state, index| state.set_collapsed_toolbar(index == 0),
-                ),
-            ));
-        }
     }
-    let state = cx.state;
-    let theme = cx.theme;
-    previewed_section(
-        "Sidebar",
-        theme,
-        state.sidebar_preview_shut,
-        |state| state.sidebar_preview_shut = !state.sidebar_preview_shut,
-        || sketch::sidebar(state, theme),
-        rows,
-    )
+    if compact_toolbar_choice(state) {
+        let style = SegmentedControl::new(
+            &CompactToolbarStyle::ALL.map(CompactToolbarStyle::label),
+            CompactToolbarStyle::ALL
+                .iter()
+                .position(|style| *style == settings.compact_toolbar_style),
+        )
+        .width(Some(theme::PAGE_CONTROL_WIDTH))
+        .label("Compact toolbar")
+        .on_pick(|state: &mut AppState, index, tx| {
+            state.set_compact_toolbar_style(CompactToolbarStyle::ALL[index]);
+            tx.instant();
+        })
+        .build(&cx.kit);
+        rows.push(setting(cx, &COMPACT_TOOLBAR_STYLE, style));
+    }
+    section("Sidebar", theme, rows)
 }
 
 fn split_view(cx: &mut PageContext) -> El {
@@ -364,19 +296,23 @@ fn split_view(cx: &mut PageContext) -> El {
         .build(&cx.kit);
     let state = cx.state;
     let theme = cx.theme;
-    previewed_section(
+    section(
         "Split view",
         theme,
-        state.split_preview_shut,
-        |state| state.split_preview_shut = !state.split_preview_shut,
-        || sketch::split(state, theme),
         [
             setting(cx, &SPLIT_LIMIT, limit),
-            preference(
+            visual::pictures(
                 cx,
                 &SPLIT_ALL_TITLES,
-                |s| s.settings.split_all_titles,
+                None,
+                Some(state.settings.split_all_titles),
+                [(true, "All titles"), (false, "Focused title only")]
+                    .map(|(all, label)| {
+                        (all, label, visual::split_titles_sketch(state, theme, all))
+                    })
+                    .into(),
                 AppState::set_split_all_titles,
+                None,
             ),
         ],
     )

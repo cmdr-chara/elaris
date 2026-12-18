@@ -287,8 +287,6 @@ pub(crate) fn install(app: elaris_ui::AppHandle<AppState>) {
             shortcut_item("Bookmark All Tabs…", Shortcut::BookmarkAllTabs),
             shortcut_item("Search Bookmarks…", Shortcut::SearchBookmarks),
             shortcut_item("Manage Bookmarks", Shortcut::OpenBookmarks),
-            separator(),
-            shortcut_item("Show Bookmarks Bar", Shortcut::ToggleBookmarksBar),
         ],
         mtm,
         &target,

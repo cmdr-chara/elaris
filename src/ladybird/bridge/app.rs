@@ -121,9 +121,9 @@ pub use elaris_core::profiles::NativeRoots as ContextRoots;
 /// Ladybird's Rust libraries chain panic hooks they allocate with Ladybird's allocator. The test
 /// harness drops the hook chain when it finishes, with the system allocator, which aborts the
 /// process on glibc after every test has passed. The browser never drops its hooks, so only test
-/// builds with the session probes, which is what the native tests use, keep the chain alive for
-/// the rest of the process.
-#[cfg(elaris_session_probes)]
+/// builds, which is what the native tests use, keep the chain alive for the rest of the process.
+/// The engine lives in the library, so a test binary cannot tell it apart by `cfg(test)`.
+#[cfg(debug_assertions)]
 fn outlive_native_panic_hook() {
     static WRAPPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _serial = WRAPPING.lock().unwrap_or_else(|e| e.into_inner());
@@ -143,7 +143,6 @@ impl Ladybird {
         let profile_dir = path_cstring(profile_dir)?;
         let state = NonNull::from(Box::leak(Box::new(CallbackState {
             callback: Box::new(callback),
-            #[cfg(elaris_session_probes)]
             downloads: Default::default(),
             panicked: false,
         })));
@@ -167,7 +166,7 @@ impl Ladybird {
             drop(unsafe { Box::from_raw(state.as_ptr()) });
             return Err(last_error());
         };
-        #[cfg(elaris_session_probes)]
+        #[cfg(debug_assertions)]
         outlive_native_panic_hook();
         Ok(Self {
             contexts: Contexts::default(),
@@ -434,6 +433,43 @@ impl Ladybird {
         elaris_core::processes::parse(&text)
     }
 
+    /// Does `action` to the installed extensions and lists them after, with what the user is asked.
+    pub fn manage_extensions(
+        &mut self,
+        action: crate::ladybird::ExtensionManagement,
+    ) -> Result<crate::ladybird::ExtensionList, String> {
+        use crate::ladybird::ExtensionManagement::*;
+        let (action, argument, request) = match action {
+            List => (0, None, 0),
+            SetEnabled(id, enabled) => (if enabled { 1 } else { 2 }, Some(string_cstring(&id)?), 0),
+            Remove(id) => (3, Some(string_cstring(&id)?), 0),
+            Options(id) => (4, Some(string_cstring(&id)?), 0),
+            Install(path) => (5, Some(path_cstring(&path)?), 0),
+            Answer(request, accepted) => (if accepted { 6 } else { 7 }, None, request),
+        };
+        let mut json = std::ptr::null_mut();
+        // SAFETY: The bridge is live on its owner thread, the argument outlives the call, and the
+        // bridge writes an owned string on success.
+        status_result(unsafe {
+            elaris_ladybird_manage_extensions(
+                self.owner.raw.as_ptr(),
+                action,
+                argument
+                    .as_ref()
+                    .map_or(std::ptr::null(), |text| text.as_ptr()),
+                request,
+                &mut json,
+            )
+        })?;
+        // SAFETY: The bridge returned a NUL-terminated string that stays valid until it is freed below.
+        let text = unsafe { std::ffi::CStr::from_ptr(json) }
+            .to_string_lossy()
+            .into_owned();
+        // SAFETY: The string came from the bridge, which frees it, and is not used after.
+        unsafe { elaris_ladybird_free_string(json) };
+        serde_json::from_str(&text).map_err(|error| format!("unreadable extension list: {error}"))
+    }
+
     /// Ends the process with Ladybird's child ID `id`. One that is already gone counts as ended.
     pub fn end_process(&mut self, id: u64) -> Result<(), String> {
         // SAFETY: The bridge is live on its owner thread.
@@ -647,131 +683,15 @@ impl Drop for Waker {
     }
 }
 
-fn path_cstring(path: &Path) -> Result<CString, String> {
+fn string_cstring(text: &str) -> Result<CString, String> {
+    CString::new(text).map_err(|_| "text contains an interior NUL byte".to_owned())
+}
+
+pub(super) fn path_cstring(path: &Path) -> Result<CString, String> {
     CString::new(path.to_string_lossy().as_bytes())
         .map_err(|_| "path contains an interior NUL byte".to_owned())
 }
 
 #[cfg(elaris_session_probes)]
 mod session_probes;
-
-/// Production builds open only the default profile's contexts. A secondary one is refused, so a
-/// request for it can never land in the default session.
-#[cfg(not(elaris_session_probes))]
-impl Ladybird {
-    fn persistent_view(
-        &mut self,
-        _id: u64,
-        _display: DisplayMetadata,
-        _profile: ProfileId,
-        _container: elaris_core::context::ContainerId,
-    ) -> Result<WebView, String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    /// Closes a context's native session. Production builds open none.
-    pub fn close_context(&mut self, _key: ContextKey) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    /// The persistent context a native session serves. Production builds open none.
-    pub fn context_of(
-        &self,
-        _session: elaris_core::context::NativeSessionId,
-    ) -> Option<ContextKey> {
-        None
-    }
-
-    /// Starts a transfer in a context's own session. Unavailable in production builds.
-    pub fn start_context_download(
-        &mut self,
-        _key: ContextKey,
-        _url: &str,
-        _suggested_filename: Option<&str>,
-        _directory: Option<&Path>,
-    ) -> Result<u64, String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn start_context_download_to(
-        &mut self,
-        _key: ContextKey,
-        _url: &str,
-        _destination: &Path,
-    ) -> Result<u64, String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn pause_context_download(
-        &mut self,
-        _key: ContextKey,
-        _id: u64,
-        _pause: bool,
-    ) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn set_context_force_dark(
-        &mut self,
-        _key: ContextKey,
-        _enabled: bool,
-        _sites: &[(String, bool)],
-    ) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn set_context_autoplay(
-        &mut self,
-        _key: ContextKey,
-        _default_policy: i32,
-        _sites: &[(String, i32)],
-    ) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn set_context_content_blocking(
-        &mut self,
-        _key: ContextKey,
-        _enabled: bool,
-        _disabled_sites: &[String],
-    ) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn clear_context_data(
-        &mut self,
-        _key: ContextKey,
-        _since_ms: Option<i64>,
-        _data: crate::ladybird::BrowsingData,
-        _request_id: u64,
-    ) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn set_context_permission_defaults(
-        &mut self,
-        _key: ContextKey,
-        _blocked: &[&str],
-    ) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn set_context_permission(
-        &mut self,
-        _key: ContextKey,
-        _origin: &str,
-        _permission: &str,
-        _choice: Option<bool>,
-    ) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    pub fn cancel_context_download(&mut self, _key: ContextKey, _id: u64) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-
-    /// Opens the native session for a persistent context. Unavailable in production builds.
-    pub fn open_context(&mut self, _key: ContextKey, _roots: &ContextRoots) -> Result<(), String> {
-        Err("this build cannot open additional profiles".into())
-    }
-}
+mod sessions;

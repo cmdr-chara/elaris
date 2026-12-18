@@ -2,8 +2,7 @@
 
 use elaris_ui::tok::{radius, space, type_};
 use elaris_ui::{
-    Cx, El, Key, KeyEvent, PhysicalInput, ScrollSpec, Spring, Transition, Tx, col, el, icon, row,
-    text,
+    Cx, El, Key, KeyEvent, PhysicalInput, ScrollSpec, Spring, Transition, Tx, col, el, icon, text,
 };
 
 use crate::app::AppState;
@@ -98,7 +97,10 @@ pub(crate) fn finish(state: &mut AppState, target: Option<TabId>, tx: &mut Tx) {
     if let Some(target) = target.filter(|&id| {
         switcher.origin == state.browser.active_tab().map(Tab::id)
             && switcher.candidates.contains(&id)
-            && state.browser.tab(id).is_some()
+            && state
+                .browser
+                .tab(id)
+                .is_some_and(|tab| tab.in_space(state.browser.active_space()))
     }) {
         state.omnibox.close();
         state.dismiss_find();
@@ -126,7 +128,7 @@ pub(crate) fn reconcile(state: &mut AppState, tx: &mut Tx) -> bool {
         return false;
     }
     let before = switcher.candidates.len();
-    let live: std::collections::HashSet<_> = state.browser.tabs().iter().map(Tab::id).collect();
+    let live: std::collections::HashSet<_> = state.browser.space_tabs().map(Tab::id).collect();
     switcher.candidates.retain(|id| live.contains(id));
     switcher.membership_revision = revision;
     if switcher.candidates.len() < 2 || !switcher.candidates.contains(&switcher.selected) {
@@ -204,9 +206,8 @@ pub(crate) fn view(
     let list_height = (switcher.candidates.len().min(VISIBLE_ROWS) as f32 * ROW)
         .min((height - 3.0 * space::S6).max(0.0));
 
-    let native_glass = theme::glass(&state.settings) && !cx.system_reduced_transparency();
+    let native_glass = theme::glass(&state.look()) && !cx.system_reduced_transparency();
     let panel = tab_panel(PANEL, theme)
-        .shadow(8.0, 26.0, theme.overlay_shadow)
         .liquid_glass(
             native_glass,
             theme.overlay_glass,
@@ -260,25 +261,16 @@ pub(crate) fn view(
 }
 
 pub(in crate::ui) fn tab_panel(key: &str, theme: &Theme) -> El {
-    col()
+    crate::ui::components::surface::popover(col(), radius::LG, theme.overlay_panel, theme)
         .key(key)
         .w_full()
         .max_w(WIDTH)
         .padding(space::S2)
-        .radius(radius::LG)
-        .continuous_corners()
-        .fill(theme.overlay_panel)
-        .border(1.0, theme.overlay_border)
 }
 
 fn entry(tab: &Tab, selected: bool, theme: &Theme) -> El {
     let id = tab.id();
     let entry = tab_entry(entry_key(id), tab, selected, theme);
-    let entry = if selected {
-        entry.fill(theme.overlay_selected)
-    } else {
-        entry
-    };
     entry
         .on_pointer_move_local(move |state: &mut AppState, _, tx| {
             if let Some(switcher) = &mut state.tab_switcher
@@ -322,7 +314,7 @@ pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &T
     let symbol = tab_symbol(tab, 18.0, theme);
     let mut labels = col().min_w(0.0).grow(1.0).child(
         text(title)
-            .font(type_::BODY)
+            .font(theme::row_type(selected))
             .color(theme.text)
             .single_line()
             .truncate(),
@@ -336,14 +328,12 @@ pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &T
                 .truncate(),
         );
     }
-    row()
+    crate::ui::components::controls::result_row(theme, selected, radius::MD)
         .key(key)
-        .w_full()
         .h(ROW)
         .min_h(ROW)
         .px(space::S3)
         .gap(space::S3)
-        .center_y()
         .role("option")
         .label(if selected {
             format!("{title}, selected")
@@ -351,7 +341,6 @@ pub(in crate::ui) fn tab_entry(key: String, tab: &Tab, selected: bool, theme: &T
             title.to_owned()
         })
         .preserve_focus_on_press(true)
-        .hover(theme.hover)
         .child(symbol)
         .child(labels)
 }
@@ -496,6 +485,38 @@ mod tests {
         release(&mut runtime);
         assert!(runtime.state.tab_switcher.is_none());
         assert_eq!(runtime.state.browser.recent_tabs(), ids);
+    }
+
+    #[test]
+    fn switching_skips_recent_tabs_in_other_spaces_but_keeps_favourites() {
+        let (mut runtime, ids) = runtime();
+        runtime.update(|state, _| {
+            let work = state.browser.create_space("Work", None, None).unwrap();
+            state.activate(ids[2]);
+            state.activate(ids[0]);
+            assert!(state.browser.move_tab_to_space(ids[2], work));
+        });
+        cycle(&mut runtime, false);
+        assert_eq!(
+            runtime.state.tab_switcher.as_ref().unwrap().candidates,
+            ids[..2]
+        );
+        release(&mut runtime);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[1]);
+    }
+
+    #[test]
+    fn moving_the_selected_candidate_to_another_space_cancels_the_switch() {
+        let (mut runtime, ids) = runtime();
+        cycle(&mut runtime, true);
+        runtime.update(|state, tx| {
+            let work = state.browser.create_space("Work", None, None).unwrap();
+            assert!(state.browser.move_tab_to_space(ids[2], work));
+            assert!(reconcile(state, tx));
+            assert!(state.tab_switcher.is_none());
+        });
+        release(&mut runtime);
+        assert_eq!(runtime.state.browser.active_tab().unwrap().id(), ids[0]);
     }
 
     #[test]

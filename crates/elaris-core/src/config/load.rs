@@ -13,10 +13,9 @@ use crate::appearance::{AccentColor, BackgroundColor, GlassStyle};
 use crate::keybindings::{Chord, KeyBindings};
 use crate::permissions::{AutoplayPolicy, PermissionKind, PermissionState, PermissionStore};
 use crate::settings::{
-    AddressBarPosition, BrowsingDataKind, ContentBlockList, DownloadDirectory,
+    AddressBarPosition, BrowsingDataKind, CompactToolbarStyle, ContentBlockList, DownloadDirectory,
     MAX_CUSTOM_CONTENT_BLOCKER_FILTERS_BYTES, NewTabPosition, PageStyle, PinnedClose, Settings,
-    SidebarSide, SiteForceDark, StartupMode, TabLayout, Toolbar, ToolbarArea, ToolbarItem,
-    WindowDecorations,
+    SidebarSide, SiteForceDark, StartupMode, Toolbar, ToolbarArea, ToolbarItem, WindowDecorations,
 };
 use elaris_memory_saver::MemorySaver;
 
@@ -30,8 +29,22 @@ pub struct ConfigLoad {
     pub issues: Vec<String>,
 }
 
-/// Loads `config.toml`, creating a default file only when it does not yet exist.
+/// Loads `config.toml`, and the `theme.toml` beside it, creating a default of either only when
+/// it does not yet exist.
 pub fn load_or_create(path: &Path) -> Result<ConfigLoad, String> {
+    let mut load = load_config(path)?;
+    let (themes, theme_issues) =
+        crate::theme::file::load_or_create(&crate::theme::file::path_beside(path));
+    load.settings.themes = themes;
+    load.issues.extend(
+        theme_issues
+            .into_iter()
+            .map(|issue| format!("{}: {issue}", crate::theme::file::FILE_NAME)),
+    );
+    Ok(load)
+}
+
+fn load_config(path: &Path) -> Result<ConfigLoad, String> {
     match fs::read_to_string(path) {
         Ok(contents) => parse(&contents),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -67,15 +80,11 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = bool_value(&document, "general", "confirm_quit", &mut issues) {
         settings.confirm_quit = value;
     }
-    if let Some(value) = string_value(&document, "appearance", "tab_layout", &mut issues) {
-        if let Some(layout) = TabLayout::ALL
-            .into_iter()
-            .find(|layout| layout.config_key() == value)
-        {
-            settings.tab_layout = layout;
-        } else {
-            issues.push(format!("Invalid value for [appearance].tab_layout: {value:?}; expected vertical or horizontal"));
-        }
+    if let Some(value) = bool_value(&document, "general", "confirm_folder_delete", &mut issues) {
+        settings.confirm_folder_delete = value;
+    }
+    if let Some(value) = bool_value(&document, "appearance", "show_space_name", &mut issues) {
+        settings.show_space_name = value;
     }
     if let Some(value) = string_value(&document, "appearance", "address_bar", &mut issues) {
         if let Some(position) = AddressBarPosition::ALL
@@ -89,9 +98,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
             ));
         }
     }
-    if let Some(value) = bool_value(&document, "appearance", "compact_tabs", &mut issues) {
-        settings.compact_tabs = value;
-    }
     if let Some(value) = string_value(&document, "appearance", "font", &mut issues) {
         let value = value.trim();
         if !value.is_empty() {
@@ -100,33 +106,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     }
     if let Some(value) = bool_value(&document, "appearance", "collapsed_toolbar", &mut issues) {
         settings.collapsed_toolbar = value;
-    }
-    if let Some(value) = bool_value(&document, "appearance", "open_tab_on_startup", &mut issues) {
-        settings.open_tab_on_startup = value;
-    }
-    if let Some(value) = bool_value(
-        &document,
-        "appearance",
-        "show_tab_strip_when_empty",
-        &mut issues,
-    ) {
-        settings.show_tab_strip_when_empty = value;
-    }
-    if let Some(value) = bool_value(
-        &document,
-        "appearance",
-        "horizontal_address_bar_full_width",
-        &mut issues,
-    ) {
-        settings.horizontal_address_bar_full_width = value;
-    }
-    if let Some(value) = bool_value(
-        &document,
-        "appearance",
-        "horizontal_full_pinned_tabs",
-        &mut issues,
-    ) {
-        settings.horizontal_full_pinned_tabs = value;
     }
     if let Some(value) = string_value(&document, "appearance", "sidebar_side", &mut issues) {
         if let Some(side) = SidebarSide::ALL
@@ -174,9 +153,6 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
         &mut issues,
     ) {
         settings.pinned_other_sites_in_new_tab = value;
-    }
-    if let Some(value) = bool_value(&document, "appearance", "bookmarks_bar", &mut issues) {
-        settings.bookmarks_bar = value;
     }
     let mut start_listed = false;
     for area in [ToolbarArea::Start, ToolbarArea::End] {
@@ -228,6 +204,14 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
     if let Some(value) = bool_value(&document, "appearance", "sidebar_collapsed", &mut issues) {
         settings.sidebar_collapsed = value;
     }
+    if let Some(value) = bool_value(
+        &document,
+        "appearance",
+        "feedback_bar_dismissed",
+        &mut issues,
+    ) {
+        settings.feedback_bar_dismissed = value;
+    }
     if let Some(value) = string_value(&document, "appearance", "page_style", &mut issues) {
         if let Some(style) = PageStyle::ALL
             .into_iter()
@@ -237,6 +221,23 @@ pub fn parse(contents: &str) -> Result<ConfigLoad, String> {
         } else {
             issues.push(format!(
                 "Invalid value for [appearance].page_style: {value:?}; expected card or edge_to_edge"
+            ));
+        }
+    }
+    if let Some(value) = string_value(
+        &document,
+        "appearance",
+        "compact_toolbar_style",
+        &mut issues,
+    ) {
+        if let Some(style) = CompactToolbarStyle::ALL
+            .into_iter()
+            .find(|style| style.config_key() == value)
+        {
+            settings.compact_toolbar_style = style;
+        } else {
+            issues.push(format!(
+                "Invalid value for [appearance].compact_toolbar_style: {value:?}; expected docked or floating"
             ));
         }
     }

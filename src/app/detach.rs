@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use elaris_ui::{AppHandle, Tx, WindowHandle};
 
 use super::{AppState, unregister_window};
+use crate::platform::desktop_drag::Placement;
 use crate::tab::TabId;
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -38,12 +39,9 @@ pub(crate) fn release(source: &AppState, tab: TabId, grouped: bool) -> bool {
     let Some(placement) = placement(source.window_id) else {
         return false;
     };
-    let mut destination = AppState::new_window();
-    destination.discard_startup_tab();
-    if source.browser.private {
-        destination.make_private();
-    }
-    destination.omnibox.close();
+    let Some(mut destination) = source.new_window_for_detach() else {
+        return false;
+    };
     destination.pending_detach = true;
     let id = destination.window_id;
     let (window, app) = crate::queue_browser_window(destination, Some(placement));
@@ -156,108 +154,20 @@ fn discard(detach: Detach) {
     detach.window.close();
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Placement {
-    #[cfg(target_os = "macos")]
-    pointer: objc2_foundation_02::NSPoint,
-    #[cfg(target_os = "macos")]
-    usable: objc2_foundation_02::NSRect,
-    #[cfg(target_os = "linux")]
-    x11: crate::platform::linux::x11::Placement,
-}
-
 #[cfg(target_os = "macos")]
 fn placement(source: u64) -> Option<Placement> {
-    use objc2_app_kit_02::{NSEvent, NSScreen};
-    use objc2_foundation_02::MainThreadMarker;
-
     let windows = super::WINDOW_REGISTRY.get()?.lock().ok()?;
-    let frame = crate::platform::macos::window::with_window(windows.get(&source)?, |native| {
-        native.frame()
-    })?;
-    let main = MainThreadMarker::new()?;
-    // SAFETY: the drag handler is on AppKit's main thread.
-    let pointer = unsafe { NSEvent::mouseLocation() };
-    let hit = crate::platform::macos::drag_overlay::window_below_preview(pointer, main);
-    // Finder and the wallpaper can have window numbers. Only an Elaris hit consumes this drop.
-    let browser_hit = u32::try_from(hit).ok().is_some_and(|hit| {
-        windows
-            .values()
-            .any(|window| window.window_number() == Some(hit))
-    });
-    if !can_detach_at(frame, pointer, browser_hit) {
-        return None;
-    }
-    let usable = NSScreen::screens(main)
-        .iter()
-        .map(|screen| screen.visibleFrame())
-        .find(|frame| contains(*frame, pointer, 0.0))?;
-    Some(Placement { pointer, usable })
-}
-
-#[cfg(target_os = "macos")]
-fn can_detach_at(
-    source: objc2_foundation_02::NSRect,
-    pointer: objc2_foundation_02::NSPoint,
-    browser_hit: bool,
-) -> bool {
-    const EDGE_DISTANCE: f64 = 28.0;
-    !browser_hit && !contains(source, pointer, EDGE_DISTANCE)
-}
-
-#[cfg(target_os = "macos")]
-fn contains(
-    rect: objc2_foundation_02::NSRect,
-    point: objc2_foundation_02::NSPoint,
-    margin: f64,
-) -> bool {
-    point.x >= rect.origin.x - margin
-        && point.y >= rect.origin.y - margin
-        && point.x < rect.origin.x + rect.size.width + margin
-        && point.y < rect.origin.y + rect.size.height + margin
+    crate::platform::desktop_drag::placement(windows.get(&source)?, windows.values())
 }
 
 #[cfg(target_os = "linux")]
 fn placement(source: u64) -> Option<Placement> {
-    let window = super::native_window(source)?;
-    Some(Placement {
-        x11: crate::platform::linux::x11::placement(&window)?,
-    })
+    crate::platform::desktop_drag::placement(&super::native_window(source)?)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn placement(_: u64) -> Option<Placement> {
     None
-}
-
-impl Placement {
-    pub(crate) fn apply(self, window: &WindowHandle) {
-        #[cfg(target_os = "macos")]
-        crate::platform::macos::window::with_window(window, |native| {
-            native.setFrame_display(self.frame_near_pointer(native.frame().size), true);
-        });
-        #[cfg(target_os = "linux")]
-        self.x11.apply(window);
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let _ = window;
-    }
-
-    #[cfg(target_os = "macos")]
-    fn frame_near_pointer(self, size: objc2_foundation_02::NSSize) -> objc2_foundation_02::NSRect {
-        use objc2_foundation_02::{NSPoint, NSRect, NSSize};
-
-        let width = size.width.min(self.usable.size.width);
-        let height = size.height.min(self.usable.size.height);
-        let x = (self.pointer.x - width / 4.0).clamp(
-            self.usable.origin.x,
-            self.usable.origin.x + self.usable.size.width - width,
-        );
-        let y = (self.pointer.y - height + 48.0).clamp(
-            self.usable.origin.y,
-            self.usable.origin.y + self.usable.size.height - height,
-        );
-        NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
-    }
 }
 
 #[cfg(test)]
@@ -359,30 +269,5 @@ mod tests {
                 .unwrap()
                 .contains_key(&id)
         );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn placement_clamps_to_the_pointer_display_in_negative_coordinates() {
-        use objc2_foundation_02::{NSPoint, NSRect, NSSize};
-
-        let usable = NSRect::new(NSPoint::new(-1200.0, 40.0), NSSize::new(1200.0, 800.0));
-        let placement = Placement {
-            pointer: NSPoint::new(-20.0, 55.0),
-            usable,
-        };
-        let frame = placement.frame_near_pointer(NSSize::new(960.0, 640.0));
-        assert_eq!(frame.origin, NSPoint::new(-960.0, 40.0));
-        assert_eq!(frame.size, NSSize::new(960.0, 640.0));
-    }
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn detachment_requires_clearance_and_yields_to_browser_windows() {
-        use objc2_foundation_02::{NSPoint, NSRect, NSSize};
-
-        let source = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(800.0, 600.0));
-        assert!(!can_detach_at(source, NSPoint::new(810.0, 300.0), false));
-        assert!(!can_detach_at(source, NSPoint::new(900.0, 300.0), true));
-        assert!(can_detach_at(source, NSPoint::new(900.0, 300.0), false));
     }
 }

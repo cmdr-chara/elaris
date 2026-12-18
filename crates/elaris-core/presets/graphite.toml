@@ -1,0 +1,8 @@
+name = "Graphite"
+description = "Solid, quiet and colourless."
+mode = "dark"
+accent = "gray"
+background = "#232326"
+background_strength = 100
+glass = false
+grain = 0

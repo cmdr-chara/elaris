@@ -1,0 +1,10 @@
+name = "Sunset"
+description = "Plum dusk melting into ember."
+mode = "dark"
+accent = "orange"
+background = "#5a1f3a"
+gradient_to = "#8a3a14"
+background_strength = 80
+glass = true
+tint = 30
+grain = 20

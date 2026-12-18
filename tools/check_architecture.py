@@ -2,15 +2,14 @@
 
 """Check the workspace's architectural boundaries (see "Boundaries" in docs/architecture.md).
 
-Three rules, driven by the tables below so a new crate or exception is one line:
+Three rules, driven by the tables below:
 
 1. Domain crates (settings, session, commands, ...) never depend on Elaris UI or on a windowing or graphics crate.
 2. Elaris UI crates never depend on a browser crate. The framework knows nothing about tabs or history.
 3. Operating-system framework crates (objc2, wayland, x11rb, ...) are used only in `src/platform/` and the engine's
-   graphics code. Shared browser logic reaches the OS through a facade in `src/platform/`. Existing exceptions are
-   listed with a reason in `KNOWN_EXCEPTIONS`; a new one fails the check, and an entry whose file no longer needs it
-   fails too, so the list only shrinks. Where a file uses `cfg(target_os)` is deliberately not checked: a conditional
-   that selects a facade or a field is fine, and counting them rewards hiding them.
+   graphics code. Shared browser logic reaches the OS through a facade in `src/platform/`. Where a file uses
+   `cfg(target_os)` is deliberately not checked: a conditional that selects a facade or a field is fine,
+   and counting them rewards hiding them.
 
 Dependencies come from `cargo metadata --no-deps`, so this needs no network and runs in a second.
 """
@@ -45,12 +44,6 @@ OS_CRATE_USE = re.compile(
 )
 # Where those crates belong: the platform layer, and the engine's graphics presentation (Metal, dmabuf, Wayland).
 OS_CODE_HOMES = ("src/platform/", "src/engine/gpu.rs", "src/engine/wayland.rs", "src/engine/wayland/")
-# Files outside those homes that still call the OS directly, and what would move them. Remove an entry when its file
-# is clean; do not add one to get a change through.
-KNOWN_EXCEPTIONS = {
-    "src/app/detach.rs": "positions a detached window from NSEvent and NSScreen; belongs behind src/platform/macos",
-    "src/app/cross_window_drag.rs": "reads the pointer and window under it through AppKit; belongs behind src/platform/macos",
-}
 SCANNED_ROOTS = ("src", *(f"crates/{name}/src" for name in DOMAIN_CRATES))
 
 
@@ -104,18 +97,11 @@ def os_framework_users(root: Path = ROOT) -> list:
 
 
 def os_framework_violations(users: list) -> list:
-    outside = [user for user in users if not user.startswith(OS_CODE_HOMES)]
-    problems = [
+    return [
         f"{user} uses an operating-system framework crate; put that code behind a facade in src/platform/"
-        for user in outside
-        if user not in KNOWN_EXCEPTIONS
+        for user in users
+        if not user.startswith(OS_CODE_HOMES)
     ]
-    problems += [
-        f"{entry} no longer uses one; remove it from KNOWN_EXCEPTIONS in tools/check_architecture.py"
-        for entry in KNOWN_EXCEPTIONS
-        if entry not in outside
-    ]
-    return problems
 
 
 def main() -> int:

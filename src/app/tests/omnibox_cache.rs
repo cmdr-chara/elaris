@@ -7,7 +7,6 @@
 use super::*;
 use crate::omnibox::{self, Completion};
 use elaris_core::address::SearchEngine;
-use elaris_core::settings::TabLayout;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -297,19 +296,6 @@ fn collapsing_the_sidebar_invalidates() {
     assert!(
         !Rc::ptr_eq(&before, &after),
         "collapsing the sidebar reused stale results"
-    );
-}
-
-#[test]
-fn switching_tab_layout_invalidates() {
-    let mut state = AppState::new(None);
-    state.open_omnibox(omnibox::Mode::New);
-    let before = state.suggestions();
-    state.settings.tab_layout = TabLayout::Horizontal;
-    let after = state.suggestions();
-    assert!(
-        !Rc::ptr_eq(&before, &after),
-        "a tab layout change reused stale results"
     );
 }
 

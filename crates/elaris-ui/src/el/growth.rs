@@ -17,6 +17,12 @@ impl El {
         self.cold_mut().growth = Some(Box::new(spec));
         self
     }
+    /// Reveal consecutive [`El::fold_glide`] rows from the last row up. Pair with
+    /// [`El::ride_bottom`] inside each row to slide the block under its top edge.
+    pub fn folds_from_bottom(mut self) -> Self {
+        self.cold_mut().folds_from_bottom = true;
+        self
+    }
     /// Rounds each content- or length-sized in-flow child's height on a non-wrapping flex column
     /// to a whole point (`(h + 0.5).floor()`, matching `Math.round`), inside Taffy's flexbox
     /// solver, as TanStack Virtual's `measureElement` returning `Math.round(borderBoxSize.blockSize)`

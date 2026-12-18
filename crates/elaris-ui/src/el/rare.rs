@@ -120,6 +120,7 @@ pub(crate) struct ElCold {
     pub(crate) sticky: Option<Box<Sticky>>,
     pub(crate) scroll_edges: ScrollEdges,
     pub(crate) growth: Option<Box<GrowthSpec>>,
+    pub(crate) folds_from_bottom: bool,
     pub(crate) virtual_estimate: Option<f32>,
     /// Axis of a virtual list (`None` for `.virtualize(..)`, which auto-detects from layout/scroll).
     pub(crate) virtual_axis: Option<crate::el::virtual_list::VirtualAxis>,
@@ -217,6 +218,7 @@ impl Empty for ElCold {
         sticky: None,
         scroll_edges: ScrollEdges { fade: 0.0, fade_style: crate::el::FadeStyle::SMOOTH, margin: 0.0, anchor: false, no_anchor: false },
         growth: None,
+        folds_from_bottom: false,
         virtual_estimate: None,
         virtual_axis: None,
         virtual_grid: None,

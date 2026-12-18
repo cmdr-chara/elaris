@@ -425,7 +425,7 @@ impl NativeSurface {
     /// it draws.
     #[cfg(target_os = "linux")]
     pub fn push_dmabuf(&self, frame: linux::Dmabuf, frame_id: u64) -> Result<(), String> {
-        let size = frame.size();
+        let size = frame.copy_size();
         if size.contains(&0) || size.iter().any(|v| *v > 16384) {
             return Err("video size must be 1..16384".into());
         }

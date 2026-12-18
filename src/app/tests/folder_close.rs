@@ -58,7 +58,7 @@ fn undo(state: &mut AppState) {
 }
 
 fn confirm_close(state: &mut AppState, folder: FolderId) {
-    state.ask_close_folder(folder);
+    state.ask_delete_folder(folder, &mut Tx::default());
     assert_eq!(state.folder_close_prompt(), Some(folder));
     state.close_folder(folder, &mut Tx::default());
 }
@@ -71,6 +71,8 @@ fn remember(state: &mut AppState, url: &str) {
         pinned_page: None,
         custom_title: None,
         folder: None,
+        space: state.browser.active_space(),
+        slot: 0,
         reopened: Default::default(),
         order: 0,
     });
@@ -119,7 +121,7 @@ fn undo_brings_back_a_large_folder_with_its_subfolders_split_and_place() {
     let toast = state.toasts.shown.last().unwrap();
     assert_eq!(
         toast.toast.message,
-        "Closed \u{201c}Work\u{201d} and 12 tabs"
+        "Deleted \u{201c}Work\u{201d} and 12 tabs"
     );
     assert!(state.browser.splits().all(|split| {
         split
@@ -337,34 +339,119 @@ fn a_page_that_stays_or_a_changed_folder_closes_nothing() {
     assert!(state.recently_closed().is_empty());
 }
 
-#[test]
-fn the_menu_dialog_and_toast_close_and_bring_back_the_folder() {
-    let (mut state, tabs) = window(&["https://a.example/", "https://b.example/"]);
-    let folder = state.browser.create_folder(&tabs[1..], "Work").unwrap();
-    state.open_folder_menu(folder, PointerPress { x: 120.0, y: 160.0 });
+fn menu_window(state: AppState, folder: FolderId) -> Runtime<AppState> {
     let mut runtime = Runtime::new(
         state,
         crate::ui::view,
         (1280.0, 800.0),
         Env::new(false, 1.0),
     );
-    let click = |runtime: &mut Runtime<AppState>, label: &str| {
-        runtime.frame(0.0);
-        let element = runtime
-            .elements()
-            .into_iter()
-            .find(|element| element.label.as_deref() == Some(label))
-            .unwrap_or_else(|| panic!("{label} is rendered"));
-        let [x, y, w, h] = element.rect;
-        runtime.pointer_down(x + w / 2.0, y + h / 2.0);
-        runtime.frame(0.0);
-        runtime.pointer_up(x + w / 2.0, y + h / 2.0);
-        runtime.frame(0.0);
-    };
-    click(&mut runtime, "Close Folder and Tabs");
+    open_menu(&mut runtime, folder);
+    runtime
+}
+
+/// Opens `folder`'s menu and lets its rows settle.
+fn open_menu(runtime: &mut Runtime<AppState>, folder: FolderId) {
+    let point = PointerPress { x: 120.0, y: 160.0 };
+    runtime.update(|state, _| state.open_folder_menu(folder, point));
+    runtime.frame(0.016);
+    runtime.frame(0.5);
+}
+
+fn click(runtime: &mut Runtime<AppState>, label: &str) {
+    runtime.frame(0.0);
+    let element = runtime
+        .elements()
+        .into_iter()
+        .find(|element| !element.exiting && element.label.as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("{label} is rendered"));
+    let [x, y, w, h] = element.rect;
+    runtime.pointer_down(x + w / 2.0, y + h / 2.0);
+    runtime.frame(0.0);
+    runtime.pointer_up(x + w / 2.0, y + h / 2.0);
+    runtime.frame(0.0);
+}
+
+fn shows_text(runtime: &Runtime<AppState>, text: &str) -> bool {
+    runtime
+        .elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(text))
+}
+
+#[test]
+fn deleting_an_empty_folder_asks_nothing() {
+    let (mut state, _) = window(&[]);
+    let empty = state
+        .browser
+        .create_empty_folder(TabSection::Regular, None, "Empty")
+        .unwrap();
+    let mut runtime = menu_window(state, empty);
+    assert!(!shows_text(&runtime, "0 tabs"));
+    click(&mut runtime, "Delete Folder");
+    assert!(runtime.state.browser.folder(empty).is_none());
+    assert_eq!(runtime.state.folder_close_prompt(), None);
+}
+
+#[test]
+fn the_delete_prompt_counts_every_tab_and_subfolder_inside() {
+    let (mut state, tabs) = window(&["https://a.example/", "https://b.example/"]);
+    let folder = state.browser.create_folder(&tabs[1..2], "Reading").unwrap();
+    let inner = state
+        .browser
+        .create_empty_folder(TabSection::Regular, Some(folder), "Papers")
+        .unwrap();
+    state.move_tab_into_folder(tabs[2], inner);
+    let mut runtime = menu_window(state, folder);
+    assert!(shows_text(&runtime, "2 tabs"));
+    click(&mut runtime, "Delete Folder");
+    assert_eq!(runtime.state.folder_close_prompt(), Some(folder));
+    runtime.frame(0.0);
+    assert!(shows_text(&runtime, "Delete \u{201c}Reading\u{201d}?"));
+    assert!(shows_text(
+        &runtime,
+        "Its 2 tabs and 1 subfolder will be closed."
+    ));
+    click(&mut runtime, "Cancel");
+    assert!(runtime.state.browser.folder(folder).is_some());
+}
+
+#[test]
+fn dont_ask_again_skips_the_prompt_until_settings_turn_it_back_on() {
+    let (mut state, tabs) = window(&["https://a.example/", "https://b.example/"]);
+    let first = state.browser.create_folder(&tabs[1..2], "One").unwrap();
+    let second = state.browser.create_folder(&tabs[2..], "Two").unwrap();
+    let mut runtime = menu_window(state, first);
+    click(&mut runtime, "Delete Folder");
+    click(&mut runtime, "Don\u{2019}t ask again");
+    click(&mut runtime, "Delete");
+    assert!(runtime.state.browser.folder(first).is_none());
+    assert!(!runtime.state.settings.confirm_folder_delete);
+
+    open_menu(&mut runtime, second);
+    click(&mut runtime, "Delete Folder");
+    assert_eq!(runtime.state.folder_close_prompt(), None);
+    assert!(runtime.state.browser.folder(second).is_none());
+
+    let (mut state, tabs) = window(&["https://c.example/"]);
+    state.settings.confirm_folder_delete = false;
+    let third = state.browser.create_folder(&tabs[1..], "Three").unwrap();
+    let mut runtime = menu_window(state, third);
+    runtime.update(|state, _| state.set_confirm_folder_delete(true));
+    open_menu(&mut runtime, third);
+    click(&mut runtime, "Delete Folder");
+    assert_eq!(runtime.state.folder_close_prompt(), Some(third));
+}
+
+#[test]
+fn the_menu_dialog_and_toast_close_and_bring_back_the_folder() {
+    let (mut state, tabs) = window(&["https://a.example/", "https://b.example/"]);
+    let folder = state.browser.create_folder(&tabs[1..], "Work").unwrap();
+    let mut runtime = menu_window(state, folder);
+    click(&mut runtime, "Delete Folder");
     assert_eq!(runtime.state.folder_close_prompt(), Some(folder));
     assert!(runtime.state.browser.tab(tabs[1]).is_some());
-    click(&mut runtime, "Close Folder");
+    click(&mut runtime, "Delete");
     assert!(runtime.state.browser.folder(folder).is_none());
     assert_eq!(runtime.state.browser.tabs().len(), 1);
     click(&mut runtime, "Undo");
@@ -776,4 +863,34 @@ fn undo_trims_a_split_across_subfolders_without_moving_its_tabs() {
     );
     assert_eq!(urls(&state, f2), ["https://c.example/"]);
     assert!(state.browser.splits().all(|split| split.pane_count <= 2));
+}
+
+#[test]
+fn keyboard_reopens_a_folder_once_in_its_original_space() {
+    let (mut state, tabs, outer, _) = three_pane_split_in_nested_folder();
+    let space = state.browser.active_space();
+    let work = state.browser.create_space("Work", None, None).unwrap();
+    let before = urls(&state, outer);
+    confirm_close(&mut state, outer);
+    state.switch_space(work, &mut Tx::default());
+    state.browser.open_tab("other.test").unwrap();
+
+    crate::shortcuts::dispatch(
+        &mut state,
+        crate::shortcuts::Shortcut::ReopenClosedTab,
+        &mut Tx::default(),
+    );
+    assert_eq!(state.browser.active_space(), space);
+    let copy = folder_named(&state, "Outer").unwrap();
+    assert_eq!(urls(&state, copy), before);
+    assert_eq!(state.browser.split.unwrap().row_ranges(), [0..2, 2..3]);
+    assert_eq!(state.browser.active_tab().unwrap().url, before[1]);
+    assert_eq!(state.browser.space_tab_count(work), 1);
+    assert!(state.browser.tab(tabs[2]).is_none());
+    assert!(state.recently_closed().is_empty());
+
+    // The earlier toast, if still visible, must not build another folder.
+    undo(&mut state);
+    assert_eq!(state.browser.folders().len(), 2);
+    assert_eq!(state.browser.tabs().len(), 5);
 }

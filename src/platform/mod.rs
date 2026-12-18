@@ -11,6 +11,7 @@ pub(crate) mod macos;
 pub(crate) mod windows;
 
 pub(crate) mod default_browser;
+pub(crate) mod desktop_drag;
 pub(crate) mod haptics;
 pub(crate) mod trackpad;
 

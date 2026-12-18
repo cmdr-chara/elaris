@@ -1,0 +1,21 @@
+--- a/Libraries/LibWeb/Painting/PaintingRustBridge.cpp
++++ b/Libraries/LibWeb/Painting/PaintingRustBridge.cpp
+@@ -14,6 +14,7 @@
+ #include <LibGfx/GradientInterpolation.h>
+ #include <LibGfx/Matrix4x4.h>
+ #include <LibWeb/Animations/RecordHandles.h>
++#include <LibURL/ExtensionScheme.h>
+ #include <LibWeb/CSS/Enums.h>
+ #include <LibWeb/CSS/VisualViewport.h>
+ #include <LibWeb/Compositor/CompositorHost.h>
+@@ -564,6 +565,10 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
+             // NB: The container of a local root lives in another process, which replicates its used color scheme.
+             opaque_canvas = document.navigable()->container_state().used_color_scheme != color_scheme;
+         }
++        // NB: A frame of an extension is an overlay that the extension designed to sit transparently over the page, as
++        //     the password manager's prompts and icons do, so a page of another color scheme does not give it a backdrop.
++        if (URL::is_extension_scheme(document.url().scheme()))
++            opaque_canvas = false;
+         inputs.canvas_fill_rect = config.canvas_fill_rect;
+         inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);
+         inputs.opaque_canvas = opaque_canvas;

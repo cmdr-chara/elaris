@@ -21,7 +21,7 @@ pub(super) fn leading(state: &AppState, theme: &Theme, reduced: bool) -> Option<
         Scope::Engine => name.to_owned(),
         _ => name.to_lowercase(),
     };
-    let toolbar = state.toolbar_address_bar();
+    let toolbar = state.inline_omnibox();
     let height = if toolbar {
         theme::CLOSE_BUTTON
     } else {
@@ -73,7 +73,7 @@ fn scope_transition(reduced: bool) -> Transition {
 }
 
 pub(super) fn editor(state: &AppState, suggestions: &[Suggestion], theme: &Theme) -> El {
-    let style = if state.toolbar_address_bar() {
+    let style = if state.inline_omnibox() {
         type_::BODY
     } else {
         theme::OMNIBOX_INPUT_TEXT

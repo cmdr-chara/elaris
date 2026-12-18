@@ -1,55 +1,31 @@
-# Elaris — Agent Guidelines
+# Elaris
 
-Elaris is a cross-platform browser written in Rust. It uses Elaris UI, an in-repo framework derived from Rune, for its desktop UI and a pinned upstream Ladybird revision for its web engine. macOS and Linux are both first-class targets.
+Elaris is a Rust browser for macOS and Linux. Use [SETUP.md](SETUP.md) for UI-only, native Ladybird and Docker builds.
 
-## Principles
+## Task prompt
 
-- Keep the code simple, readable, and maintainable.
-- Prefer small, focused modules over unnecessary crates or abstractions.
-- Follow existing conventions and use Elaris UI's built-in APIs where possible.
-- Keep application state separate from UI rendering.
-- Avoid platform-specific code in shared browser logic.
-- Make focused changes; don't refactor unrelated code.
+- **Objective** — What should change for the user, and what must keep working?
+- **Deliverables** — Which behavior, files or findings should the task produce?
+- **Acceptance criteria** — Which examples, tests or observations demonstrate success?
 
-## Ladybird
+Example: “Fix keyboard focus after closing the active tab. Include a regression test. With two tabs open, close one with the keyboard and verify the remaining tab accepts keyboard input without a click.”
 
-- Use a pinned upstream Ladybird revision; do not maintain a separate fork.
-- Keep integration code in Elaris, outside Ladybird's source tree.
-- Only add small, documented patches when strictly necessary.
-- Do not modify vendored dependencies directly.
+## Project constraints
 
-## Workflow
+- Keep changes focused. Reuse Elaris UI components and tokens, separate browser state from rendering and isolate platform code under `src/platform/`.
+- Keep default `cargo run` independent of Ladybird. Integrate the pinned upstream engine from Elaris. Leave vendor sources untouched and document any necessary minimal patches.
+- Prefer the current checkout. If a worktree is necessary, reuse the main Ladybird build where possible.
 
-- See [SETUP.md](SETUP.md) for UI-only, native engine, and Docker setup.
+## Acceptance and delivery
 
-- Check the existing code and relevant documentation before changing anything.
-- Keep `cargo run` working without requiring Ladybird until integration is explicitly enabled.
-- Keep `Cargo.toml` valid TOML 1.0: use dependency subtables or single-line inline tables, not multiline inline tables. Validate manifest edits with `cargo metadata --locked --no-deps --format-version 1` before finishing.
-- Run `cargo fmt --check`, `cargo check --locked`, `cargo clippy --locked -- -D warnings`, and `cargo test --locked` after changes.
-- Test on macOS and Linux where possible; clearly state what was not tested.
-- Summarize what changed and note any limitations or follow-up work.
-- I honestly hate worktrees, so avoid them as much as possible or atlease share the ladybird build from main.
+Verify the requested outcome directly. For a bug, reproduce it and check the same case after the fix. Apply every relevant row below. See [the contributor checks](CONTRIBUTING.md#check-your-change) for commands and platform coverage.
 
-Don't add features, dependencies, or complexity beyond what's needed for the task.
+| Change | Evidence |
+| --- | --- |
+| Documentation or prompts only | Review the diff, validate references and check the instructions against a representative task. |
+| Code | Run `./elaris check` and exercise changed behavior on macOS and Linux where available. |
+| Visible UI | Inspect the affected states in the app or gallery and compare captures when useful. |
+| Ladybird bridge | Follow the [bridge test guide](bridge/README.md) and check the UI-only build. |
+| Cargo manifests | Use TOML 1.0 dependency subtables or single-line inline tables. Run `cargo metadata --locked --no-deps --format-version 1`. |
 
-## Commit Messages
-
-- Use Conventional Commits for every commit so the history can support automated changelogs and versioning.
-- Format: `<type>[optional scope][!]: <description>`. The type is required; use a concise description immediately after the colon and space.
-- Use `feat` for a new feature and `fix` for a bug fix. Other types such as `build`, `chore`, `ci`, `docs`, `perf`, `refactor`, `style`, and `test` are allowed when they describe the change.
-- A scope is optional and should name the affected area, for example `feat(parser): add array parsing`.
-- A body is optional and starts after a blank line. Footers are optional, follow a blank line, and use trailer syntax such as `Refs: #123`.
-- Mark breaking API changes with `!` before the colon, a `BREAKING CHANGE: <description>` footer, or both. Keep `BREAKING CHANGE` uppercase.
-- `feat` normally indicates a MINOR version change, `fix` a PATCH, and a breaking change a MAJOR. Other types have no implied version effect unless they include a breaking change.
-
-Examples:
-
-```text
-feat: add tab search
-fix(parser): handle empty input
-docs!: restructure configuration guide
-
-BREAKING CHANGE: configuration keys have moved under `browser`.
-```
-
-After each implementation, commit all changes in logical groups.
+Commit task changes in logical groups using Conventional Commits (`feat` for features, `fix` for fixes, `!` or a `BREAKING CHANGE:` footer for breaking changes). Report the result, checks run and any untested platforms or remaining blockers.

@@ -4,13 +4,18 @@ use super::*;
 
 impl RuntimeCore {
     /// Put `sans` and `mono` behind the `Family::Sans` and `Family::Mono` slots, as
-    /// `Tx::set_font_families` does from a handler. Every runtime on this thread follows on its
-    /// next frame (all of an app's windows and overlays), and windows opened later start in
-    /// them. This one drops what it shaped and measured in the old families now. Asking for the
-    /// families it already has costs nothing.
+    /// `Tx::set_font_families` does from a handler. Runtimes without window-local families
+    /// follow on their next frame, and windows opened later start in these families.
+    /// This runtime drops its shaped layouts now if its families changed.
     pub fn set_font_families(&mut self, sans: &str, mono: &str) {
         crate::text::choose_families(sans, mono);
         self.follow_font_families();
+    }
+
+    pub(super) fn set_window_font_families(&mut self, sans: &str, mono: &str) {
+        if self.text.set_window_families(sans, mono) {
+            self.invalidate_font_layout();
+        }
     }
 
     /// Registers font bytes (TTF, OTF, TTC, or variable font) into the process-wide font
@@ -71,6 +76,9 @@ impl RuntimeCore {
     pub(super) fn changes_families(&self, tx: &Tx) -> bool {
         tx.cold().is_some_and(|cold| {
             cold.fonts_added
+                || cold.window_font_families.as_ref().is_some_and(|(sans, mono)| {
+                    self.text.families() != (sans.as_str(), mono.as_str())
+                })
                 || cold.font_families.as_ref().is_some_and(|(sans, mono)| self.text.families() != (sans.as_str(), mono.as_str()))
                 || cold.emoji_family.as_ref().is_some_and(|emoji| self.text.emoji_family() != emoji.as_deref())
                 || cold.script_fallbacks.as_ref().is_some_and(|map| self.text.script_fallbacks_map() != map)
@@ -105,11 +113,15 @@ impl RuntimeCore {
         if !(faces || chosen || fallbacks) {
             return false;
         }
+        self.invalidate_font_layout();
+        true
+    }
+
+    fn invalidate_font_layout(&mut self) {
         self.commit.clear_memo();
         self.commit.layout.mark_all_dirty();
         self.commit.dirty = true;
         self.commit.relayout = true;
-        true
     }
 }
 

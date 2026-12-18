@@ -231,6 +231,9 @@ impl RuntimeCore {
         if let Some(mode) = tx.take_cold(|cold| &mut cold.font_smoothing) { self.set_font_smoothing(mode); }
         if tx.take_cold(|cold| &mut cold.fonts_added) { self.follow_font_families(); }
         if let Some((sans, mono)) = tx.take_cold(|cold| &mut cold.font_families) { self.set_font_families(&sans, &mono); }
+        if let Some((sans, mono)) = tx.take_cold(|cold| &mut cold.window_font_families) {
+            self.set_window_font_families(&sans, &mono);
+        }
         if let Some(emoji) = tx.take_cold(|cold| &mut cold.emoji_family) { self.set_emoji_family(emoji.as_deref()); }
         if let Some(map) = tx.take_cold(|cold| &mut cold.script_fallbacks) { self.set_script_fallback_map(map); }
         let script_updates = tx.take_cold(|cold| &mut cold.script_fallback_updates);

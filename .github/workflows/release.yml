@@ -105,6 +105,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Verify version tag points to main history
+        if: steps.route.outputs.release_route == 'tag'
+        run: |
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            git fetch --no-tags --unshallow origin main
+          else
+            git fetch --no-tags origin main
+          fi
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || {
+            echo "A signed version tag must point to a commit contained in main." >&2
+            exit 1
+          }
+
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.0
@@ -124,9 +138,15 @@ jobs:
       - name: Test macOS signing and publication safeguards
         run: python3 -m unittest discover -s tools/tests -p test_macos_signing.py
 
+  engine:
+    needs: verify
+    uses: ./.github/workflows/release-engine.yml
+    with:
+      target: macos-arm64
+
   macos:
     name: macOS bundle (Apple Silicon)
-    needs: verify
+    needs: [verify, engine]
     runs-on: macos-26
     timeout-minutes: 300
     env:
@@ -135,95 +155,24 @@ jobs:
       # Leave memory headroom on the standard Apple Silicon runner.
       ELARIS_JOBS: "2"
       CARGO_BUILD_JOBS: "2"
-      CCACHE_COMPILERCHECK: content
-      # Hash preprocessed inputs: new or removed headers must invalidate previous results too.
-      CCACHE_NODIRECT: "true"
-      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          persist-credentials: false
 
-      - name: Verify version tag points to main history
-        if: needs.verify.outputs.release_route == 'tag'
-        run: |
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-            git fetch --no-tags --unshallow origin main
-          else
-            git fetch --no-tags origin main
-          fi
-          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || {
-            echo "A signed version tag must point to a commit contained in main." >&2
-            exit 1
-          }
-
-      - name: Require Xcode 26 or newer
-        run: |
-          version="$(xcodebuild -version | awk '/^Xcode/ {print $2}')"
-          echo "Xcode ${version}"
-          test "$(printf '%s\n26\n' "${version%%.*}" | sort -n | head -1)" = "26" || {
-            echo "Xcode 26 or newer is required" >&2
-            exit 1
-          }
-
-      - name: Set up Elaris and Ladybird
-        run: ./elaris setup
-
-      - name: Identify the native cache toolchain
-        id: native-cache-key
-        shell: bash
-        run: |
-          toolchain="$({
-            set -e
-            xcodebuild -version
-            xcrun --sdk macosx --show-sdk-build-version
-            sw_vers -buildVersion
-            ccache --version
-          } | shasum -a 256 | cut -d ' ' -f 1)"
-          echo "prefix=release-native-v1-${RUNNER_OS}-${RUNNER_ARCH}-${ELARIS_BASELINE_CPU}-${toolchain}" >> "$GITHUB_OUTPUT"
-          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.release-ccache" >> "$GITHUB_ENV"
-          # Resolve Rust tools the same way as ./elaris for every subsequent step.
-          cargo_home="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
-          if [ -n "$cargo_home" ] && [ -d "$cargo_home/bin" ]; then
-            case ":$PATH:" in
-              *":$cargo_home/bin:"*) ;;
-              *) echo "$cargo_home/bin" >> "$GITHUB_PATH" ;;
-            esac
-          fi
-
-      - name: Identify exact Ladybird build inputs
-        id: engine-key
-        run: |
-          key="$("${ELARIS_PYTHON:-python3}" -m tools.elaris_cli.release_engine prepare)"
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-
-      - name: Restore exact Ladybird release outputs
-        id: engine-cache
-        if: ${{ steps.engine-key.outputs.key != '' }}
-        continue-on-error: true
-        uses: actions/cache/restore@v4
+      - uses: ./.github/actions/release-setup-macos
+      - uses: ./.github/actions/release-engine-input
         with:
-          path: build/release-engine-cache
-          key: ${{ steps.engine-key.outputs.key }}
-
-      - name: Restore Ladybird compiler and vcpkg archives
-        id: native-cache
-        # A reusable engine output needs no compiler or vcpkg archives; skip the multi-GB download.
-        if: ${{ steps.engine-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .release-ccache
-            .git/modules/Build/caches/vcpkg-binary-cache
-          key: ${{ steps.native-cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ${{ steps.native-cache-key.outputs.prefix }}-
+          artifact-id: ${{ needs.engine.outputs.artifact-id }}
+          sha256: ${{ needs.engine.outputs.sha256 }}
 
       - name: Identify exact Elaris executable inputs
         id: app-key
-        if: ${{ steps.engine-key.outputs.key != '' }}
+        if: ${{ needs.engine.outputs.key != '' }}
         shell: bash
         env:
-          ENGINE_KEY: ${{ steps.engine-key.outputs.key }}
+          ENGINE_KEY: ${{ needs.engine.outputs.key }}
           CHANNEL: ${{ inputs.channel }}
         run: |
           channel_args=()
@@ -235,7 +184,7 @@ jobs:
 
       - name: Restore exact Elaris executable
         id: app-cache
-        if: ${{ steps.app-key.outputs.key != '' && steps.engine-cache.outputs.cache-hit == 'true' }}
+        if: ${{ steps.app-key.outputs.key != '' }}
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
@@ -287,19 +236,11 @@ jobs:
         id: bundle
         shell: bash
         env:
-          ENGINE_KEY: ${{ steps.engine-key.outputs.key }}
-          ENGINE_CACHE_HIT: ${{ steps.engine-cache.outputs.cache-hit }}
+          ENGINE_KEY: ${{ needs.engine.outputs.key }}
           APP_KEY: ${{ steps.app-key.outputs.key }}
           APP_CACHE_HIT: ${{ steps.app-cache.outputs.cache-hit }}
         run: |
-          ccache --zero-stats
-          cache_args=()
-          if [ -n "$ENGINE_KEY" ]; then
-            cache_args+=(--release-engine-cache-key "$ENGINE_KEY")
-          fi
-          if [ "$ENGINE_CACHE_HIT" = true ]; then
-            cache_args+=(--release-engine-cache-hit)
-          fi
+          cache_args=(--release-engine-artifact "$ENGINE_KEY")
           if [ -n "$APP_KEY" ]; then
             cache_args+=(--release-app-cache-key "$APP_KEY")
           fi
@@ -308,29 +249,10 @@ jobs:
           fi
           ./elaris bundle "${cache_args[@]}" ${{ inputs.channel == 'canary' && '--canary' || '' }}
           # Save only outputs exported by this build, not stale or rejected restores.
-          if grep -Fxq 'Native engine: built natively' build/release-engine-info.txt 2>/dev/null &&
-              grep -Fxq "Native engine cache key: $ENGINE_KEY" build/release-engine-info.txt; then
-            echo "engine-cache-ready=true" >> "$GITHUB_OUTPUT"
-          fi
           if grep -Fxq 'Elaris executable: built with Cargo' build/release-app-info.txt 2>/dev/null &&
               grep -Fxq "Elaris executable cache key: $APP_KEY" build/release-app-info.txt; then
             echo "app-cache-ready=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Report compiler cache hits
-        if: ${{ always() && (steps.bundle.outcome == 'success' || steps.bundle.outcome == 'failure') }}
-        continue-on-error: true
-        run: ccache --show-stats
-
-      - name: Save Ladybird compiler and vcpkg archives
-        # Avoid uploading another large compiler cache when no native build was needed.
-        if: ${{ always() && steps.engine-cache.outputs.cache-hit != 'true' && (steps.bundle.outcome == 'success' || steps.bundle.outcome == 'failure') }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            .release-ccache
-            .git/modules/Build/caches/vcpkg-binary-cache
-          key: ${{ steps.native-cache.outputs.cache-primary-key }}
 
       - name: Verify the bundle is self-contained
         run: |
@@ -342,15 +264,6 @@ jobs:
             exit 1
           fi
 
-      - name: Smoke test Ladybird runtime and helper processes on a native build
-        run: |
-          # Exact engine archives contain runtime outputs, not CMake or CTest state.
-          if ! grep -qx 'Native engine: reused exact output' build/release-engine-info.txt 2>/dev/null; then
-            cmake --build build/cpp-ladybird --parallel 2 --target \
-              elaris_ladybird_smoke elaris_ladybird_engine_features elaris_ladybird_download_smoke
-            ctest --test-dir build/cpp-ladybird --output-on-failure --no-tests=error -R '^elaris_ladybird_(smoke|engine_features|download_smoke)$'
-          fi
-
       - name: Smoke test the packaged browser
         timeout-minutes: 5
         run: |
@@ -358,13 +271,13 @@ jobs:
           ditto build/Elaris.app "$relocated"
           python3 packaging/macos/smoke_release.py --app "$relocated"
 
-      - name: Save verified Ladybird release outputs
-        if: ${{ steps.bundle.outputs.engine-cache-ready == 'true' && steps.engine-cache.outputs.cache-hit != 'true' && hashFiles('build/release-engine-cache/manifest.json') != '' }}
+      - name: Save the engine after packaged-browser checks
+        if: github.ref == 'refs/heads/main' && needs.engine.outputs.save-key != ''
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: build/release-engine-cache
-          key: ${{ steps.engine-key.outputs.key }}
+          key: ${{ needs.engine.outputs.save-key }}
 
       - name: Save verified Elaris executable
         if: ${{ steps.bundle.outputs.app-cache-ready == 'true' && steps.app-cache.outputs.cache-hit != 'true' && hashFiles('build/release-app-cache/manifest.json') != '' }}

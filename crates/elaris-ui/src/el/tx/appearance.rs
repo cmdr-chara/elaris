@@ -28,15 +28,22 @@ impl Tx {
     }
 
     /// Put `sans` and `mono` (CSS family lists, as `App::families` takes them) behind the
-    /// `Family::Sans` and `Family::Mono` slots of every window and overlay, from the next
-    /// frame, and of those opened later: a font picker. Each window drops what it shaped and measured in the old families
-    /// (memoized subtrees included), lays out again and draws one frame. A family that isn't
+    /// `Family::Sans` and `Family::Mono` slots of windows and overlays from the next frame,
+    /// and of those opened later. Windows with [local families](Self::set_window_font_families)
+    /// keep them. Other windows drop what they shaped and measured in the old families
+    /// (memoized subtrees included), lay out again and draw one frame. A family that isn't
     /// registered or installed falls back as it would at launch. Asking for the families the
     /// slots already hold costs nothing. [`elaris_ui::text::measure`](crate::text::measure) follows
     /// too, and caches of measured sizes can key on [`elaris_ui::text::font_epoch`](crate::text::font_epoch). Tests that switch families
     /// on parallel threads isolate `measure` with [`elaris_ui::text::with_families`](crate::text::with_families).
     pub fn set_font_families(&mut self, sans: impl Into<String>, mono: impl Into<String>) {
         self.cold_mut().font_families = Some((sans.into(), mono.into()));
+    }
+
+    /// Puts these families behind the sans and mono slots of this window only.
+    /// Later app-wide family changes leave these slots alone.
+    pub fn set_window_font_families(&mut self, sans: impl Into<String>, mono: impl Into<String>) {
+        self.cold_mut().window_font_families = Some((sans.into(), mono.into()));
     }
 
     /// Sets or clears the opt-in preferred colour emoji font family (or comma-separated CSS family

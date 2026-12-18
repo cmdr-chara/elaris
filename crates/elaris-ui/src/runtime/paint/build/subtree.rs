@@ -102,8 +102,13 @@ fn isolated_root_inh(core: &RuntimeCore, root_idx: usize) -> (Inh, InhCold) {
 
 impl RuntimeCore {
     #[cfg(target_os = "macos")]
-    pub(crate) fn native_glass(&self) -> &[(&'static str, u32)] {
+    pub(crate) fn native_glass(&self) -> &[(&'static str, u32, crate::ColorScheme)] {
         &self.commit.defaults.native_glass
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn is_glass_overlay(&self, key: &str) -> bool {
+        self.commit.defaults.glass_overlays.contains(&key)
     }
 
     #[cfg(target_os = "macos")]
@@ -122,7 +127,7 @@ impl RuntimeCore {
         loop {
             if self.tree.nodes[index].vis.cold.native_glass_root {
                 let root_key = self.tree.nodes[index].key.as_deref()?;
-                return self.commit.defaults.native_glass.iter().find_map(|(key, _)| {
+                return self.commit.defaults.native_glass.iter().find_map(|(key, _, _)| {
                     (*key == root_key).then_some(*key)
                 });
             }

@@ -363,3 +363,22 @@ fn a_menu_link_never_opens_a_native_page_in_split_view() {
     assert!(browser.split.is_none());
     assert!(sent(&fake).is_empty());
 }
+
+#[test]
+fn switching_tabs_leaves_page_fullscreen_before_the_engine_replies() {
+    let (mut browser, fake) = ready();
+    let first = browser.open_tab("example.com").unwrap();
+    let second = browser.open_tab("example.org").unwrap();
+    fake.updates
+        .send(Update::Tab(first, TabUpdate::WebFullscreen(true)))
+        .unwrap();
+    browser.poll();
+    assert_eq!(browser.fullscreen_tab().map(Tab::id), Some(first));
+    sent(&fake);
+
+    browser.activate_tab(second);
+    assert!(sent(&fake).contains(&view(first, ViewCommand::ExitWebFullscreen)));
+    browser.activate_tab(first);
+
+    assert!(browser.fullscreen_tab().is_none());
+}

@@ -177,6 +177,7 @@ unsafe extern "C" {
         request: u64,
     ) -> i32;
     pub(super) fn elaris_ladybird_traverse_to_step(view: *mut RawView, step: i32) -> i32;
+    pub(super) fn elaris_ladybird_extension(view: *mut RawView, action: i32, token: u64) -> i32;
     pub(super) fn elaris_ladybird_reload(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_reload_bypassing_cache(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_view_source(view: *mut RawView) -> i32;
@@ -243,6 +244,11 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_prepare_context_target(view: *mut RawView, request: u64) -> i32;
     pub(super) fn elaris_ladybird_peek_context_target(view: *mut RawView, request: u64) -> i32;
     pub(super) fn elaris_ladybird_copy_context_image(view: *mut RawView, request: u64) -> i32;
+    pub(super) fn elaris_ladybird_click_extension_menu_item(
+        view: *mut RawView,
+        item_id: u64,
+        modifiers: u32,
+    ) -> i32;
     pub(super) fn elaris_ladybird_media_action(view: *mut RawView, action: i32) -> i32;
     pub(super) fn elaris_ladybird_set_muted(view: *mut RawView, muted: i32) -> i32;
     pub(super) fn elaris_ladybird_find(
@@ -312,6 +318,13 @@ unsafe extern "C" {
         out_json: *mut *mut c_char,
     ) -> i32;
     pub(super) fn elaris_ladybird_end_process(bridge: *mut RawBridge, child_id: u64) -> i32;
+    pub(super) fn elaris_ladybird_manage_extensions(
+        bridge: *mut RawBridge,
+        action: i32,
+        argument: *const c_char,
+        request: u64,
+        out_json: *mut *mut c_char,
+    ) -> i32;
     pub(super) fn elaris_ladybird_free_string(string: *mut c_char);
     pub(super) fn elaris_ladybird_clear_browsing_data(
         bridge: *mut RawBridge,
@@ -443,6 +456,9 @@ pub(super) fn last_error() -> String {
             .into_owned()
     }
 }
+
+/// The reply that allows a permission only while the site is in use.
+pub(super) const PERMISSION_ALLOW_WHILE_VISITING: i32 = 3;
 
 pub(super) fn permission_choice(choice: Option<bool>) -> i32 {
     match choice {

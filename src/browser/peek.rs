@@ -11,10 +11,44 @@ pub(crate) const ACTION_GAP: f32 = 8.0;
 
 pub(crate) struct PeekState {
     pub(crate) page: Tab,
+    pub(crate) extension: Option<ExtensionPopup>,
     /// The tab whose link opened this preview, kept when a link inside Peek replaces it.
     pub(crate) source: TabId,
     /// Click position relative to the entire content region, in logical points.
     pub(crate) origin: [f32; 2],
+}
+
+/// Ladybird keeps a popup within these CSS-pixel bounds, so the card and the engine's viewport
+/// are held to the same ones.
+const EXTENSION_POPUP_MIN: [f32; 2] = [25.0, 25.0];
+const EXTENSION_POPUP_MAX: [f32; 2] = [800.0, 600.0];
+/// What the card and its frame leave of the content region, and where the site-controls button
+/// sits above it.
+const EXTENSION_POPUP_MARGIN: [f32; 2] = [48.0, 96.0];
+
+/// An extension uses the temporary page's surface and input routing, but owns its size.
+pub(crate) struct ExtensionPopup {
+    pub(crate) name: String,
+    pub(crate) preferred: [f32; 2],
+    pub(crate) bounds: Option<[f32; 4]>,
+    /// Shown once the page has reported its size, so it never opens at a guess and then jumps.
+    pub(crate) ready: bool,
+    /// When to show it anyway, for a page that never reports a size.
+    pub(crate) reveal_at: Option<f64>,
+}
+
+impl ExtensionPopup {
+    /// The page's size, as the card shows it and the engine lays it out: what the page asked for,
+    /// within Ladybird's limits and the room in the content region (the page scrolls past that).
+    /// Both read this, so the viewport never waits on a layout pass to catch up with the card.
+    pub(crate) fn size(&self, room: [f32; 2]) -> [f32; 2] {
+        std::array::from_fn(|axis| {
+            let most = EXTENSION_POPUP_MAX[axis]
+                .min(room[axis] - EXTENSION_POPUP_MARGIN[axis])
+                .max(EXTENSION_POPUP_MIN[axis]);
+            self.preferred[axis].clamp(EXTENSION_POPUP_MIN[axis], most)
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -112,6 +146,7 @@ impl Browser {
         }
         self.peek = Some(PeekState {
             page,
+            extension: None,
             source: opener,
             origin,
         });
@@ -122,6 +157,65 @@ impl Browser {
             self.destroy_peek(old);
         }
         true
+    }
+
+    pub(crate) fn extension_popup(&self) -> Option<&ExtensionPopup> {
+        self.peek.as_ref()?.extension.as_ref()
+    }
+
+    /// Adopt Ladybird's already running popup. No navigation or tab-strip entry is needed.
+    pub(super) fn open_extension_popup(
+        &mut self,
+        source: TabId,
+        request: u64,
+        name: String,
+    ) -> bool {
+        if self.private || self.engine.is_none() || self.tab(source).is_none() {
+            return false;
+        }
+        self.dismiss_peek();
+        self.reset_input();
+        let id = TabId::next();
+        let mut page = Tab::new(id, "about:blank".into());
+        page.engine.pending_load = None;
+        page.zoom_override = Some(100);
+        if let Some(engine) = &self.engine {
+            self.view_setup()
+                .open(&engine.batch(), &mut page, Some((source, request)));
+        }
+        // A late reply must release its native view without stealing focus from a new tab.
+        if self.selection.active() != Some(source) {
+            self.send_engine(Command::Close(id));
+            id.release();
+            return false;
+        }
+        self.peek = Some(PeekState {
+            page,
+            source,
+            origin: [0.0; 2],
+            extension: Some(ExtensionPopup {
+                name,
+                preferred: [320.0, 360.0],
+                bounds: None,
+                ready: false,
+                reveal_at: None,
+            }),
+        });
+        self.sync_engine();
+        true
+    }
+
+    pub(crate) fn layout_extension_popup(&mut self, id: TabId, rect: [f32; 4]) {
+        if let Some(popup) = self
+            .peek
+            .as_mut()
+            .filter(|p| p.page.id() == id)
+            .and_then(|p| p.extension.as_mut())
+            && popup.bounds != Some(rect)
+        {
+            popup.bounds = Some(rect);
+            self.sync_engine();
+        }
     }
 
     pub(crate) fn dismiss_peek(&mut self) -> bool {
@@ -164,6 +258,9 @@ impl Browser {
     }
 
     pub(crate) fn promote_peek(&mut self, destination: Destination) -> Option<TabId> {
+        if self.extension_popup().is_some() {
+            return None;
+        }
         self.reset_input();
         let PeekState { page, source, .. } = self.peek.take()?;
         let id = page.id();

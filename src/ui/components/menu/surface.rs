@@ -16,10 +16,12 @@ pub(super) struct Anchored {
     pub(super) key: String,
     pub(super) trigger: Option<El>,
     pub(super) open: bool,
-    pub(super) at: Option<(f32, f32)>,
+    /// A window rect `[x, y, w, h]` to sit beside, and the gap to it, in place of the trigger.
+    pub(super) at: Option<([f32; 4], f32)>,
     pub(super) side: Side,
     pub(super) align: Align,
     pub(super) dismiss: Option<(El, Apply)>,
+    /// Where focus goes when it closes, in place of the trigger.
     pub(super) return_to: Option<String>,
 }
 
@@ -38,10 +40,15 @@ impl Anchored {
         }
 
         let (anchor_at, gap) = match self.at {
-            Some((x, y)) => {
+            Some(([x, y, w, h], gap)) => {
                 let point = format!("{}-point", self.key);
-                layer.push(el().key(point.clone()).absolute(x, y).size(0.0, 0.0));
-                (point, 0.0)
+                layer.push(
+                    el().key(point.clone())
+                        .absolute(x, y)
+                        .size(w, h)
+                        .instant_changes(),
+                );
+                (point, gap)
             }
             None => (anchor_key.clone(), theme::MENU_GAP),
         };
@@ -55,16 +62,23 @@ impl Anchored {
         if let Some(escape) = escape {
             panel = escape(panel);
         }
+        // A right-click elsewhere replaces a pointer menu under the same key, so it would slide
+        // and resize from the old spot; it lands at once, and its rows opt back into their own
+        // entrance with `El::animated_changes`.
+        if pointer {
+            panel = panel.instant_changes();
+        }
         layer.push(
             panel
                 .anchored_fit(anchor_at, self.side, self.align, gap)
-                .focus_return(self.return_to.take().unwrap_or(anchor_key)),
+                .focus_return(self.return_to.unwrap_or(anchor_key)),
         );
         anchor
     }
 }
 
-/// A scrim that closes the menu on a press outside it, and the Escape handler for its panel.
+/// A scrim that closes the menu on a press outside it (a right-click there also opens the menu
+/// for what lies under it), and the Escape handler for its panel.
 pub(crate) fn dismissal<S: 'static>(
     key: &str,
     close: impl Fn(&mut S) + Clone + 'static,
@@ -75,6 +89,7 @@ pub(crate) fn dismissal<S: 'static>(
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
+        .secondary_passes_below()
         .on_press(close.clone());
     let escape: Apply = Box::new(move |panel: El| {
         panel.on_key(move |state: &mut S, event: &KeyEvent, _: &mut Tx| {
@@ -99,22 +114,13 @@ pub(crate) fn surface(
     theme: &Theme,
     content: El,
 ) -> El {
-    block_pointer(col())
+    crate::ui::components::surface::popover(block_pointer(col()), theme::MENU_RADIUS, fill, theme)
         .key(format!("{key}-menu"))
         .role(role)
         .focus_group()
         .min_w(min_width)
         .items_stretch()
         .padding(theme::MENU_INSET)
-        .radius(theme::MENU_RADIUS)
-        .continuous_corners()
-        .fill(fill)
-        .border(1.0, theme.overlay_border)
-        .shadow(
-            theme::MENU_SHADOW_Y,
-            theme::MENU_SHADOW_BLUR,
-            theme.overlay_shadow,
-        )
         .transition(reveal)
         .child(content)
 }

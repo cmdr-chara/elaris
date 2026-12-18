@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 
 use elaris_ui::Pixels;
 
-use super::THUMBNAIL_ASPECT;
+use super::{Surface, THUMBNAIL_ASPECT};
 use crate::tab::TabId;
 
 const MAX_WIDTH: usize = 320;
@@ -23,8 +23,19 @@ impl Cache {
         self.0.retain(|(id, _)| *id != tab);
     }
 
-    /// Announces a new image handle. Existing handles wake Rune directly when displayed.
-    pub(super) fn store(&mut self, tab: TabId, sample: Sample) -> Option<Weak<Pixels>> {
+    /// Existing image handles wake Rune for previews, but a changed toolbar colour
+    /// needs a chrome update even if no preview is visible.
+    pub(super) fn store(
+        &mut self,
+        tab: TabId,
+        sample: Sample,
+        surface: &Surface,
+    ) -> Option<Weak<Pixels>> {
+        let color = sample.top_color();
+        let changed = surface
+            .top_edge
+            .swap(color, std::sync::atomic::Ordering::Relaxed)
+            != color;
         let existing = self
             .0
             .iter()
@@ -40,7 +51,7 @@ impl Cache {
             }
         };
         entry.1.set(sample.width, sample.height, sample.rgba);
-        let announced = new.then(|| Arc::downgrade(&entry.1));
+        let announced = (new || changed).then(|| Arc::downgrade(&entry.1));
         self.0.push_back(entry);
         announced
     }
@@ -50,6 +61,30 @@ pub(super) struct Sample {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
+}
+
+impl Sample {
+    /// Both capture paths crop from the top. Sample a shallow band so a hairline
+    /// border, logo or scrollbar cannot dictate the colour of the whole toolbar.
+    fn top_color(&self) -> u32 {
+        const ROWS: usize = 3;
+        let mut counts = HashMap::new();
+        let mut best = (0, 0);
+        for row in self.rgba.chunks_exact(self.width as usize * 4).take(ROWS) {
+            for &[r, g, b, alpha] in row.as_chunks::<4>().0 {
+                if alpha == 0 {
+                    continue;
+                }
+                let color = u32::from_be_bytes([1, r, g, b]);
+                let count = counts.entry(color).or_insert(0);
+                *count += 1;
+                if *count > best.0 {
+                    best = (*count, color);
+                }
+            }
+        }
+        best.1
+    }
 }
 
 /// How many pixels along each edge `edge_color` looks at.
@@ -187,12 +222,46 @@ mod tests {
     }
 
     #[test]
+    fn toolbar_follows_the_header_even_when_the_footer_and_scrollbar_are_dark() {
+        let mut cache = Cache::default();
+        let surface = Surface::default();
+        let tab = TabId::from_raw(1);
+        let header = |value| {
+            let mut pixels = [0, 0, 0, 255].repeat(16 * 9);
+            for row in pixels
+                .as_chunks_mut::<{ 16 * 4 }>()
+                .0
+                .iter_mut()
+                .skip(1)
+                .take(2)
+            {
+                row[..15 * 4].fill(value);
+            }
+            sample(16, 9, &pixels).unwrap()
+        };
+        assert!(cache.store(tab, header(255), &surface).is_some());
+        assert_eq!(
+            surface.toolbar_background(elaris_ui::Color::BLACK),
+            elaris_ui::Color::WHITE
+        );
+        assert!(cache.store(tab, header(255), &surface).is_none());
+        assert!(cache.store(tab, header(120), &surface).is_some());
+        surface.request_preview_invalidation();
+        assert_eq!(
+            surface.toolbar_background(elaris_ui::Color::BLACK),
+            elaris_ui::Color::BLACK
+        );
+    }
+
+    #[test]
     fn refreshes_the_same_handle_and_evicts_the_oldest_sample() {
         let mut cache = Cache::default();
+        let surface = Surface::default();
         let put = |cache: &mut Cache, id| {
             cache.store(
                 TabId::from_raw(id),
                 sample(16, 9, &[0; 16 * 9 * 4]).unwrap(),
+                &surface,
             )
         };
         let first = put(&mut cache, 0).unwrap();

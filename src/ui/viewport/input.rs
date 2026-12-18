@@ -107,6 +107,10 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
     if state.omnibox.open || state.page_menu.open() {
         return false;
     }
+    // A keyboard jump to the start puts the first line back below a floating toolbar.
+    if matches!(key.key, Key::Home | Key::PageUp | Key::Up) {
+        super::toolbar::jumped_to_top(state, id, tx);
+    }
     // Shift Command V pastes plain text. The engine would paste the clipboard it last saw instead.
     if key.mods.cmd
         && key.mods.shift

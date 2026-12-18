@@ -47,6 +47,13 @@ pub(super) fn entries(lines: &[Line], container: Option<FolderId>) -> Vec<usize>
         .collect()
 }
 
+/// Whether `folder` shows any row inside: not when shut with nothing peeking, or empty.
+pub(super) fn shows_inside(lines: &[Line], folder: FolderId) -> bool {
+    entries(lines, Some(folder))
+        .into_iter()
+        .any(|at| !lines[at].hidden)
+}
+
 /// The row position entry `slot` of `container` stands for: before its `slot`th entry, or past
 /// everything inside it.
 pub(super) fn position(lines: &[Line], container: Option<FolderId>, slot: usize) -> usize {

@@ -309,11 +309,64 @@ fn header_content(
         .h(theme::HEADER_HEIGHT)
         .gap(theme::NAV_GAP)
         .center_y()
-        .absolute(0.0, 0.0)
-        .window_drag()
-        .on_secondary_press(|state: &mut AppState, press, _| {
-            state.open_context_menu(None, press);
-        });
+        .absolute(0.0, 0.0);
+    let draggable = |area: El| {
+        area.window_drag()
+            .on_secondary_press(|state: &mut AppState, press, _| {
+                state.open_context_menu(None, press);
+            })
+    };
+    if state.compact_toolbar() {
+        let inset = state.page_inset();
+        let trailing = if right && !collapsed {
+            state.sidebar.width
+        } else {
+            inset
+        };
+        let floating = crate::ui::viewport::floating_toolbar(state);
+        let field = crate::ui::omnibox::address_bar(state, cx, theme, reduced, overlays)
+            .max_w(crate::ui::viewport::field_width(state));
+        // Expand around the address so it stays under the pointer.
+        let bar = row()
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .px(theme::ROW_PADDING)
+            .pt(inset)
+            .center()
+            .child(field);
+        // Only the page column gets the taller drag region. The first sidebar tab
+        // begins immediately below the standard window controls.
+        header = header
+            .w_full()
+            .h(inset + theme::COMPACT_TOOLBAR_HEIGHT)
+            .gap(0.0)
+            .pr(trailing)
+            .child(draggable(lead.h(theme::HEADER_HEIGHT).self_start()))
+            // Floating, the row lies over the page, which keeps every press the field leaves.
+            .child(if floating { bar } else { draggable(bar) });
+        #[cfg(elaris_ui = "linux")]
+        {
+            let controls = fading_window_controls(state, theme, cx);
+            if !controls.is_empty() {
+                // Keep the field still when the titlebar reveals its window controls.
+                let width = controls.len() as f32 * theme::ICON_BUTTON;
+                let slot = row()
+                    .key("compact-window-controls")
+                    .w(width)
+                    .min_w(width)
+                    .gap(0.0)
+                    .center_y();
+                header = header.child(if revealed && state.titlebar.is_visible() {
+                    slot.children(controls)
+                } else {
+                    slot
+                });
+            }
+        }
+        return header;
+    }
+    header = draggable(header);
     if right && !spans_window {
         // Revealed, the row spans the window with the controls at its far end from the sidebar,
         // so the buttons over the sidebar stay put.

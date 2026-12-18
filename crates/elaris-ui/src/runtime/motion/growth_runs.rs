@@ -1,6 +1,6 @@
 //! Fold rows that open or shut together move as one block. Consecutive `El::fold_glide` rows a
 //! commit brings into a growth stack (or takes out of it) share one spring, which fills them top
-//! to bottom (or empties them bottom to top) under one feathered edge, as a code diff opens a
+//! to bottom (reversed for `folds_from_bottom`) under one edge, as a code diff opens a
 //! hunk. On their own spring each, every row of the block would open at once, each half open
 //! under an edge of its own, and the rows below would cross the block's lower lines.
 use super::*;
@@ -17,6 +17,7 @@ pub(in crate::runtime) enum GrowthRun {
         targets: Vec<f32>,
         /// The block's height on the rows' fold spring.
         track: GrowTrack,
+        from_bottom: bool,
     },
     /// The block no longer stands: it broke at the commit that moved a row off its aim, and its
     /// rows carry on alone from where they are.
@@ -25,7 +26,7 @@ pub(in crate::runtime) enum GrowthRun {
 
 impl GrowthRun {
     /// One block of `ids` (consecutive rows of one stack), from their tracks as they stand.
-    fn link(ids: &[NodeId], grows: &HashMap<NodeId, GrowTrack>) -> Option<GrowthRun> {
+    fn link(ids: &[NodeId], grows: &HashMap<NodeId, GrowTrack>, from_bottom: bool) -> Option<GrowthRun> {
         let tracks: Vec<&GrowTrack> = ids.iter().map(|id| grows.get(id)).collect::<Option<_>>()?;
         let spring = tracks[0].glide()?;
         let mut track = GrowTrack::settled(tracks.iter().map(|g| g.h).sum());
@@ -36,6 +37,7 @@ impl GrowthRun {
             extents: tracks.iter().map(|g| g.target.max(g.h)).collect(),
             targets: tracks.iter().map(|g| g.target).collect(),
             track,
+            from_bottom,
         })
     }
 
@@ -70,15 +72,17 @@ impl GrowthRun {
         matches!(self, GrowthRun::Formed { track, .. } if track.moving())
     }
 
-    /// Steps the block and gives each row its share: rows above the edge whole, the row at the
+    /// Steps the block and gives each row its share: rows behind the edge whole, the row at the
     /// edge its part and the feather, rows past it nothing. Returns how far the rows grew.
     fn step(&mut self, steps: crate::growth::Substeps, spring: elaris_ui_motion::Spring, edge: &crate::growth::StreamEdge, grows: &mut HashMap<NodeId, GrowTrack>) -> f32 {
-        let GrowthRun::Formed { rows, extents, track, .. } = self else { return 0.0 };
+        let GrowthRun::Formed { rows, extents, track, from_bottom, .. } = self else { return 0.0 };
         for dt in steps {
             track.step_by(dt, spring, edge, false);
         }
         let (mut left, mut grown) = (track.h, 0.0);
-        for (id, &extent) in rows.iter().zip(&*extents) {
+        for i in 0..rows.len() {
+            let at = if *from_bottom { rows.len() - 1 - i } else { i };
+            let (id, extent) = (&rows[at], extents[at]);
             let h = left.clamp(0.0, extent);
             left -= extent;
             let Some(g) = grows.get_mut(id) else { continue };
@@ -96,12 +100,13 @@ impl tracks::MotionState {
     /// At a commit, after the stack's rows have their new targets: breaks blocks this commit
     /// changed and forms new ones from runs of rows in `order` that were `opened` (new fold rows
     /// growing from nothing) or `shut` (fold rows that left) by it.
-    pub(in crate::runtime) fn link_growth_runs(&mut self, stack: &mut Stack, order: &[NodeId], opened: &[NodeId], shut: &[NodeId]) {
+    pub(in crate::runtime) fn link_growth_runs(&mut self, stack: &mut Stack, order: &[NodeId], opened: &[NodeId], shut: &[NodeId], from_bottom: bool) {
         let grows = &mut self.grows;
-        stack.runs.retain_mut(|run| run.commit(order, grows));
+        // Shut rows aim at zero before blocks are judged, so a block still opening them breaks.
         for id in shut {
             if let Some(g) = grows.get_mut(id) { g.retarget(0.0); }
         }
+        stack.runs.retain_mut(|run| run.commit(order, grows));
         let fold = |g: &GrowTrack| (g.glide(), g.feather());
         for set in [opened, shut] {
             let mut block: Vec<NodeId> = Vec::new();
@@ -115,7 +120,7 @@ impl tracks::MotionState {
                     block.push(*id);
                     continue;
                 }
-                if block.len() > 1 && let Some(run) = GrowthRun::link(&block, grows) {
+                if block.len() > 1 && let Some(run) = GrowthRun::link(&block, grows, from_bottom) {
                     stack.runs.push(run);
                 }
                 block.clear();
