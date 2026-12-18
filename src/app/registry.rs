@@ -78,7 +78,7 @@ pub(crate) fn performance_sources(
     })
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(crate) fn native_window(id: u64) -> Option<elaris_ui::WindowHandle> {
     WINDOW_REGISTRY.get()?.lock().ok()?.get(&id).cloned()
 }
@@ -174,6 +174,8 @@ pub(crate) fn is_private_window(id: u64) -> bool {
 }
 
 pub(crate) fn unregister_window(id: u64) {
+    #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+    crate::platform::windows::close_window(id);
     mini::forget(id);
     if let Some(owners) = WINDOW_PROFILES.get() {
         owners

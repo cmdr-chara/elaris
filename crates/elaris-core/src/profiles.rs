@@ -276,7 +276,7 @@ impl ProfileRegistry {
                 .open(root.join(OWNER_FILE))?;
             marker.write_all(&owner)?;
             marker.sync_all()?;
-            File::open(&root)?.sync_all()?;
+            sync_directory(&root)?;
             Paths::for_profile_root(&root).create_directories()
         })();
         let guard = self.lock()?;
@@ -619,7 +619,7 @@ impl ProfileRegistry {
             file.write_all(&bytes)?;
             file.sync_all()?;
             fs::rename(&temporary, self.registry_file())?;
-            File::open(&self.directory)?.sync_all()
+            sync_directory(&self.directory)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&temporary);
@@ -639,6 +639,7 @@ fn info(record: &Record) -> ProfileInfo {
 }
 
 fn private_options() -> OpenOptions {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     {
@@ -646,6 +647,16 @@ fn private_options() -> OpenOptions {
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     options
+}
+
+/// Makes a directory's new entries durable. Windows opens no directory as a file without backup
+/// semantics, and NTFS journals the entries itself.
+fn sync_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    File::open(path)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 fn create_private_directory(path: &Path) -> io::Result<()> {
@@ -663,6 +674,8 @@ fn restrict(path: &Path) -> io::Result<()> {
             _ => error,
         })?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 

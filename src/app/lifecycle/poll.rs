@@ -9,11 +9,15 @@ use elaris_session::internal::{InternalPage, InternalRoute};
 
 /// Rune's per-frame hook: forwards UI changes to the browser and shows what it reported.
 pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     if super::super::termination::take_request() {
-        // A SIGTERM quits as the Quit command does, so the session is saved first.
+        // A termination request quits as the Quit command does, so the session is saved first.
         tx.quit();
     }
+    #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+    let native_changed = crate::platform::windows::poll(state, tx);
+    #[cfg(not(all(windows, not(feature = "ladybird-bridge"))))]
+    let native_changed = false;
     state.report_incomplete_quit_cleanup(tx);
     let startup_data_changed = state.poll_startup_data();
     let filter_file_import_changed = state.poll_filter_file_import(tx);
@@ -138,6 +142,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     if let Some(tab) = polled.activate
         && state.browser.tab(tab).is_some()
     {
+        // A click in a native page bypasses the menu's outside-press handler.
+        state.spaces_ui.menu_open = false;
         state.browser.dismiss_peek();
         state.activate(tab);
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -244,7 +250,8 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         || crate::ui::displayed_tab_preview(state)
             .is_some_and(|id| polled.thumbnails_ready.contains(&id));
     let swipe_interrupted = std::mem::take(&mut state.spaces_ui.settle_pending);
-    let changed = deactivated_drag
+    let changed = native_changed
+        || deactivated_drag
         || swipe_interrupted
         || startup_data_changed
         || filter_file_import_changed

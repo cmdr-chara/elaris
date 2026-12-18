@@ -492,7 +492,7 @@ fn pinned_tab_settings_default_like_zen_and_round_trip() {
 }
 
 #[test]
-fn new_tab_position_defaults_to_top_and_round_trips() {
+fn new_tab_position_defaults_to_bottom_and_round_trips() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-new-tab-{}-{}",
         std::process::id(),
@@ -501,7 +501,7 @@ fn new_tab_position_defaults_to_top_and_round_trips() {
     let path = directory.join("config.toml");
     assert_eq!(
         parse("").unwrap().settings.new_tab_position,
-        NewTabPosition::Top
+        NewTabPosition::Bottom
     );
     for position in [
         NewTabPosition::Bottom,
@@ -518,7 +518,7 @@ fn new_tab_position_defaults_to_top_and_round_trips() {
         );
     }
     let invalid = parse("[appearance]\nnew_tab_position = 'middle'").unwrap();
-    assert_eq!(invalid.settings.new_tab_position, NewTabPosition::Top);
+    assert_eq!(invalid.settings.new_tab_position, NewTabPosition::Bottom);
     assert_eq!(invalid.issues.len(), 1);
     fs::remove_dir_all(directory).unwrap();
 }
@@ -559,15 +559,21 @@ fn parses_defaults_and_known_settings() {
     assert_eq!(defaults.settings, Settings::default());
     assert!(defaults.issues.is_empty());
 
-    let config = parse(
-        "[appearance]\ntheme = \"dark\"\n[search]\nengine = \"brave\"\n[downloads]\ndirectory = \"/tmp/files\"\n[startup]\nmode = \"blank\"\n",
-    )
+    let files = PathBuf::from(if cfg!(windows) {
+        r"C:\files"
+    } else {
+        "/tmp/files"
+    });
+    let config = parse(&format!(
+        "[appearance]\ntheme = \"dark\"\n[search]\nengine = \"brave\"\n[downloads]\ndirectory = \"{}\"\n[startup]\nmode = \"blank\"\n",
+        files.display().to_string().replace('\\', "\\\\")
+    ))
     .expect("valid config parses");
     assert!(config.issues.is_empty());
     assert_eq!(config.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         config.settings.download_directory,
-        DownloadDirectory::Custom(PathBuf::from("/tmp/files"))
+        DownloadDirectory::Custom(files)
     );
     assert_eq!(config.settings.startup, StartupMode::BlankWindow);
 }
@@ -1003,13 +1009,16 @@ fn every_setting_change_round_trips_through_the_shared_model() {
         NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
     ));
     fs::write(&path, DEFAULT_CONFIG).expect("write initial config");
+    let downloads = PathBuf::from(if cfg!(windows) {
+        r"C:\elaris-downloads"
+    } else {
+        "/tmp/elaris-downloads"
+    });
     for change in [
         SettingsChange::PageZoom(125),
         SettingsChange::AccentColor(AccentColor::Pink),
         SettingsChange::SearchEngine("brave".to_owned()),
-        SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
-            "/tmp/elaris-downloads",
-        ))),
+        SettingsChange::DownloadDirectory(DownloadDirectory::Custom(downloads.clone())),
         SettingsChange::HideIdleDownloadsButton(true),
         SettingsChange::Startup(StartupMode::BlankWindow),
     ] {
@@ -1022,7 +1031,7 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     assert_eq!(loaded.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         loaded.settings.download_directory,
-        DownloadDirectory::Custom(PathBuf::from("/tmp/elaris-downloads"))
+        DownloadDirectory::Custom(downloads)
     );
     assert!(loaded.settings.hide_idle_downloads_button);
     assert_eq!(loaded.settings.startup, StartupMode::BlankWindow);

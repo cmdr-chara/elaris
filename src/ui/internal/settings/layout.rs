@@ -180,10 +180,15 @@ fn tabs(cx: &mut PageContext) -> El {
 
 /// What favourites and pinned tabs do on close, on launch, and when the address bar leaves their site.
 fn pinned_tabs(cx: &mut PageContext) -> El {
-    let settings = &cx.state.settings;
+    let supports_sleep = cx.state.browser.supports_sleep();
     let close = Dropdown::new("settings-pinned-close", "When closing a pinned tab")
-        .options(PinnedClose::ALL.map(|option| (option, option.label())))
-        .current(settings.pinned_close)
+        .options(
+            PinnedClose::ALL
+                .into_iter()
+                .filter(|option| supports_sleep || !option.sleeps())
+                .map(|option| (option, option.label())),
+        )
+        .current(cx.state.pinned_close())
         .on_choose(AppState::set_pinned_close)
         .build(cx.state, cx.theme, cx.overlays);
     section(

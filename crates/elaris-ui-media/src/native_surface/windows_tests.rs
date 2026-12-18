@@ -270,9 +270,9 @@ fn shared_importer_batches_multiple_surfaces_and_fence_retirement_into_one_submi
     assert_eq!(imp.submit_count(), 1, "3 shared surfaces in one prepare must batch into 1 submit");
 
     gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    for i in 0..3 {
+    for (i, f) in fences.iter().enumerate() {
         // SAFETY: plain read of completed fence value after poll.
-        assert!(unsafe { fences[i].fence.GetCompletedValue() } >= 10 + i as u64);
+        assert!(unsafe { f.fence.GetCompletedValue() } >= 10 + i as u64);
     }
 
     // 2. Preparing unchanged frames submits nothing.

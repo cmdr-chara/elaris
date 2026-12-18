@@ -180,7 +180,11 @@ fn settings_updates_drive_search_download_and_startup_preferences() {
     let mut state = AppState::new(Some("example.com"));
     state.set_search_engine(SearchEngine::Brave);
     state.set_startup(StartupMode::BlankWindow);
-    let download_path = PathBuf::from("/tmp/elaris-test-downloads");
+    let download_path = PathBuf::from(if cfg!(windows) {
+        r"C:\elaris-test-downloads"
+    } else {
+        "/tmp/elaris-test-downloads"
+    });
     state.set_download_directory(DownloadDirectory::Custom(download_path.clone()));
 
     assert_eq!(state.settings.search_engine, SearchEngine::Brave);

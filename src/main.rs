@@ -68,6 +68,9 @@ fn main() {
     // Matches the desktop entry's id, so Linux desktops show Elaris's name and icon for its windows.
     #[cfg(target_os = "linux")]
     elaris_ui::set_app_id("org.elarisbrowser.Elaris");
+    // Use the same icon group as Explorer (packaging/windows/elaris.rc).
+    #[cfg(all(windows, target_env = "msvc"))]
+    elaris_ui::set_app_icon_resource(1);
     let app = startup_perf::measure_once("application_setup", || {
         configure_app(App::new(app_spec(app::AppState::default, false)))
     });
@@ -93,7 +96,7 @@ fn main() {
             });
         }
         start_window_workers(app_handle.clone());
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             let wake_handle = app_handle.clone();
             app::termination::install(move || wake_handle.wake());
@@ -148,6 +151,8 @@ fn configure_app(app: App<app::AppState>) -> App<app::AppState> {
         });
     #[cfg(elaris_ui = "macos")]
     let app = app.titlebar(ui::theme::native_titlebar(ui::theme::HEADER_HEIGHT, 0.0));
+    #[cfg(windows)]
+    let app = app.window_backdrop(elaris_ui::WindowBackdrop::Acrylic);
     // The Win32 custom frame retains resizing and Snap. Elaris draws the buttons itself.
     #[cfg(target_os = "windows")]
     let app = if app::LinuxDecorations::current() == app::LinuxDecorations::Elaris {

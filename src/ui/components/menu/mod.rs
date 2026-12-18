@@ -498,6 +498,8 @@ pub(crate) fn escape(state: &mut AppState) -> bool {
         state.pane_menu = None;
     } else if state.translate_menu.is_some() {
         state.translate_menu = None;
+    } else if state.spaces_ui.menu_open {
+        state.spaces_ui.menu_open = false;
     } else if state.bookmarks.row_menu.is_some() {
         state.bookmarks.row_menu = None;
     } else if state.bookmarks.sidebar_menu || !state.bookmarks.open_folders.is_empty() {

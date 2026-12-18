@@ -50,10 +50,20 @@ impl Tab {
 }
 
 impl Browser {
+    pub(crate) fn supports_sleep(&self) -> bool {
+        self.engine
+            .as_ref()
+            .is_none_or(|engine| engine.supports_sleep)
+    }
+
     /// The background tabs that could sleep, and how long each has gone unseen. Private windows
     /// offer none: closing their last view would end the private session.
     pub(crate) fn sleep_candidates(&self, now: Instant) -> Vec<Candidate<TabId>> {
-        if self.private || self.engine.is_none() || self.engine_error.is_some() {
+        if self.private
+            || !self.supports_sleep()
+            || self.engine.is_none()
+            || self.engine_error.is_some()
+        {
             return Vec::new();
         }
         let visible = self.visible_tabs();
@@ -82,7 +92,7 @@ impl Browser {
     /// checks once more that nothing would break unless `force`, and answers through
     /// [`Self::finish_sleep`].
     pub(crate) fn sleep_tab(&mut self, id: TabId, memory_pressure: bool, force: bool) -> bool {
-        let Some(engine) = self.engine.clone() else {
+        let Some(engine) = self.engine.clone().filter(|engine| engine.supports_sleep) else {
             return false;
         };
         let Some(tab) = self

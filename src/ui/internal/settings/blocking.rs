@@ -43,7 +43,7 @@ pub(super) const SUBSCRIPTION: Entry = Entry::new(
 pub(super) const FILTER_FILE: Entry = Entry::new(
     "filter-file",
     "Filter file",
-    "Import a local filter list into Ladybird.",
+    "Import a local filter list into Elaris.",
 )
 .keywords(&["import", "list", "adblock"]);
 pub(super) const CUSTOM_RULES: Entry = Entry::new(
@@ -226,10 +226,10 @@ fn custom_rules_dialog(cx: &mut PageContext) {
         .caret(theme.text, theme.selection)
         .placeholder("||ads.example^", theme.text_muted)
         .label("Custom content-blocking rules")
-        .on_edit(|state: &mut AppState| {
+        .on_edit(|state: &mut AppState| &mut state.custom_content_blocker_filters)
+        .on_input_change(|state: &mut AppState, _| {
             state.custom_filter_validation.cancel();
             state.content_blocking_error = None;
-            &mut state.custom_content_blocker_filters
         })
         .autofocus();
     let editor = col()

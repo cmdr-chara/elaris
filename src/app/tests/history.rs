@@ -205,5 +205,6 @@ fn history_mutation_preserves_tabs_and_query_on_success_or_failure() {
     assert!(state.history_page.selected.is_empty());
     assert_eq!(state.history_page.input.text, "example");
     assert_eq!(state.session_snapshot(), session);
+    drop((state, db));
     std::fs::remove_dir_all(data).unwrap();
 }

@@ -369,8 +369,8 @@ impl SidebarSide {
 /// Where the New Tab button sits in the vertical sidebar's tab list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NewTabPosition {
-    #[default]
     Top,
+    #[default]
     Bottom,
     None,
 }
@@ -1238,9 +1238,14 @@ mod tests {
         assert_eq!(settings.startup, StartupMode::RestoreSession);
 
         assert!(DownloadDirectory::custom(PathBuf::from("relative")).is_err());
+        let downloads = PathBuf::from(if cfg!(windows) {
+            r"C:\downloads"
+        } else {
+            "/tmp/downloads"
+        });
         assert_eq!(
-            DownloadDirectory::custom(PathBuf::from("/tmp/downloads")),
-            Ok(DownloadDirectory::Custom(PathBuf::from("/tmp/downloads")))
+            DownloadDirectory::custom(downloads.clone()),
+            Ok(DownloadDirectory::Custom(downloads))
         );
     }
 

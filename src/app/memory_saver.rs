@@ -74,7 +74,11 @@ impl AppState {
         {
             return;
         }
-        if !self.browser.engine_ready() || self.browser.private || self.is_mini() {
+        if !self.browser.supports_sleep()
+            || !self.browser.engine_ready()
+            || self.browser.private
+            || self.is_mini()
+        {
             return;
         }
         self.begin_close(vec![id], CloseAction::Sleep { switch: false });
@@ -176,7 +180,7 @@ impl AppState {
     /// Asks to put the tabs Memory Saver chooses to sleep when a check is due.
     pub(super) fn poll_memory_saver(&mut self, tx: &mut Tx) {
         let mode = self.settings.memory_saver;
-        if mode == MemorySaver::Off {
+        if mode == MemorySaver::Off || !self.browser.supports_sleep() {
             self.memory_saver.check_now();
             return;
         }

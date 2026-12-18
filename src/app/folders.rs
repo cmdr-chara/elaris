@@ -207,6 +207,9 @@ impl AppState {
 
     /// The tabs Unload All Tabs puts to sleep: the awake web pages anywhere inside `folder`.
     pub(crate) fn folder_unload_targets(&self, folder: FolderId) -> Vec<TabId> {
+        if !self.browser.supports_sleep() {
+            return Vec::new();
+        }
         self.browser
             .folder_tabs(folder)
             .filter(|tab| !tab.asleep && !tab.engine.sleep_requested && !tab.is_internal())

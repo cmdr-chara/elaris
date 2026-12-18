@@ -328,6 +328,19 @@ impl super::AppState {
         self.address_error = None;
     }
 
+    /// Keep the saved preference for engines that can restore sleeping tabs.
+    pub(crate) fn pinned_close(&self) -> PinnedClose {
+        let behaviour = self.settings.pinned_close;
+        if self.browser.supports_sleep() {
+            return behaviour;
+        }
+        match behaviour {
+            PinnedClose::ResetSleepSwitch => PinnedClose::ResetSwitch,
+            PinnedClose::SleepSwitch => PinnedClose::Switch,
+            other => other,
+        }
+    }
+
     /// Closes the tab and opens the omnibox when the window becomes empty. Favourites and pinned
     /// tabs follow the pinned close setting instead: by default they move to a neighbour and go
     /// back to their pinned page, asleep.
@@ -335,7 +348,7 @@ impl super::AppState {
         let Some(section) = self.browser.tab(tab).map(Tab::section) else {
             return;
         };
-        let behaviour = self.settings.pinned_close;
+        let behaviour = self.pinned_close();
         if section == TabSection::Regular || behaviour == PinnedClose::Close {
             self.close_now(tab);
             return;
@@ -384,7 +397,7 @@ impl super::AppState {
             return false;
         };
         let section = tab_ref.section();
-        let behaviour = self.settings.pinned_close;
+        let behaviour = self.pinned_close();
         let verb = match section {
             TabSection::Regular => return true,
             _ if behaviour == PinnedClose::Close => "close",

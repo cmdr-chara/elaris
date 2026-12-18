@@ -14,7 +14,7 @@ mod platform {
     }
 
     pub(super) fn make_default() -> Result<(), String> {
-        Err("The Windows UI-only build cannot register as a default browser.".to_owned())
+        Err("This Windows build cannot register as a default browser.".to_owned())
     }
 }
 

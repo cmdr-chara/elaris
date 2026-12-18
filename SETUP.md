@@ -9,6 +9,7 @@ You need Git and Python 3.9 or newer before `./elaris` can run.
 - **macOS, interface only:** Install Apple's command-line tools with `xcode-select --install`. You don't need Homebrew or the full Xcode app.
 - **macOS, full browser:** Install full Xcode 26 or newer and select it with `xcode-select`. Install [Homebrew](https://brew.sh/) if compiling Ladybird locally. If you still need Git or Python, run `brew install git python`.
 - **Linux:** If Git or Python is missing, install it with apt, dnf, pacman, or zypper. Debian and Ubuntu: `sudo apt-get install git python3`. Package installation may ask for your sudo password.
+- **Windows:** Install [Git](https://git-scm.com/download/win), [Python](https://www.python.org/downloads/windows/) and the free [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the *Desktop development with C++* workload. See [Windows](#windows).
 
 If your default Python is too old, set `ELARIS_PYTHON` to the path of a newer interpreter when running the launcher.
 
@@ -84,10 +85,6 @@ or prompts for a native build.
 - On Linux, the interface needs both `xkbcommon` and `wayland-client` discoverable via `pkg-config`. Rerun `./elaris setup --ui` to install missing packages, or check `PKG_CONFIG_PATH` for a custom installation. For a full build blocked by an old Qt, use [Docker](#linux-in-docker).
 - No Rust yet? You can still run `./elaris check --list` and `./elaris check --only ui-source` from a fresh clone.
 
-### Windows UI preview
-
-Windows support is experimental and UI-only. With Rust and the MSVC build tools installed, run `cargo run --locked` from the repository root. Move the pointer to the top edge to reveal the custom toolbar. To restore the native Windows title bar, choose Settings → Advanced → Window frame → System and restart. Debug builds keep settings and profiles under `%LOCALAPPDATA%\Elaris\development`. Set `ELARIS_DATA_DIR` to an absolute path to use a different directory.
-
 ### Updating an existing checkout
 
 `git pull` moves the pinned Ladybird revision but not the files in `vendor/ladybird`, so a plain pull leaves the engine behind the Elaris code and the bridge can fail to compile. After pulling, bring the submodule to the pin:
@@ -116,6 +113,35 @@ If you provision dependencies yourself, see [Ladybird's build requirements](http
 ### Linux window controls
 
 On Linux, move the pointer to the top edge to reveal Elaris's custom toolbar. Set `ELARIS_LINUX_TITLEBAR=always` to keep it visible. Tiling window managers default to system decorations instead. Change this under Settings → Advanced → Window frame (restart required), or override it with `ELARIS_LINUX_DECORATIONS=system` or `ELARIS_LINUX_DECORATIONS=elaris`.
+
+## Windows
+
+Windows builds use Microsoft Edge WebView2. Install the [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) or set `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` to the directory containing a complete fixed runtime. The interface preview (`--ui`) also works without WebView2.
+
+1. Install Git, Python 3.9 or newer, and the Build Tools for Visual Studio with the *Desktop development with C++* workload (MSVC and a Windows SDK). With winget:
+
+   ```powershell
+   winget install Git.Git Python.Python.3.13
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+
+2. From Command Prompt or PowerShell in the checkout, run the `elaris.cmd` launcher (`.\elaris` in PowerShell). In Git Bash, `./elaris` works as on the other platforms.
+
+   ```powershell
+   .\elaris.cmd setup --run
+   .\elaris.cmd run --ui
+   .\elaris.cmd doctor
+   ```
+
+Setup installs rustup and the pinned Rust toolchain if they are missing. You can also run `python tools/cli.py setup --run` or `cargo run --locked -- https://example.com`. Ctrl+C in the launching console quits through the normal session-saving path.
+
+Debug builds keep profiles under `%LOCALAPPDATA%\Elaris\development`. Set `ELARIS_DATA_DIR` to an absolute path to change it. Each profile stores WebView2 data in its own `WebView2` directory.
+
+Elaris filters WebView2 requests with adblock-rust. EasyList and EasyPrivacy are enabled by default. See [Content blocking](docs/content-blocking.md) for list management and Windows coverage.
+
+WebView2 handles site permissions and downloads. Ladybird extensions and clearing site data in Elaris do not apply to WebView2. Browser panels temporarily hide native web content. This build cannot register as the default browser.
+
+When Elaris checks whether a live WebView2 tab can close, it asks you to stay or leave even if the page has no unsaved changes. User-initiated web popups open in tabs and can communicate with the opener subject to the site's policies. Memory Saver and manual hibernation are unavailable with WebView2. Pinned-tab close actions skip hibernation while retaining the saved preference.
 
 ## Linux in Docker
 

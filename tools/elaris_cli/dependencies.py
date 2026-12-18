@@ -193,10 +193,10 @@ def linux_package_manager() -> str:
 
 def install_ui_system_dependencies() -> None:
     """Skip package manager and sudo on repeat runs when the UI prerequisites already work."""
-    if platform.system() == "Darwin":
-        return  # Git and the Apple command-line tools are bootstrapping prerequisites.
+    if platform.system() in {"Darwin", "Windows"}:
+        return  # Git and the Apple or Visual Studio command-line tools are bootstrapping prerequisites.
     if platform.system() != "Linux":
-        raise SystemExit("elaris: UI setup is supported on macOS and Linux; see SETUP.md")
+        raise SystemExit("elaris: UI setup is supported on macOS, Linux and Windows; see SETUP.md")
     if linux_ui_ready():
         return
     manager = linux_package_manager()
@@ -234,8 +234,32 @@ def verify_ui_system_dependencies() -> None:
             raise SystemExit("elaris: install/select the Apple command-line tools with xcode-select --install")
     elif system == "Linux":
         _verify_linux_ui()
+    elif system == "Windows":
+        require("git")
+        _verify_msvc()
     else:
-        raise SystemExit("elaris: UI setup is supported on macOS and Linux; see SETUP.md")
+        raise SystemExit("elaris: UI setup is supported on macOS, Linux and Windows; see SETUP.md")
+
+
+def _verify_msvc() -> None:
+    """Rust's MSVC toolchain links with Visual Studio's C++ tools, which vswhere locates."""
+    if command_path("cl"):
+        return  # A Developer Command Prompt already has them on PATH.
+    program_files = os.environ.get("ProgramFiles(x86)") or os.environ.get("ProgramFiles") or r"C:\Program Files (x86)"
+    vswhere = Path(program_files) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if platform.machine().lower() in {"arm64", "aarch64"}:
+        components = ["Microsoft.VisualStudio.Component.VC.Tools.ARM64", "Microsoft.VisualStudio.Component.VC.CoreBuildTools"]
+    else:
+        components = ["Microsoft.VisualStudio.Component.VC.Tools.x86.x64"]
+    found = vswhere.is_file() and subprocess.run(
+        [str(vswhere), "-latest", "-products", "*", "-requires", *components, "-property", "installationPath"],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip()
+    if not found:
+        raise SystemExit(
+            "elaris: the Visual Studio C++ build tools are required; install the free Build Tools for Visual Studio "
+            "with the 'Desktop development with C++' workload (see SETUP.md)"
+        )
 
 
 def install_system_dependencies() -> None:
@@ -250,6 +274,8 @@ def install_system_dependencies() -> None:
         run("brew", "install", *MACOS_PACKAGES)
         return
 
+    if system == "Windows":
+        return install_ui_system_dependencies()
     if system != "Linux":
         raise SystemExit(f"elaris: automatic setup is not supported on {system}; see SETUP.md")
 
@@ -438,7 +464,24 @@ def install_rust_toolchain() -> None:
 
     use_cargo_bin()
 
-    if not command_path("rustup"):
+    if not command_path("rustup") and platform.system() == "Windows":
+        require("curl")
+        arch = "aarch64" if platform.machine().lower() in {"arm64", "aarch64"} else "x86_64"
+        with tempfile.TemporaryDirectory(prefix="elaris-rustup-") as temporary_directory:
+            installer = Path(temporary_directory) / "rustup-init.exe"
+            run(
+                "curl",
+                "--proto",
+                "=https",
+                "--tlsv1.2",
+                "-sSfL",
+                f"https://static.rust-lang.org/rustup/dist/{arch}-pc-windows-msvc/rustup-init.exe",
+                "-o",
+                str(installer),
+            )
+            run(str(installer), "-y", "--profile", "minimal", "--no-modify-path", "--default-toolchain", "none")
+        use_cargo_bin()
+    elif not command_path("rustup"):
         require("curl", "sh")
         with tempfile.TemporaryDirectory(prefix="elaris-rustup-") as temporary_directory:
             installer = Path(temporary_directory) / "rustup-init.sh"
@@ -525,6 +568,8 @@ def _ensure_rust_toolchain(channel: str) -> None:
 
 def verify_system_dependencies() -> None:
     system = platform.system()
+    if system == "Windows":
+        return verify_ui_system_dependencies()
     if system not in {"Darwin", "Linux"}:
         raise SystemExit(f"elaris: setup is supported on macOS and Linux, not {system}")
     if system == "Darwin":

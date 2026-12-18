@@ -1,14 +1,27 @@
 # Content blocking
 
-Open **Settings → Web → Content blocking** to toggle the blocker and its bundled lists, add a
+Open **Settings → Privacy & security → Content blocking** to toggle the blocker and its built-in lists, add a
 subscription by HTTP(S) URL, import a local filter list, or manage your own rules. Custom
-subscriptions and imported lists are stored in Ladybird's browser profile. Elaris stores your
+subscriptions and imported lists are stored in the browser profile. Elaris stores your
 manual rules in `config.toml` under `[content_blocking].custom_filters`.
 
-The manual editor accepts one rule per line. It validates the full draft with the parser bundled
-in Ladybird before saving. If any non-comment line is invalid or unsupported, Elaris shows the
+The manual editor accepts one rule per line. It validates the full draft with adblock-rust
+before saving. If any non-comment line is invalid or unsupported, Elaris shows the
 line and parser error and keeps the saved rules and active filters unchanged. Delete a line from
 the editor to remove that rule; use **Remove** beside a custom list to remove that list.
+
+## Windows
+
+Elaris uses adblock-rust to filter WebView2 subresource requests and frame navigations.
+EasyList and EasyPrivacy are on by default. The first navigation waits for the initial
+list download and compilation. Elaris caches lists in the profile, checks for updates
+daily and keeps the previous copy if an update fails. A new profile needs a successful
+download before it can apply a remote list.
+
+Reload a page after changing the rules. Elaris applies standard CSS hiding rules to
+the top-level document at DOM ready. Generic selectors are matched against the first
+4,096 distinct class and ID names collected then. Elements added later with new names
+can escape those selectors. Procedural actions and scriptlet injection are unsupported.
 
 ## Rule syntax
 

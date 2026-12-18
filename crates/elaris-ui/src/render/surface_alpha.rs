@@ -83,7 +83,7 @@ impl AlphaSurface {
         // DX12 takes the bytecode regen_dxbc compiled from this WGSL; elsewhere, or when it's stale
         // or refused, the WGSL compiles here.
         #[cfg(target_os = "windows")]
-        let precompiled = super::dxbc::surface_alpha(device, WGSL, &make);
+        let precompiled = super::dxbc::surface_alpha(device, WGSL, make);
         #[cfg(not(target_os = "windows"))]
         let precompiled: Option<(super::dxbc::Shaders, wgpu::RenderPipeline)> = None;
         let pipeline = precompiled.map_or_else(|| {
