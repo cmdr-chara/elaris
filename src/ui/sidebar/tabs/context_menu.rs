@@ -126,7 +126,7 @@ pub(crate) fn context_menu(
                 )
                 .item(
                     MenuItem::new("Hibernate")
-                        .disabled(state.browser.private)
+                        .disabled(state.browser.private || !state.browser.supports_sleep())
                         .on_select(move |state: &mut AppState| {
                             state.dismiss_context_menu();
                             state.sleep_now(tab);

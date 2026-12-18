@@ -5,13 +5,16 @@
 mod blocking;
 mod events;
 mod favicon;
+mod popup;
 mod view;
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+use elaris::engine_api::{PageDialog, PageDialogKind};
 use elaris_core::context::ProfileId;
 use elaris_ui::{Tx, raw_window_handle::RawWindowHandle};
 use webview2_com::CreateCoreWebView2EnvironmentCompletedHandler;
@@ -54,11 +57,14 @@ impl Drop for Apartment {
     }
 }
 
+#[derive(Default)]
 struct Page {
     private: bool,
     view: Option<Pending<View>>,
     queued: Vec<ViewCommand>,
     failed: bool,
+    close_request: Option<u64>,
+    popup: Option<popup::Popup>,
 }
 
 pub(crate) fn connect(window: u64, owner: Owner, profile: &ProfileServices) -> Engine {
@@ -157,7 +163,11 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 if state.browser.page(id).is_none() || page.failed {
                     continue;
                 }
-                let bounds = page_bounds(state, &panes, id);
+                let bounds = if page.close_request.is_some() {
+                    None
+                } else {
+                    page_bounds(state, &panes, id)
+                };
                 let result = match env {
                     Ok(env) => page.sync(env, hwnd, id, bounds, &runtime.channels, &runtime.blocker),
                     Err(error) => Err(error.clone()),
@@ -166,6 +176,14 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                     Ok(Some(view)) => changed |= view.poll_actions(state, tx),
                     Ok(None) => {}
                     Err(error) => {
+                        if page.popup.is_some() {
+                            page.popup = None;
+                            let _ = runtime.channels.updates.send(Update::PopupClosed(id));
+                            engine::wake_all_windows();
+                            page.failed = true;
+                            page.view = None;
+                            continue;
+                        }
                         page.failed = true;
                         page.view = None;
                         let message = format!("Cannot open this page. Check Microsoft Edge WebView2 Runtime. {error}");
@@ -189,11 +207,30 @@ impl Runtime {
                         id,
                         Page {
                             private,
-                            view: None,
-                            queued: Vec::new(),
-                            failed: false,
+                            ..Page::default()
                         },
                     );
+                }
+                Command::AdoptPopup {
+                    source,
+                    request,
+                    tab,
+                    ..
+                } => {
+                    let target = self.pages.get(&source).and_then(|opener| {
+                        let popup = opener.live_view()?.popups.borrow_mut().remove(&request)?;
+                        Some(Page {
+                            private: opener.private,
+                            popup: Some(popup),
+                            ..Page::default()
+                        })
+                    });
+                    if let Some(target) = target {
+                        self.pages.insert(tab, target);
+                    } else {
+                        let _ = self.channels.updates.send(Update::PopupClosed(tab));
+                        engine::wake_all_windows();
+                    }
                 }
                 Command::Close(id) => {
                     self.pages.remove(&id);
@@ -203,7 +240,32 @@ impl Runtime {
                     let _ = self.channels.updates.send(Update::ViewReset(id, epoch));
                 }
                 Command::PreflightClose(id) => {
-                    let _ = self.channels.updates.send(Update::CloseDecision(id, true));
+                    // WebView2 cannot preflight an unload without navigating away. Ask
+                    // before tearing down any live controller, including a batch reset.
+                    let decision = match self.pages.get_mut(&id) {
+                        Some(page) if page.live_view().is_some() => page.confirm_close(id),
+                        _ => Update::CloseDecision(id, true),
+                    };
+                    let _ = self.channels.updates.send(decision);
+                    engine::wake_all_windows();
+                }
+                Command::View(
+                    id,
+                    ViewCommand::ReplyToDialog {
+                        request_id,
+                        response,
+                    },
+                ) => {
+                    if let Some(page) = self.pages.get_mut(&id)
+                        && page.close_request == Some(request_id)
+                    {
+                        page.close_request = None;
+                        let _ = self
+                            .channels
+                            .updates
+                            .send(Update::CloseDecision(id, response.is_some()));
+                        engine::wake_all_windows();
+                    }
                 }
                 Command::View(id, command) => {
                     if let Some(page) = self.pages.get_mut(&id) {
@@ -235,6 +297,25 @@ impl Runtime {
 }
 
 impl Page {
+    fn live_view(&self) -> Option<&View> {
+        self.view.as_ref()?.get()?.as_ref().ok()
+    }
+
+    fn confirm_close(&mut self, id: TabId) -> Update {
+        static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+        let request_id = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+        self.close_request = Some(request_id);
+        Update::Tab(
+            id,
+            TabUpdate::PageDialog(Some(PageDialog {
+                request_id,
+                kind: PageDialogKind::BeforeUnload,
+                message: String::new(),
+                default_text: String::new(),
+            })),
+        )
+    }
+
     fn queue(&mut self, command: ViewCommand) {
         // WebView2's child HWND handles pointer, keyboard, scrolling and IME input directly.
         match command {
@@ -284,6 +365,10 @@ impl Page {
         if !blocker.ready() {
             return Ok(Some(view));
         }
+        if let Some(popup) = &self.popup {
+            view.adopt(popup)?;
+            self.popup = None;
+        }
         for command in self.queued.drain(..) {
             view.apply(command)?;
         }
@@ -300,6 +385,7 @@ fn page_bounds(state: &AppState, panes: &[Option<TabId>], id: TabId) -> Option<R
         || state.tab_switcher.is_some()
         || state.toolbar_customize.is_some()
         || state.context_menu().is_some()
+        || state.folder_close_prompt().is_some()
         || state.downloads_open
         || state.shortcut_cheatsheet_open
         || state.site_permissions_open
@@ -358,6 +444,12 @@ mod tests {
         state.open_space_editor(Some(state.browser.active_space()), &mut Tx::default());
         assert!(bounds(&state).is_none());
         state.close_space_editor();
+        assert!(bounds(&state).is_some());
+        let folder = state.browser.create_folder(&[tab], "Work").unwrap();
+        state.settings.confirm_folder_delete = true;
+        state.ask_delete_folder(folder, &mut Tx::default());
+        assert!(bounds(&state).is_none());
+        state.cancel_folder_close();
         assert!(bounds(&state).is_some());
     }
 }

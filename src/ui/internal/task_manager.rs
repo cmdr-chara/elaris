@@ -190,7 +190,9 @@ fn tab_rows(
                 if !reasons.is_empty() {
                     let reasons: Vec<_> = reasons.iter().map(|reason| reason.label()).collect();
                     format!("Kept awake: {}", reasons.join(", "))
-                } else if state.settings.memory_saver == elaris_memory_saver::MemorySaver::Off {
+                } else if !state.browser.supports_sleep()
+                    || state.settings.memory_saver == elaris_memory_saver::MemorySaver::Off
+                {
                     String::new()
                 } else {
                     "Can hibernate".to_owned()
@@ -201,12 +203,13 @@ fn tab_rows(
             } else {
                 favicon(state, id.raw()).unwrap_or_else(|| glyph(&icons::PAGE, theme))
             };
-            let sleep = (!tab.asleep && !state.browser.private).then(|| {
-                Button::new("Hibernate")
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(move |state: &mut AppState| state.sleep_now(id))
-                    .build(kit)
-            });
+            let sleep = (!tab.asleep && !state.browser.private && state.browser.supports_sleep())
+                .then(|| {
+                    Button::new("Hibernate")
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(move |state: &mut AppState| state.sleep_now(id))
+                        .build(kit)
+                });
             let name = row()
                 .grow(1.0)
                 .min_w(0.0)

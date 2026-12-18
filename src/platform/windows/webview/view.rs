@@ -12,15 +12,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::IsChild;
 use windows::core::{BOOL, Error, HSTRING, Interface, Result};
 
-use super::{Pending, blocking, events};
+use super::{Pending, blocking, events, popup};
 use crate::app::AppState;
 use crate::engine::{self, Update, ViewCommand};
 use crate::shortcuts::Shortcut;
 use crate::tab::TabId;
 
-pub(super) enum Action {
-    Shortcut(Shortcut),
-    Open(String),
+pub(super) struct KeyPress {
+    pub(super) shortcut: Shortcut,
+    pub(super) repeat: bool,
 }
 
 pub(super) struct View {
@@ -28,7 +28,8 @@ pub(super) struct View {
     web: ICoreWebView2,
     parent: Cell<HWND>,
     bounds: Cell<Option<RECT>>,
-    actions: Receiver<Action>,
+    actions: Receiver<KeyPress>,
+    pub(super) popups: popup::Requests,
 }
 
 /// Return keyboard input to the browser only if one of its own child windows has it.
@@ -63,14 +64,15 @@ impl View {
                         controller.CoreWebView2()?
                     };
                     let (sender, actions) = mpsc::channel();
+                    let popups = events::listen(&controller, &web, id, updates, sender)?;
                     let view = View {
+                        popups,
                         controller,
                         web,
                         parent: Cell::new(hwnd),
                         bounds: Cell::new(None),
                         actions,
                     };
-                    events::listen(&view.controller, &view.web, id, updates, sender)?;
                     blocking::listen(&view.web, &environment, rules)?;
                     Ok(view)
                 });
@@ -87,6 +89,10 @@ impl View {
             env.CreateCoreWebView2ControllerWithOptions(hwnd, &options, &handler)?;
         }
         Ok(pending)
+    }
+
+    pub(super) fn adopt(&self, popup: &popup::Popup) -> Result<()> {
+        popup.adopt(&self.web)
     }
 
     pub(super) fn place(&self, hwnd: HWND, bounds: Option<RECT>) -> Result<()> {
@@ -148,15 +154,8 @@ impl View {
 
     pub(super) fn poll_actions(&self, state: &mut AppState, tx: &mut elaris_ui::Tx) -> bool {
         let mut changed = false;
-        for action in self.actions.try_iter() {
-            match action {
-                Action::Shortcut(shortcut) => crate::shortcuts::dispatch(state, shortcut, tx),
-                Action::Open(url) => {
-                    if let Ok(tab) = state.browser.open_tab(&url) {
-                        state.activate(tab);
-                    }
-                }
-            }
+        for key in self.actions.try_iter() {
+            crate::shortcuts::dispatch_with_repeat(state, key.shortcut, key.repeat, tx);
             changed = true;
         }
         changed

@@ -268,6 +268,8 @@ pub(crate) use elaris_session::find::FindResult;
 #[derive(Clone)]
 pub(crate) struct Engine {
     commands: Sender<Command>,
+    /// Can the backend keep page state while the view is closed?
+    pub(crate) supports_sleep: bool,
     owner: Owner,
     /// The profile this owner's native session lives in, when it is not the engine's own.
     lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
@@ -675,7 +677,9 @@ impl Engine {
 
     #[cfg(test)]
     pub(crate) fn fake() -> (Self, FakeEngine) {
-        Self::channels()
+        let (mut engine, channels) = Self::channels();
+        engine.supports_sleep = true;
+        (engine, channels)
     }
 
     #[cfg(all(windows, not(feature = "ladybird-bridge")))]
@@ -688,6 +692,7 @@ impl Engine {
         let (sender, updates) = std::sync::mpsc::channel();
         let engine = Self {
             commands,
+            supports_sleep: false,
             owner: Owner::DEFAULT,
             lease: None,
             ownership: Arc::default(),

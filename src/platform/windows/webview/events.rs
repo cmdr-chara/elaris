@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Keep COM callbacks short. Browser state changes are consumed at the next UI poll.
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -9,12 +11,12 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, DocumentTitleChangedEventHandler, FocusChangedEventHandler,
     HistoryChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler, SourceChangedEventHandler, take_pwstr,
+    SourceChangedEventHandler, take_pwstr,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows::core::{BOOL, PWSTR, Result};
 
-use super::view::Action;
+use super::{popup, view::KeyPress};
 use crate::engine::{self, TabUpdate, Update};
 use crate::tab::TabId;
 
@@ -23,8 +25,8 @@ pub(super) fn listen(
     web: &ICoreWebView2,
     id: TabId,
     updates: Sender<Update>,
-    actions: Sender<Action>,
-) -> Result<()> {
+    actions: Sender<KeyPress>,
+) -> Result<popup::Requests> {
     let send = move |event| {
         let _ = updates.send(event);
         engine::wake_all_windows();
@@ -34,11 +36,14 @@ pub(super) fn listen(
         move |update| send(Update::Tab(id, update))
     };
     let mut token = 0;
+    let popups = popup::listen(web, id, send.clone())?;
+    let navigation = Rc::new(Cell::new(0));
     super::favicon::listen(web, tab.clone());
     // SAFETY: registrations and callbacks run on the controller's STA. Each getter writes a
     // fresh COM string, transferred once to take_pwstr. Close releases all registrations.
     unsafe {
         let started = tab.clone();
+        let current = navigation.clone();
         web.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {
@@ -49,7 +54,11 @@ pub(super) fn listen(
                         args.SetCancel(true)?;
                         return Ok(());
                     }
-                    started(TabUpdate::Navigation(url));
+                    // An attachment can start a navigation without changing Source.
+                    // Only SourceChanged commits an address to session history.
+                    let mut navigation_id = 0;
+                    args.NavigationId(&mut navigation_id)?;
+                    current.set(navigation_id);
                     started(TabUpdate::Loading(true));
                 }
                 Ok(())
@@ -98,7 +107,28 @@ pub(super) fn listen(
             &mut token,
         )?;
         web.add_NavigationCompleted(
-            &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+            &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+                let mut success = BOOL::default();
+                if let Some(args) = args {
+                    let mut navigation_id = 0;
+                    args.NavigationId(&mut navigation_id)?;
+                    if navigation_id != navigation.get() {
+                        return Ok(());
+                    }
+                    args.IsSuccess(&mut success)?;
+                }
+                // The address bar can also initiate a download. Restore the
+                // displayed URL without recording another history visit.
+                if !success.as_bool()
+                    && let Some(web) = sender
+                {
+                    let mut uri = PWSTR::null();
+                    web.Source(&mut uri)?;
+                    let source = take_pwstr(uri);
+                    if !source.is_empty() && source != "about:blank" {
+                        tab(TabUpdate::Navigation(source));
+                    }
+                }
                 tab(TabUpdate::Loading(false));
                 Ok(())
             })),
@@ -107,26 +137,6 @@ pub(super) fn listen(
         controller.add_GotFocus(
             &FocusChangedEventHandler::create(Box::new(move |_, _| {
                 send(Update::Activate(id));
-                Ok(())
-            })),
-            &mut token,
-        )?;
-        let popup = actions.clone();
-        web.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
-                if let Some(args) = args {
-                    args.SetHandled(true)?;
-                    let mut user = BOOL::default();
-                    args.IsUserInitiated(&mut user)?;
-                    let mut uri = PWSTR::null();
-                    args.Uri(&mut uri)?;
-                    let url = take_pwstr(uri);
-                    if user.as_bool() && (url.starts_with("https://") || url.starts_with("http://"))
-                    {
-                        let _ = popup.send(Action::Open(url));
-                        engine::wake_all_windows();
-                    }
-                }
                 Ok(())
             })),
             &mut token,
@@ -157,8 +167,13 @@ pub(super) fn listen(
                             | crate::shortcuts::Shortcut::FindPrevious
                     )
                 {
+                    let mut status = Default::default();
+                    args.PhysicalKeyStatus(&mut status)?;
                     args.SetHandled(true)?;
-                    let _ = actions.send(Action::Shortcut(shortcut));
+                    let _ = actions.send(KeyPress {
+                        shortcut,
+                        repeat: status.WasKeyDown.as_bool(),
+                    });
                     engine::wake_all_windows();
                 }
                 Ok(())
@@ -166,5 +181,5 @@ pub(super) fn listen(
             &mut token,
         )?;
     }
-    Ok(())
+    Ok(popups)
 }

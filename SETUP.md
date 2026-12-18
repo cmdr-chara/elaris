@@ -141,6 +141,8 @@ Elaris filters WebView2 requests with adblock-rust. EasyList and EasyPrivacy are
 
 WebView2 handles site permissions and downloads. Ladybird extensions and clearing site data in Elaris do not apply to WebView2. Browser panels temporarily hide native web content. This build cannot register as the default browser.
 
+When Elaris checks whether a live WebView2 tab can close, it asks you to stay or leave even if the page has no unsaved changes. User-initiated web popups open in tabs and can communicate with the opener subject to the site's policies. Memory Saver and manual hibernation are unavailable with WebView2. Pinned-tab close actions skip hibernation while retaining the saved preference.
+
 ## Linux in Docker
 
 Install and start Docker first. You can run these on macOS or Linux:
