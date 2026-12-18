@@ -512,6 +512,8 @@ mod tests {
         );
     }
 
+    // SQLite reads an IANA TZ only through the Unix C library.
+    #[cfg(unix)]
     #[test]
     fn local_visit_times_cross_midnight_and_daylight_saving() {
         // Give SQLite a real OS timezone without changing it in the parallel test process.

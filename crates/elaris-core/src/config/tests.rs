@@ -559,15 +559,21 @@ fn parses_defaults_and_known_settings() {
     assert_eq!(defaults.settings, Settings::default());
     assert!(defaults.issues.is_empty());
 
-    let config = parse(
-        "[appearance]\ntheme = \"dark\"\n[search]\nengine = \"brave\"\n[downloads]\ndirectory = \"/tmp/files\"\n[startup]\nmode = \"blank\"\n",
-    )
+    let files = PathBuf::from(if cfg!(windows) {
+        r"C:\files"
+    } else {
+        "/tmp/files"
+    });
+    let config = parse(&format!(
+        "[appearance]\ntheme = \"dark\"\n[search]\nengine = \"brave\"\n[downloads]\ndirectory = \"{}\"\n[startup]\nmode = \"blank\"\n",
+        files.display().to_string().replace('\\', "\\\\")
+    ))
     .expect("valid config parses");
     assert!(config.issues.is_empty());
     assert_eq!(config.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         config.settings.download_directory,
-        DownloadDirectory::Custom(PathBuf::from("/tmp/files"))
+        DownloadDirectory::Custom(files)
     );
     assert_eq!(config.settings.startup, StartupMode::BlankWindow);
 }
@@ -1003,13 +1009,16 @@ fn every_setting_change_round_trips_through_the_shared_model() {
         NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
     ));
     fs::write(&path, DEFAULT_CONFIG).expect("write initial config");
+    let downloads = PathBuf::from(if cfg!(windows) {
+        r"C:\elaris-downloads"
+    } else {
+        "/tmp/elaris-downloads"
+    });
     for change in [
         SettingsChange::PageZoom(125),
         SettingsChange::AccentColor(AccentColor::Pink),
         SettingsChange::SearchEngine("brave".to_owned()),
-        SettingsChange::DownloadDirectory(DownloadDirectory::Custom(PathBuf::from(
-            "/tmp/elaris-downloads",
-        ))),
+        SettingsChange::DownloadDirectory(DownloadDirectory::Custom(downloads.clone())),
         SettingsChange::HideIdleDownloadsButton(true),
         SettingsChange::Startup(StartupMode::BlankWindow),
     ] {
@@ -1022,7 +1031,7 @@ fn every_setting_change_round_trips_through_the_shared_model() {
     assert_eq!(loaded.settings.search_engine, SearchEngine::Brave);
     assert_eq!(
         loaded.settings.download_directory,
-        DownloadDirectory::Custom(PathBuf::from("/tmp/elaris-downloads"))
+        DownloadDirectory::Custom(downloads)
     );
     assert!(loaded.settings.hide_idle_downloads_button);
     assert_eq!(loaded.settings.startup, StartupMode::BlankWindow);
