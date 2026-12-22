@@ -42,6 +42,7 @@ struct Events {
     bool icon{};
     bool installed_icon{};
     bool popup_loaded{};
+    bool popup_resized{};
     bool popup_sized{};
     bool expanded{};
     bool popup_copied{};
@@ -49,6 +50,7 @@ struct Events {
     bool picker_copied{};
     bool login_filled{};
     bool page_wrote{};
+    bool page_copied{};
     bool isolated_event{};
     int peeks{};
 };
@@ -87,8 +89,10 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         bool expected = event->value == 1 && std::string_view(event->text) == "fixture-π";
         if (event->view_id == 3)
             events.popup_copied = expected;
-        if (event->view_id == 2)
+        if (event->view_id == 2 && event->value == 1)
             events.picker_copied = expected;
+        if (event->view_id == 2 && event->value == 0)
+            events.page_copied = std::string_view(event->text) == "web page";
     }
     if (event->kind == ELARIS_LADYBIRD_DOWNLOAD)
         events.downloaded = true;
@@ -98,6 +102,7 @@ void on_event(void* context, ElarisLadybirdEvent const* event) {
         return;
     events.title = event->text ? event->text : "";
     events.popup_loaded |= events.title == "Extension popup";
+    events.popup_resized |= events.title == "Popup resized";
     events.picker_ready |= events.title == "Picker ready";
     events.login_filled |= events.title == "Login filled";
     events.page_wrote |= events.title == "Page wrote";
@@ -512,7 +517,8 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
     auto release = press;
     release.type = ELARIS_LADYBIRD_MOUSE_UP;
     release.buttons = 0;
-    if (!check(elaris_ladybird_set_focus(popup, 1), "focus popup") ||
+    if (!check(elaris_ladybird_resize(popup, 240, 128, 1), "size popup to fit its content") ||
+        !wait(events.popup_resized, "popup viewport") || !check(elaris_ladybird_set_focus(popup, 1), "focus popup") ||
         !check(elaris_ladybird_mouse_event(popup, &press), "press") ||
         !check(elaris_ladybird_mouse_event(popup, &release), "release") ||
         !wait(events.expanded, "resize after click") || !wait(events.popup_copied, "extension popup clipboard write"))
@@ -560,7 +566,8 @@ bool extension_lifecycle(ElarisLadybird*& bridge, Events& events, char const* pa
         !wait(events.login_filled, "fill username and password") ||
         !check(elaris_ladybird_mouse_event(tab, &press), "press page") ||
         !check(elaris_ladybird_mouse_event(tab, &release), "click page") ||
-        !wait(events.page_wrote, "ordinary page clipboard write") || !events.picker_copied)
+        !wait(events.page_wrote, "ordinary page clipboard write") ||
+        !wait(events.page_copied, "forward page copy to host") || !events.picker_copied)
         return false;
     if (!extension_frame_is_transparent(bridge, tab) || !shift_click_peeks_without_following(bridge, events, tab))
         return false;

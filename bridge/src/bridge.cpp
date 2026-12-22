@@ -601,16 +601,16 @@ class ElarisWebView final : public WebView::HeadlessWebView {
             page.async_set_force_dark_settings(m_force_dark_enabled, m_force_dark_overrides);
     }
 
-    bool is_extension_copy(Web::Clipboard::SystemClipboardItem const& item) const {
+    void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override {
         auto& page = focused_navigable_host();
         auto extension = page.client().hosted_extension();
-        return extension && traversable().has_system_focus() && page.has_transient_user_activation() &&
-               is_clipboard_data_written_by(item, extension->base_url().origin());
-    }
-
-    void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override {
-        bool extension_copy = is_extension_copy(item);
-        if (on_copy && (extension_copy || is_running_clipboard_command_on(focused_navigable_host()))) {
+        bool activated = traversable().has_system_focus() && page.has_transient_user_activation();
+        bool extension_copy =
+            activated && extension && is_clipboard_data_written_by(item, extension->base_url().origin());
+        // A site's Copy button uses the Clipboard API outside a browser edit command.
+        // Never let an extension fall back to a non-sensitive page copy.
+        bool page_copy = activated && !extension && is_clipboard_data_written_by(item, permission_origin());
+        if (on_copy && (extension_copy || page_copy || is_running_clipboard_command_on(page))) {
             for (auto const& representation : item.system_clipboard_representations) {
                 if (representation.name != "text/plain"sv)
                     continue;
