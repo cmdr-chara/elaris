@@ -191,6 +191,7 @@ pub(crate) struct Tab {
     pub(crate) extension_prompt: Option<elaris::ladybird::ExtensionPrompt>,
     pub(crate) extension_review: Option<Box<ExtensionReview>>,
     greyscale_favicon: OnceLock<Pixels>,
+    pub(crate) dark_favicon_mask: bool,
     pub(crate) favicon_data: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     pub(crate) error: Option<String>,
     pub(crate) internal: Option<InternalRoute>,
@@ -428,6 +429,7 @@ impl Tab {
             extension_prompt: None,
             extension_review: None,
             greyscale_favicon: OnceLock::new(),
+            dark_favicon_mask: false,
             favicon_data: None,
             error: None,
             omnibox_open: false,
@@ -560,6 +562,7 @@ impl Tab {
         favicon: Option<std::sync::Arc<elaris_session::SessionFavicon>>,
     ) {
         self.greyscale_favicon.take();
+        self.dark_favicon_mask = favicon.as_deref().is_some_and(is_dark_mask);
         self.favicon = favicon.as_deref().map(favicon_pixels);
         self.favicon_data = favicon;
     }
@@ -916,6 +919,25 @@ fn favicon_pixels(favicon: &elaris_session::SessionFavicon) -> Pixels {
     Pixels::from_shared(favicon.width, favicon.height, favicon.shared_rgba())
 }
 
+/// Only near-black marks with a transparent cutout can use the theme's foreground.
+/// Check once when the favicon changes, keeping the original bytes for session restore.
+fn is_dark_mask(favicon: &elaris_session::SessionFavicon) -> bool {
+    let mut transparent = false;
+    let mut ink = false;
+    for &[r, g, b, a] in favicon.rgba().as_chunks::<4>().0 {
+        if a < 32 {
+            transparent = true;
+            continue;
+        }
+        let brightest = r.max(g).max(b);
+        if brightest > 88 || brightest - r.min(g).min(b) > 32 {
+            return false;
+        }
+        ink = true;
+    }
+    transparent && ink
+}
+
 /// How far the current page load has got. Ladybird reports no byte counts, so each milestone it
 /// does report moves the estimate forward.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1073,6 +1095,24 @@ mod tests {
         assert_eq!((tab.label(), tab.title.as_str()), ("Mail", "Inbox (3)"));
         assert!(tab.set_custom_title(Some(" ")));
         assert_eq!((tab.custom_title(), tab.label()), (None, "Inbox (3)"));
+    }
+
+    #[test]
+    fn only_dark_transparent_favicons_can_be_tinted() {
+        let mut tab = tab("https://example.com/");
+        let dark = [24, 28, 32, 255];
+        let clear = [255, 255, 255, 0];
+        for (pixels, mask) in [
+            ([dark, clear], true),
+            ([dark, dark], false),
+            ([[0, 12, 85, 255], clear], false),
+            ([[255; 4], clear], false),
+        ] {
+            tab.set_favicon(Some(std::sync::Arc::new(
+                elaris_session::SessionFavicon::new(2, 1, pixels.concat()),
+            )));
+            assert_eq!(tab.dark_favicon_mask, mask);
+        }
     }
 
     #[test]
