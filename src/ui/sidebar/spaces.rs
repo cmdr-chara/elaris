@@ -468,12 +468,21 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     strip
 }
 
-/// Swipe previews carry the destination name without a second interactive menu.
+pub(super) fn active_color(state: &AppState, theme: &Theme) -> elaris_ui::Color {
+    let spaces = state.browser.spaces();
+    let id = state.browser.active_space();
+    let Some(ordinal) = spaces.index_of(id) else {
+        return theme.accent;
+    };
+    theme::accent_color(spaces::look_of(&spaces.all()[ordinal], ordinal).accent)
+}
+
+/// The space heading stays above the favourites and the scrolling tab list.
 pub(super) fn heading(
     state: &AppState,
     theme: &Theme,
-    id: SpaceId,
-    overlays: Option<&mut Vec<El>>,
+    clear: Option<El>,
+    overlays: &mut Vec<El>,
 ) -> Option<El> {
     use crate::ui::components::{
         controls,
@@ -484,30 +493,37 @@ pub(super) fn heading(
     if !state.has_spaces() || !state.settings.show_space_name {
         return None;
     }
+    let id = state.browser.active_space();
     let space = state.browser.spaces().get(id)?;
+    let ordinal = state.browser.spaces().index_of(id)?;
+    let look = spaces::look_of(space, ordinal);
     let heading = row()
         .key(format!("space-heading-{}", id.raw()))
         .w_full()
-        .h(theme::ICON_BUTTON)
+        .h(theme::ROW_HEIGHT)
         .pl(theme::ROW_PADDING)
+        .gap(theme::ROW_GAP)
         .center_y()
-        .hover_group()
+        .child(
+            icon(look.icon.unwrap_or(&icons::SPACES), theme::ICON)
+                .color(theme::accent_color(look.accent))
+                .a11y_hidden(),
+        )
         .child(
             text(space.name.clone())
                 .font(type_::TITLE)
-                .color(theme.text_muted)
+                .color(theme.text)
                 .single_line()
+                .truncate()
                 .grow(1.0)
                 .min_w(0.0),
-        );
-    let Some(layer) = overlays else {
-        return Some(heading);
-    };
+        )
+        .children(clear);
     let open = state.spaces_ui.menu_open;
-    let mut trigger = controls::icon_button(
+    let trigger = controls::icon_button(
         "space-actions",
         "Space options",
-        &icons::MORE,
+        &icons::CHEVRON_DOWN,
         theme::ICON_BUTTON,
         theme,
     )
@@ -517,9 +533,6 @@ pub(super) fn heading(
             tx.focus_when_shown("space-actions-menu-item0", true);
         }
     });
-    if !open {
-        trigger = trigger.group_opacity(0.0, 1.0);
-    }
     let menu = Menu::new("space-actions-menu")
         .trigger(trigger)
         .focus_return("space-actions")
@@ -557,7 +570,7 @@ pub(super) fn heading(
                     state.ask_delete_space();
                 }),
         );
-    Some(heading.child(menu.build(state, theme, layer)))
+    Some(heading.child(menu.build(state, theme, overlays)))
 }
 
 #[cfg(test)]

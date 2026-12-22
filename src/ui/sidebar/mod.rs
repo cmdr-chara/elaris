@@ -216,6 +216,20 @@ pub(crate) fn view(
         // While it peeks, the floating panel holds the body.
         .children(surface)
         .children(super::spaces::creator(state, theme, overlays));
+    // Custom backgrounds and coloured spaces already tint the whole window.
+    let look = state.look();
+    let sidebar = if state.has_spaces()
+        && look.background.is_none()
+        && look.overrides.is_empty()
+        && !cx.system_increased_contrast()
+        && let Some(space) = state.browser.spaces().get(state.browser.active_space())
+        && space.color.is_none()
+    {
+        let color = spaces::active_color(state, theme);
+        sidebar.gradient(color.alpha(theme::SIDEBAR_TINT), color.alpha(0.0))
+    } else {
+        sidebar
+    };
     let sidebar = if collapsed {
         sidebar.a11y_hidden()
     } else {
@@ -675,11 +689,9 @@ fn search_field(
         .unwrap_or("Search or type a URL");
     let launcher = row_button(
         "omnibox-launcher",
-        address.is_none().then(|| {
-            icon(&icons::SEARCH, theme::ICON)
-                .key("search-icon")
-                .color(theme.text_muted)
-        }),
+        icon(&icons::SEARCH, theme::ICON)
+            .key("search-icon")
+            .color(theme.text_muted),
         label,
         if address.is_some() {
             theme.text
@@ -724,7 +736,7 @@ fn search_field(
     ));
 
     if !native_address_glass {
-        return launcher;
+        return launcher.border(1.0, theme.separator);
     }
     match native_glass_cx {
         Some(cx) => {

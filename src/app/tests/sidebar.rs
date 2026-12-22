@@ -2772,6 +2772,59 @@ fn clicking_another_tab_while_the_omnibox_is_open_switches_to_it_and_closes_the_
 }
 
 #[test]
+fn clear_tabs_moves_to_the_divider_when_the_space_heading_is_hidden() {
+    let mut state = AppState::new(Some("one.example"));
+    state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+    state.settings.show_space_name = true;
+    let mut window = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (960.0, 640.0),
+        elaris_ui::Env::default(),
+    );
+    settle(&mut window);
+    let [x, y, w, h] = element_rect(&window, "clear-tabs").unwrap();
+    let [menu_x, menu_y, _, menu_h] = element_rect(&window, "space-actions").unwrap();
+    assert!(x + w <= menu_x);
+    assert!((y + h / 2.0 - menu_y - menu_h / 2.0).abs() < 1.0);
+
+    window.update(|state, _| state.set_show_space_name(false));
+    settle(&mut window);
+    let [_, top, _, height] = element_rect(&window, "tabs-divider-content").unwrap();
+    let [_, y, _, h] = element_rect(&window, "clear-tabs").unwrap();
+    assert!(y >= top && y + h <= top + height);
+    click(&mut window, "clear-tabs");
+    settle(&mut window);
+    assert!(element_rect(&window, "clear-tabs").is_none());
+}
+
+#[test]
+fn space_heading_precedes_favourites_and_new_tab_follows_regular_tabs() {
+    for side in SidebarSide::ALL {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.sidebar_side = side;
+        state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+        let favourite = state.browser.active_tab().unwrap().id();
+        state
+            .browser
+            .move_tab_to(favourite, TabSection::Favourite, 0)
+            .unwrap();
+        let tab = state.browser.open_tab("two.example").unwrap();
+        let mut window = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::default(),
+        );
+        settle(&mut window);
+        let top = |key: &str| element_rect(&window, key).unwrap()[1];
+        assert!(top("space-actions") < top("favourites-grid"));
+        assert!(top("favourites-grid") < top(&format!("tab-{}", tab.raw())));
+        assert!(top(&format!("tab-{}", tab.raw())) < top("new-tab"));
+    }
+}
+
+#[test]
 fn space_heading_opens_actions_and_can_be_hidden() {
     let mut state = AppState::new(Some("one.example"));
     let work = state.browser.create_space("Work", None, None).unwrap();

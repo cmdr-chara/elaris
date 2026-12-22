@@ -218,7 +218,7 @@ pub(super) fn favourite_tile(
     } else if state.tab_selected(id) {
         tile = tile.fill(theme.tab_drag);
     } else {
-        tile = tile.fill(theme.address_field);
+        tile = tile.fill(theme.hover.alpha(theme::SIDEBAR_TILE_TINT));
     }
     if split::marked(state, id) {
         tile = tile.child(split::marker(id, active, true, theme));
@@ -334,7 +334,6 @@ pub(super) fn tab_row(
     let id = tab.id();
     let label = tab.label();
     let hidden = state.tab_drag.is_hidden(id);
-    let color = if active { theme.text } else { theme.text_muted };
     let folded = matches!(style, TabRowStyle::Grouped { folded: true, .. });
     let icon = if folded {
         split_tabs::badged_icon(state, tab, active, theme::ICON, theme)
@@ -346,7 +345,7 @@ pub(super) fn tab_row(
     let mut title = if renaming {
         tab_name::field(state, id, theme)
     } else {
-        current_row_title(tab.sidebar_title(), active, color)
+        current_row_title(tab.sidebar_title(), active, theme.text)
     };
     if let TabRowStyle::Grouped { folded, .. } = style {
         title = title
@@ -377,9 +376,18 @@ pub(super) fn tab_row(
             open_tab_menu(state, id, press, &format!("tab-{}", id.raw()), tx);
         });
     match style {
-        TabRowStyle::Standalone if active => row = surface::current_tab(row, theme),
+        TabRowStyle::Standalone if active => {
+            row = surface::current_tab(row, theme);
+            if state.has_spaces() && theme.separator.a < theme::SIDEBAR_SELECTION_EDGE {
+                let accent = crate::ui::sidebar::spaces::active_color(state, theme);
+                row = row.border(1.0, accent.alpha(theme::SIDEBAR_SELECTION_EDGE));
+            }
+        }
         TabRowStyle::Standalone if state.tab_drag.is_hidden(id) || state.tab_selected(id) => {
             row = row.fill(theme.tab_drag);
+        }
+        TabRowStyle::Standalone if section == TabSection::Pinned => {
+            row = row.fill(theme.hover);
         }
         TabRowStyle::Grouped {
             shown,

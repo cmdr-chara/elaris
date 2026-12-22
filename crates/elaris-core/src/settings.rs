@@ -399,8 +399,8 @@ impl SidebarSide {
 /// Where the New Tab button sits in the vertical sidebar's tab list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NewTabPosition {
-    #[default]
     Top,
+    #[default]
     Bottom,
     None,
 }

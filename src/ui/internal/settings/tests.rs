@@ -368,6 +368,7 @@ fn press_sketch(runtime: &mut Runtime<AppState>, option: &str) {
 #[test]
 fn pressing_a_tabs_and_sidebar_drawing_picks_its_option() {
     let mut state = settings_state("settings-layout");
+    state.settings.new_tab_position = NewTabPosition::Top;
     state.settings.split_all_titles = true;
     // Tall enough that every row is on screen.
     let mut runtime = runtime_sized(state, (1280.0, 2400.0));
