@@ -34,7 +34,7 @@ const KEEP_AWAKE: Entry = Entry::new(
 
 /// With Memory Saver off no tab sleeps, so there is nothing to keep awake.
 fn saver_on(state: &AppState) -> bool {
-    state.settings.memory_saver != MemorySaver::Off
+    state.browser.supports_sleep() && state.settings.memory_saver != MemorySaver::Off
 }
 
 pub(super) const ENTRIES: &[&Entry] = &[&MEMORY_SAVER, &KEEP_AWAKE];
@@ -43,6 +43,16 @@ const SITE_FIELD: &str = "keep-awake-site";
 
 /// Memory Saver's sections: its mode, then the sites it always keeps awake.
 pub(super) fn sections(cx: &mut PageContext) -> Vec<El> {
+    if !cx.state.browser.supports_sleep() {
+        return vec![section(
+            "Memory Saver",
+            cx.theme,
+            [text("This browser engine cannot hibernate tabs.")
+                .font(type_::BODY)
+                .color(cx.theme.text_muted)
+                .wrap()],
+        )];
+    }
     let mode = cx.state.settings.memory_saver;
     let mut sections = vec![mode_section(mode, cx)];
     if saver_on(cx.state) {

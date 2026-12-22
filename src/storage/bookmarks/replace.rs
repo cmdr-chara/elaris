@@ -33,7 +33,24 @@ impl PreparedSave {
     /// contents still match the snapshot read by the browser.
     pub(super) fn commit(self, path: &Path, expected: &str) -> io::Result<Option<PathBuf>> {
         let staged = self.0.path().join("bookmarks.toml");
-        swap(&staged, path)?;
+        if let Err(error) = swap(&staged, path) {
+            let displaced = staged.with_extension("displaced");
+            if fs::symlink_metadata(&displaced).is_err() {
+                return Err(error);
+            }
+            // A partial swap moved the old file aside; keep it rather than delete it with the directory.
+            let recovery_dir = self.0.keep();
+            if let Ok(directory) = File::open(recovery_dir) {
+                let _ = directory.sync_all();
+            }
+            return Err(io::Error::new(
+                error.kind(),
+                format!(
+                    "{error}; the previous bookmarks file was kept at {}",
+                    displaced.display()
+                ),
+            ));
+        }
         // Never recursively delete what the other writer put at the destination.
         let recovery_dir = self.0.keep();
         if let Some(parent) = path.parent()
@@ -86,7 +103,10 @@ fn swap(staged: &Path, target: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+use crate::platform::windows::files::swap;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -94,7 +114,7 @@ fn swap(_: &Path, _: &Path) -> io::Result<()> {
     ))
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos", windows)))]
 mod tests {
     use super::*;
 
@@ -115,12 +135,15 @@ mod tests {
             .unwrap();
         assert_eq!(fs::read(&recovery).unwrap(), b"external edit\xff");
         assert_eq!(fs::read_to_string(&target).unwrap(), "browser edit");
-        use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(recovery.parent().unwrap())
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o700);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(recovery.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
     }
 
     #[test]
@@ -131,6 +154,19 @@ mod tests {
         let prepared = PreparedSave::new(&target, b"browser edit").unwrap();
         assert_eq!(prepared.commit(&target, "loaded snapshot").unwrap(), None);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_save_beyond_max_path_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("a".repeat(150)).join("b".repeat(150));
+        fs::create_dir_all(&parent).unwrap();
+        let target = parent.join("bookmarks.toml");
+        fs::write(&target, "loaded snapshot").unwrap();
+        let prepared = PreparedSave::new(&target, b"browser edit").unwrap();
+        assert_eq!(prepared.commit(&target, "loaded snapshot").unwrap(), None);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "browser edit");
     }
 
     #[test]

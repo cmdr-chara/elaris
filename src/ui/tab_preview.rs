@@ -196,7 +196,9 @@ pub(super) fn view(
 
 /// Whether the tab hibernates, or why it stays awake.
 fn memory_status(state: &AppState, tab: &Tab, theme: &Theme) -> Option<El> {
-    if state.settings.memory_saver == elaris_memory_saver::MemorySaver::Off && !tab.asleep {
+    if !state.browser.supports_sleep()
+        || (state.settings.memory_saver == elaris_memory_saver::MemorySaver::Off && !tab.asleep)
+    {
         return None;
     }
     let status = if tab.asleep {

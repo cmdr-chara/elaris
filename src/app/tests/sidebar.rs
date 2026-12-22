@@ -2592,6 +2592,41 @@ fn clicking_another_tab_while_the_omnibox_is_open_switches_to_it_and_closes_the_
     assert!(element_rect(&window, "omnibox-panel").is_none());
 }
 
+#[cfg(all(windows, not(feature = "ladybird-bridge")))]
+#[test]
+fn webview_space_menu_fits_the_sidebar_and_escape_works_with_page_focus() {
+    for side in SidebarSide::ALL {
+        let mut state = AppState::new(Some("one.example"));
+        state.settings.sidebar_side = side;
+        state.sidebar.width = crate::ui::theme::SIDEBAR_MIN_WIDTH;
+        let (engine, _fake) = crate::engine::Engine::fake();
+        state.browser.connect(engine);
+        let mut window = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            (960.0, 640.0),
+            elaris_ui::Env::default(),
+        );
+        window.on_key = Some(crate::shortcuts::on_key);
+        settle(&mut window);
+        click(&mut window, "space-actions");
+        settle(&mut window);
+        let [left, _, width, _] = element_rect(&window, "sidebar").unwrap();
+        let [x, _, w, _] = element_rect(&window, "space-actions-menu-item0").unwrap();
+        assert!(x >= left && x + w <= left + width);
+        window.update(|state, tx| {
+            tx.focus(crate::ui::viewport::page_focus_key(&state.browser), false)
+        });
+        settle(&mut window);
+        window.key(elaris_ui::KeyEvent {
+            key: elaris_ui::Key::Escape,
+            mods: Mods::default(),
+        });
+        window.frame(0.016);
+        assert!(!window.state.spaces_ui.menu_open);
+    }
+}
+
 #[test]
 fn space_heading_opens_actions_and_can_be_hidden() {
     let mut state = AppState::new(Some("one.example"));

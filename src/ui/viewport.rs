@@ -29,3 +29,18 @@ pub(super) use toolbar::{
     field_width, floating as floating_toolbar, hovered as toolbar_hovered, opaque_over,
     shrunk as toolbar_shrunk,
 };
+
+/// A native child window cannot be painted behind a floating toolbar or sidebar.
+#[cfg(all(windows, not(feature = "ladybird-bridge")))]
+pub(crate) fn native_page_rect(state: &crate::app::AppState) -> Option<[f32; 4]> {
+    if super::sidebar::floating(state) {
+        return None;
+    }
+    let [x, y, width, height] = state.split_rect;
+    let top = if toolbar::overlays_pane(state) {
+        super::theme::COMPACT_TOOLBAR_HEIGHT
+    } else {
+        0.0
+    };
+    Some([x, y + top, width, height - top])
+}

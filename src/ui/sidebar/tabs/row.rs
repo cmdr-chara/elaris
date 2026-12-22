@@ -112,7 +112,7 @@ enum EndAction {
 /// gets one that closes it for good. An awake one gets a "-" that does what the setting says, and
 /// none when the setting would do nothing to it: switching away from a tab not on screen.
 fn end_action(state: &AppState, tab: &Tab, section: TabSection) -> Option<EndAction> {
-    let behaviour = state.settings.pinned_close;
+    let behaviour = state.pinned_close();
     if section == TabSection::Regular || behaviour == PinnedClose::Close {
         return Some(EndAction::Close);
     }

@@ -88,13 +88,13 @@ pub(super) fn begin(window: &winit::window::Window, start: DragOutStart, picture
             && (PostMessageW(hwnd, message(), id, 0) != 0
                 || { RemoveWindowSubclass(hwnd, Some(procedure), id); false })
     };
-    if !posted {
-        if let Some(p) = PENDING.with(|p| {
+    if !posted
+        && let Some(p) = PENDING.with(|p| {
             let mut slot = p.borrow_mut();
             slot.as_ref().is_some_and(|cur| cur.id == id).then(|| slot.take()).flatten()
-        }) {
-            (p.done)(DragOutcome::Cancelled);
-        }
+        })
+    {
+        (p.done)(DragOutcome::Cancelled);
     }
 }
 
@@ -325,7 +325,7 @@ fn drag_image(picture: &DragImage, start: &DragOutStart, scale: f32) -> Option<S
     if bitmap.is_null() || bits.is_null() { return None; }
     // SAFETY: the section holds exactly w * h * 4 bytes.
     let out = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), (w * h * 4) as usize) };
-    for (o, p) in out.chunks_exact_mut(4).zip(rgba.pixels()) {
+    for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(rgba.pixels()) {
         let a = u32::from(p[3]);
         let pre = |c: u8| ((u32::from(c) * a + 127) / 255) as u8;
         o.copy_from_slice(&[pre(p[2]), pre(p[1]), pre(p[0]), p[3]]);

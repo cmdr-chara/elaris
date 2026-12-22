@@ -474,6 +474,8 @@ pub(in crate::ui) fn covers(state: &AppState, point: [f32; 2]) -> bool {
 /// Something the floating sidebar opened, or a tab dragged from it, keeps it over the page.
 fn peek_held(state: &AppState) -> bool {
     state.tab_drag.is_dragging()
+        || (cfg!(all(windows, not(feature = "ladybird-bridge")))
+            && (state.spaces_ui.menu_open || state.spaces_ui.editor.is_some()))
         || state.renaming_folder.is_some()
         || state.context_menu().is_some()
         || state.folder_style_picker().is_some()

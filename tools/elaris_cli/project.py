@@ -236,9 +236,10 @@ def setup(args: argparse.Namespace) -> None:
     if args.dry_run:
         setup_plan.show(args)
         return
-    selection = _development_engine(args) if args.run and not args.ui else (None, False)
+    needs_bridge = not args.ui and sys.platform != "win32"
+    selection = _development_engine(args) if args.run and needs_bridge else (None, False)
     runtime, local = selection
-    if args.ui or runtime or local:
+    if not needs_bridge or runtime or local:
         if not args.skip_system_deps:
             dependencies.install_ui_system_dependencies()
         dependencies.verify_ui_system_dependencies()
@@ -247,7 +248,7 @@ def setup(args: argparse.Namespace) -> None:
             dependencies.install_system_dependencies()
         dependencies.verify_system_dependencies()
     dependencies.install_rust_toolchain()
-    if not args.ui and not runtime and not local:
+    if needs_bridge and not runtime and not local:
         run("git", "submodule", "update", "--init", "--recursive")
         prepare_ladybird_paths()
         dependencies.verify_ladybird_compiler()
@@ -256,7 +257,7 @@ def setup(args: argparse.Namespace) -> None:
     ui.success("UI setup is complete" if args.ui else "Browser setup is complete")
     if args.ui:
         ui.muted("The UI-only build does not load web pages.")
-    elif not runtime and not local:
+    elif needs_bridge and not runtime and not local:
         ui.muted("The first engine build can take a while. See SETUP.md.")
     if args.run:
         launch(argparse.Namespace(
@@ -266,9 +267,10 @@ def setup(args: argparse.Namespace) -> None:
     elif args.build:
         build(argparse.Namespace(ui=args.ui, rust=False, ladybird=False, release=False, jobs=args.jobs))
     else:
+        cli = "python tools/cli.py" if sys.platform == "win32" else "./elaris"
         ui.next_steps([
-            ("./elaris run --ui" if args.ui else "./elaris run", "Build if needed, then launch"),
-            ("./elaris check", "Run contributor checks"),
+            (f"{cli} run --ui" if args.ui else f"{cli} run", "Build if needed, then launch"),
+            (f"{cli} check", "Run contributor checks"),
         ])
 
 
@@ -305,8 +307,8 @@ def build(args: argparse.Namespace, *, runtime: Path | None = None, reuse_local:
     release = ["--release"] if _profile(args) == "release" else []
     cargo_jobs = ["--jobs", args.jobs] if args.jobs else []
     features = _bundle_features(getattr(args, "sparkle", False))
-    # With neither flag, build both. --ui is the older spelling of --rust without the bridge.
-    rust_requested = args.rust or args.ui
+    # Windows uses WebView2 by default. An explicit --ladybird still requests only the bridge.
+    rust_requested = args.rust or args.ui or (sys.platform == "win32" and not args.ladybird)
     build_rust = rust_requested or not args.ladybird
     build_ladybird = args.ladybird or not rust_requested
     stamp = _build_stamp(not build_ladybird, _profile(args))
@@ -508,7 +510,10 @@ def launch(args: argparse.Namespace) -> None:
     profile = _profile(args)
     os.environ.setdefault("ELARIS_CHANNEL", _default_channel(profile))
     release = ["--release"] if profile == "release" else []
-    ui_only = args.ui or args.linux_ui
+    # Windows uses the same Rust executable for WebView2 and the interface preview.
+    if sys.platform == "win32" and args.ui:
+        os.environ["ELARIS_UI_ONLY"] = "1"
+    ui_only = args.ui or args.linux_ui or sys.platform == "win32"
     if not args.linux_ui:
         runtime, local = None, False
         if not ui_only and not release:

@@ -15,6 +15,29 @@ fn window() -> (AppState, crate::engine::FakeEngine, crate::tab::TabId) {
 }
 
 #[test]
+fn engines_without_sleep_keep_the_active_tab_and_saved_preference() {
+    use elaris_core::settings::PinnedClose;
+
+    let mut state = AppState::new(Some("https://example.com/"));
+    let (mut engine, fake) = crate::engine::Engine::fake();
+    engine.supports_sleep = false;
+    state.browser.connect(engine);
+    let tab = state.browser.active_tab().unwrap().id();
+    state.settings.pinned_close = PinnedClose::ResetSleepSwitch;
+    assert_eq!(state.pinned_close(), PinnedClose::ResetSwitch);
+    assert_eq!(state.settings.pinned_close, PinnedClose::ResetSleepSwitch);
+    state.settings.pinned_close = PinnedClose::SleepSwitch;
+    assert_eq!(state.pinned_close(), PinnedClose::Switch);
+    state.sleep_now(tab);
+    assert!(!state.browser.sleep_tab(tab, true, true));
+    assert_eq!(state.browser.active_tab().unwrap().id(), tab);
+    assert!(!fake.commands.try_iter().any(|command| matches!(
+        command,
+        Command::PreflightClose(_) | Command::View(_, ViewCommand::Sleep { .. })
+    )));
+}
+
+#[test]
 fn kept_sites_are_added_from_what_names_them_and_keep_their_tabs_awake() {
     let (mut state, _fake, background) = window();
     state

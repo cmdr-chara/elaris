@@ -500,6 +500,8 @@ pub(super) fn heading(
     .on_press_tx(|state: &mut AppState, tx| {
         state.spaces_ui.menu_open = !state.spaces_ui.menu_open;
         if state.spaces_ui.menu_open {
+            #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+            crate::platform::windows::focus_chrome(state.window_id);
             tx.focus_when_shown("space-actions-menu-item0", true);
         }
     });
@@ -508,8 +510,14 @@ pub(super) fn heading(
     }
     let menu = Menu::new("space-actions-menu")
         .trigger(trigger)
-        .focus_return("space-actions")
-        .placement(elaris_ui::Side::Right, elaris_ui::Align::Start)
+        .focus_return("space-actions");
+    // A native WebView2 child window would cover a menu opening over the page.
+    let menu = if cfg!(all(windows, not(feature = "ladybird-bridge"))) {
+        menu.placement(elaris_ui::Side::Bottom, elaris_ui::Align::End)
+    } else {
+        menu.placement(elaris_ui::Side::Right, elaris_ui::Align::Start)
+    };
+    let menu = menu
         .open(open)
         .on_close(|state: &mut AppState| state.spaces_ui.menu_open = false)
         .item(

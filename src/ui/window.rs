@@ -25,7 +25,16 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     #[cfg(elaris_ui = "macos")]
     crate::platform::macos::menu::refresh(state);
     state.system_reduced_motion.set(cx.system_reduced_motion());
-    theme::follow_compositor_blur(cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur));
+    let blur = cx.window_backdrop_supported(elaris_ui::WindowBackdrop::Blur);
+    // DWM tints Acrylic with the system scheme. Keep an opaque backing when a
+    // space forces the opposite scheme or Windows declines the effect.
+    #[cfg(windows)]
+    let blur = blur
+        || (cx.window_backdrop() == elaris_ui::WindowBackdrop::Acrylic
+            && !cx.system_reduced_transparency()
+            && !cx.system_increased_contrast()
+            && theme::for_look(&state.active_look(), cx.system_dark()).dark == cx.system_dark());
+    theme::follow_compositor_blur(blur);
     // `./elaris run --ui --gallery`: the component sheet in place of the browser, for UI work.
     #[cfg(debug_assertions)]
     if gallery::requested() {
@@ -270,7 +279,8 @@ pub(super) fn surface(
     if !glass_enabled && let Some(to) = base.window_to {
         window = window.gradient(base.window, to);
     }
-    if glass_enabled {
+    // Windows applies Acrylic to the whole window at creation.
+    if glass_enabled && !cfg!(windows) {
         window = window.system_material(glass_material(look.glass_style));
     }
     // Keep the effect layers mounted as their settings change. Stable children let the renderer

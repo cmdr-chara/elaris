@@ -162,7 +162,7 @@ pub(crate) fn dispatch_with_repeat(
             }
         }
         Shortcut::SleepTab => {
-            if tx.key_repeat() {
+            if key_repeat {
                 return;
             }
             if let Some(tab) = state.browser.active_tab().map(Tab::id) {
@@ -184,7 +184,7 @@ pub(crate) fn dispatch_with_repeat(
             }
         }
         // Private windows keep no pinned tabs, and a held key would pin and unpin in turn.
-        Shortcut::TogglePin if state.browser.private || tx.key_repeat() => {}
+        Shortcut::TogglePin if state.browser.private || key_repeat => {}
         Shortcut::TogglePin => {
             if let Some(tab) = state.browser.active_tab() {
                 let section = match tab.section() {

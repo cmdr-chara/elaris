@@ -204,7 +204,7 @@ fn draw_badge(count: u32, size: i32) -> Option<isize> {
         let mut label = label;
         DrawTextW(dc, label.as_mut_ptr(), label.len() as i32, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         GdiFlush();
-        let coverage: Vec<u8> = std::slice::from_raw_parts(text_bits.cast::<u8>(), n * 4).chunks_exact(4).map(|p| p[1]).collect();
+        let coverage: Vec<u8> = std::slice::from_raw_parts(text_bits.cast::<u8>(), n * 4).as_chunks::<4>().0.iter().map(|p| p[1]).collect();
         SelectObject(dc, old_font);
         DeleteObject(font);
         SelectObject(dc, old);
@@ -218,7 +218,7 @@ fn draw_badge(count: u32, size: i32) -> Option<isize> {
         }
         let out = std::slice::from_raw_parts_mut(bits.cast::<u8>(), n * 4);
         let r = f64::from(size) / 2.0;
-        for (i, p) in out.chunks_exact_mut(4).enumerate() {
+        for (i, p) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = ((i % size as usize) as f64 + 0.5 - r, (i / size as usize) as f64 + 0.5 - r);
             let a = (r - (x * x + y * y).sqrt()).clamp(0.0, 1.0);
             let t = f64::from(coverage[i]) / 255.0;

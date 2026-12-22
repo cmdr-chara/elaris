@@ -116,6 +116,10 @@ pub(crate) struct Surface {
     pub(crate) preview_source: PreviewSource,
 }
 
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "linux")),
+    allow(clippy::derivable_impls)
+)]
 impl Default for Surface {
     fn default() -> Self {
         Self {
@@ -264,6 +268,8 @@ pub(crate) use elaris_session::find::FindResult;
 #[derive(Clone)]
 pub(crate) struct Engine {
     commands: Sender<Command>,
+    /// Can the backend keep page state while the view is closed?
+    pub(crate) supports_sleep: bool,
     owner: Owner,
     /// The profile this owner's native session lives in, when it is not the engine's own.
     lease: Option<Arc<elaris_core::profiles::ProfileLease>>,
@@ -651,25 +657,42 @@ fn drain(commands: &Receiver<Command>, mut apply: impl FnMut(Command)) -> bool {
     true
 }
 
-/// The engine thread's side of an [`Engine`] with no thread behind it, for tests to play.
-#[cfg(test)]
-pub(crate) struct FakeEngine {
+/// The receiving side of the browser's command and update channels.
+#[cfg(any(windows, test))]
+pub(crate) struct EngineChannels {
     pub(crate) commands: Receiver<Command>,
     pub(crate) updates: Sender<Update>,
 }
 
 #[cfg(test)]
+pub(crate) type FakeEngine = EngineChannels;
+
+#[cfg(any(windows, test))]
 impl Engine {
+    #[cfg(test)]
     /// Plays the engine thread restarting Ladybird.
     pub(crate) fn fake_restart(&self) {
         self.updates.restarts.fetch_add(1, Ordering::AcqRel);
     }
 
+    #[cfg(test)]
     pub(crate) fn fake() -> (Self, FakeEngine) {
+        let (mut engine, channels) = Self::channels();
+        engine.supports_sleep = true;
+        (engine, channels)
+    }
+
+    #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+    pub(crate) fn wake_ui_for_commands(&self) {
+        let _ = self.wake.set(Box::new(wake_all_windows));
+    }
+
+    pub(crate) fn channels() -> (Self, EngineChannels) {
         let (commands, received) = std::sync::mpsc::channel();
         let (sender, updates) = std::sync::mpsc::channel();
         let engine = Self {
             commands,
+            supports_sleep: false,
             owner: Owner::DEFAULT,
             lease: None,
             ownership: Arc::default(),
@@ -682,11 +705,11 @@ impl Engine {
             }),
             wake: Wake::default(),
         };
-        let fake = FakeEngine {
+        let channels = EngineChannels {
             commands: received,
             updates: sender,
         };
-        (engine, fake)
+        (engine, channels)
     }
 }
 

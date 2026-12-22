@@ -180,6 +180,37 @@ fn a_space_editor_saves_the_chosen_theme_and_a_new_space_gets_it_too() {
 }
 
 #[test]
+#[cfg(windows)]
+fn acrylic_requires_an_active_backdrop_and_allows_reduced_transparency() {
+    let mut state = AppState::new(Some("home.example"));
+    state.settings.glass_enabled = true;
+    let mut ui = elaris_ui::Runtime::new(
+        state,
+        crate::ui::view,
+        (900.0, 700.0),
+        elaris_ui::Env::new(false, 1.0),
+    );
+    let solid = |ui: &elaris_ui::Runtime<AppState>| {
+        ui.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("window-solid"))
+            .unwrap()
+            .opacity
+    };
+    ui.set_window_backdrop_supported(elaris_ui::WindowBackdrop::Acrylic, true);
+    ui.frame(0.016);
+    assert_eq!(solid(&ui), 1.0);
+    ui.set_window_backdrop(elaris_ui::WindowBackdrop::Acrylic);
+    for _ in 0..30 {
+        ui.frame(0.016);
+    }
+    assert_eq!(solid(&ui), 0.0);
+    ui.set_system_reduced_transparency(true);
+    ui.frame(0.016);
+    assert_eq!(solid(&ui), 1.0);
+}
+
+#[test]
 fn toggling_glass_never_leaves_the_window_without_a_backing() {
     let mut state = AppState::new(Some("home.example"));
     state.settings.glass_enabled = true;

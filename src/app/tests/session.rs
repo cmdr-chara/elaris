@@ -376,6 +376,7 @@ fn closing_the_final_window_then_quitting_restores_it() {
     assert!(urls.contains(&"https://restore-a-b.example/".to_owned()));
 
     forget_registered(a.window_id);
+    drop((a, restored));
     std::fs::remove_dir_all(root).expect("remove profile");
 }
 
@@ -412,6 +413,7 @@ fn a_later_window_with_tabs_replaces_the_last_closed_window() {
     );
 
     forget_registered(b.window_id);
+    drop((a, b));
     std::fs::remove_dir_all(root).expect("remove profile");
 }
 
@@ -439,6 +441,7 @@ fn a_later_window_without_tabs_does_not_evict_the_last_closed_window() {
 
     forget_registered(a.window_id);
     forget_registered(b.window_id);
+    drop((a, b));
     std::fs::remove_dir_all(root).expect("remove profile");
 }
 
@@ -472,6 +475,7 @@ fn a_transfer_save_with_tabs_evicts_the_last_closed_window() {
     );
 
     forget_registered(b.window_id);
+    drop((a, b, storage));
     std::fs::remove_dir_all(root).expect("remove profile");
 }
 
@@ -509,6 +513,7 @@ fn a_blank_final_window_leaves_the_closed_window_tracked() {
     assert!(!raw.contains("blank-a"), "A was replaced by C: {raw}");
 
     forget_registered(c.window_id);
+    drop((a, b, c));
     std::fs::remove_dir_all(root).expect("remove profile");
 }
 
@@ -572,6 +577,7 @@ fn an_automatic_blank_tab_does_not_evict_the_last_closed_window() {
 
     forget_registered(a.window_id);
     forget_registered(b.window_id);
+    drop((a, b));
     std::fs::remove_dir_all(root).expect("remove profile");
 }
 
@@ -1783,6 +1789,7 @@ fn a_private_window_does_not_stop_the_last_normal_window_from_restoring() {
 
     forget_registered(normal.window_id);
     drop(storage);
+    drop((normal, private));
     std::fs::remove_dir_all(root).expect("remove profile");
 }
 
@@ -1981,6 +1988,7 @@ fn a_final_window_holding_only_empty_folders_survives_a_restart() {
         drop(reopened);
 
         forget_registered(a.window_id);
+        drop((a, restored, persistent));
         std::fs::remove_dir_all(root).expect("remove profile");
     }
 }
