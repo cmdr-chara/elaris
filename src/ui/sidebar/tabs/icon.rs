@@ -20,17 +20,9 @@ pub(in crate::ui) fn tab_icon(
     theme: &Theme,
 ) -> El {
     let color = if active { theme.text } else { theme.text_muted };
-    let site_icon = |favicon: &elaris_ui::Pixels| {
-        let mark = el().size(size, size).center().pixels(favicon);
-        if theme.dark && tab.dark_favicon_mask {
-            mark.pixels_tint(theme.text)
-        } else {
-            mark
-        }
-    };
     if looks_asleep(tab) {
         if let Some(favicon) = tab.sleeping_favicon() {
-            return site_icon(favicon);
+            return el().size(size, size).center().pixels(favicon);
         }
         return icon(&icons::BED, size).color(color).label("Hibernated");
     }
@@ -43,7 +35,7 @@ pub(in crate::ui) fn tab_icon(
         };
     }
     if let Some(favicon) = &tab.favicon {
-        return site_icon(favicon);
+        return el().size(size, size).center().pixels(favicon);
     }
     let glyph = crate::ui::internal::page_icon(tab.internal.as_ref());
     icon(glyph, size).color(color)

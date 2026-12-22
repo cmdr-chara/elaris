@@ -92,7 +92,7 @@ pub(in crate::ui) fn page_key(state: &mut AppState, key: &KeyEvent, tx: &mut Tx)
         && (state.tab_drag.is_dragging()
             || state.has_split_picker()
             || state.pane_menu.is_some()
-            || state.spaces_ui.menu_open)
+            || (cfg!(all(windows, not(feature = "ladybird-bridge"))) && state.spaces_ui.menu_open))
     {
         return crate::shortcuts::on_key(state, key, tx);
     }

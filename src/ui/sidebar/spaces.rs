@@ -454,21 +454,12 @@ pub(super) fn pager(state: &AppState, theme: &Theme, content: El) -> El {
     strip
 }
 
-pub(super) fn active_color(state: &AppState, theme: &Theme) -> elaris_ui::Color {
-    let spaces = state.browser.spaces();
-    let id = state.browser.active_space();
-    let Some(ordinal) = spaces.index_of(id) else {
-        return theme.accent;
-    };
-    theme::accent_color(spaces::look_of(&spaces.all()[ordinal], ordinal).accent)
-}
-
-/// The space heading stays above the favourites and the scrolling tab list.
+/// Swipe previews carry the destination name without a second interactive menu.
 pub(super) fn heading(
     state: &AppState,
     theme: &Theme,
-    clear: Option<El>,
-    overlays: &mut Vec<El>,
+    id: SpaceId,
+    overlays: Option<&mut Vec<El>>,
 ) -> Option<El> {
     use crate::ui::components::{
         controls,
@@ -479,37 +470,30 @@ pub(super) fn heading(
     if !state.has_spaces() || !state.settings.show_space_name {
         return None;
     }
-    let id = state.browser.active_space();
     let space = state.browser.spaces().get(id)?;
-    let ordinal = state.browser.spaces().index_of(id)?;
-    let look = spaces::look_of(space, ordinal);
     let heading = row()
         .key(format!("space-heading-{}", id.raw()))
         .w_full()
-        .h(theme::ROW_HEIGHT)
+        .h(theme::ICON_BUTTON)
         .pl(theme::ROW_PADDING)
-        .gap(theme::ROW_GAP)
         .center_y()
-        .child(
-            icon(look.icon.unwrap_or(&icons::SPACES), theme::ICON)
-                .color(theme::accent_color(look.accent))
-                .a11y_hidden(),
-        )
+        .hover_group()
         .child(
             text(space.name.clone())
                 .font(type_::TITLE)
-                .color(theme.text)
+                .color(theme.text_muted)
                 .single_line()
-                .truncate()
                 .grow(1.0)
                 .min_w(0.0),
-        )
-        .children(clear);
+        );
+    let Some(layer) = overlays else {
+        return Some(heading);
+    };
     let open = state.spaces_ui.menu_open;
-    let trigger = controls::icon_button(
+    let mut trigger = controls::icon_button(
         "space-actions",
         "Space options",
-        &icons::CHEVRON_DOWN,
+        &icons::MORE,
         theme::ICON_BUTTON,
         theme,
     )
@@ -521,10 +505,19 @@ pub(super) fn heading(
             tx.focus_when_shown("space-actions-menu-item0", true);
         }
     });
+    if !open {
+        trigger = trigger.group_opacity(0.0, 1.0);
+    }
     let menu = Menu::new("space-actions-menu")
         .trigger(trigger)
-        .focus_return("space-actions")
-        .placement(elaris_ui::Side::Bottom, elaris_ui::Align::End)
+        .focus_return("space-actions");
+    // A native WebView2 child window would cover a menu opening over the page.
+    let menu = if cfg!(all(windows, not(feature = "ladybird-bridge"))) {
+        menu.placement(elaris_ui::Side::Bottom, elaris_ui::Align::End)
+    } else {
+        menu.placement(elaris_ui::Side::Right, elaris_ui::Align::Start)
+    };
+    let menu = menu
         .open(open)
         .on_close(|state: &mut AppState| state.spaces_ui.menu_open = false)
         .item(
@@ -558,7 +551,7 @@ pub(super) fn heading(
                     state.ask_delete_space();
                 }),
         );
-    Some(heading.child(menu.build(state, theme, overlays)))
+    Some(heading.child(menu.build(state, theme, layer)))
 }
 
 #[cfg(test)]

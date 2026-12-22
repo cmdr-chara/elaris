@@ -143,7 +143,10 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         && state.browser.tab(tab).is_some()
     {
         // A click in a native page bypasses the menu's outside-press handler.
-        state.spaces_ui.menu_open = false;
+        #[cfg(all(windows, not(feature = "ladybird-bridge")))]
+        {
+            state.spaces_ui.menu_open = false;
+        }
         state.browser.dismiss_peek();
         state.activate(tab);
         #[cfg(any(target_os = "macos", target_os = "linux"))]

@@ -492,7 +492,7 @@ fn pinned_tab_settings_default_like_zen_and_round_trip() {
 }
 
 #[test]
-fn new_tab_position_defaults_to_bottom_and_round_trips() {
+fn new_tab_position_defaults_to_top_and_round_trips() {
     let directory = std::env::temp_dir().join(format!(
         "elaris-config-new-tab-{}-{}",
         std::process::id(),
@@ -501,7 +501,7 @@ fn new_tab_position_defaults_to_bottom_and_round_trips() {
     let path = directory.join("config.toml");
     assert_eq!(
         parse("").unwrap().settings.new_tab_position,
-        NewTabPosition::Bottom
+        NewTabPosition::Top
     );
     for position in [
         NewTabPosition::Bottom,
@@ -518,7 +518,7 @@ fn new_tab_position_defaults_to_bottom_and_round_trips() {
         );
     }
     let invalid = parse("[appearance]\nnew_tab_position = 'middle'").unwrap();
-    assert_eq!(invalid.settings.new_tab_position, NewTabPosition::Bottom);
+    assert_eq!(invalid.settings.new_tab_position, NewTabPosition::Top);
     assert_eq!(invalid.issues.len(), 1);
     fs::remove_dir_all(directory).unwrap();
 }

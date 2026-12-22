@@ -15,14 +15,15 @@ use crate::ui::{
 
 pub(super) fn trigger(state: &AppState, theme: &Theme) -> Option<El> {
     (feedback::available(state) && !state.settings.feedback_bar_dismissed).then(|| {
-        controls::row_button_titled(
+        controls::row_button(
             "sidebar-feedback",
-            icon(&icons::FEEDBACK, theme::ICON).color(theme.text_muted),
+            icon(&icons::FEEDBACK, theme::ICON).color(theme.icon),
             "Send feedback",
-            controls::row_title("Send feedback", theme.text_muted).font(type_::LABEL),
+            theme.text,
             theme,
         )
         .pr(theme::ROW_PADDING)
+        .fill(theme.address_field)
         .on_press(feedback::open)
         .child(
             controls::compact_icon_button_style(
