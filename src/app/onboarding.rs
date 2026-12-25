@@ -796,6 +796,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn setup_applies_tab_presets_and_only_offers_compatible_styles() {
+        use elaris_core::settings::{LayoutPresetId, SidebarSide};
+        let mut state =
+            crate::app::AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
+        state.setup = Some(setup_at(Step::Look));
+        let mut ui = elaris_ui::Runtime::new(
+            state,
+            crate::ui::view,
+            crate::ui::theme::SETUP_SIZE,
+            elaris_ui::Env::default(),
+        );
+        ui.set_system_reduced_motion(true);
+        ui.frame(0.016);
+        let click = |ui: &mut elaris_ui::Runtime<crate::app::AppState>, name: &str| {
+            let [x, y, w, h] = ui.presented(&format!("setup-{name}")).unwrap().0;
+            let (x, y) = (x + w / 2., y + h / 2.);
+            ui.pointer_move(x, y);
+            ui.pointer_down(x, y);
+            ui.pointer_up(x, y);
+            for _ in 0..20 {
+                ui.frame(0.016);
+            }
+        };
+        click(&mut ui, "Right");
+        click(&mut ui, "Horizontal");
+        assert_eq!(ui.state.layout_preset(), Some(LayoutPresetId::Horizontal));
+        click(&mut ui, "Dynamic");
+        assert_eq!(ui.state.layout_preset(), Some(LayoutPresetId::Dynamic));
+        click(&mut ui, "Connected");
+        assert!(ui.state.connected_tabs());
+        click(&mut ui, "Compact");
+        assert_eq!(ui.state.layout_preset(), Some(LayoutPresetId::Compact));
+        assert!(ui.presented("setup-Connected").is_none());
+        click(&mut ui, "Standard");
+        click(&mut ui, "Separate");
+        assert!(!ui.state.connected_tabs());
+        click(&mut ui, "Vertical");
+        assert_eq!(ui.state.layout_preset(), Some(LayoutPresetId::Vertical));
+        assert_eq!(ui.state.settings.sidebar_side, SidebarSide::Right);
+        assert!(ui.presented("setup-Connected").is_none());
+    }
+
+    #[test]
     fn setup_switches_accept_row_clicks_switch_clicks_and_return() {
         use elaris_ui::{Env, Key, KeyEvent, Mods, Runtime};
 

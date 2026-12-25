@@ -7,7 +7,10 @@ use crate::app::{
     onboarding::{Setup, Step, Transfer},
 };
 use elaris_bookmark_import::Source;
-use elaris_core::{address::SearchEngine, settings::SidebarSide};
+use elaris_core::{
+    address::SearchEngine,
+    settings::{LAYOUT_PRESETS, LayoutPresetId, SidebarSide, TabLayout},
+};
 use elaris_ui::{
     Color, Cx, El, Pixels, Tx, col, el, icon, row, text,
     tok::{Family, TextStyle, space},
@@ -201,62 +204,94 @@ fn app_icon(width: f32) -> El {
     ICON.with(|image| el().size(width, width).pixels(image).a11y_hidden())
 }
 
-fn layout_option(state: &AppState, side: SidebarSide, name: &str) -> El {
-    let active = state.settings.sidebar_side == side;
-    let chosen = theme::accent_of(state.settings.accent());
-    let rail = col()
-        .w(58.)
-        .gap(7.)
-        .child(
-            row().gap(4.).children(
-                ["#fc827b", "#ffc764", "#63d5a1"]
-                    .map(|dot| el().size(6., 6.).radius(3.).fill(color(dot))),
-            ),
-        )
-        .child(el().size(56., 10.).radius(3.).fill(WHITE.alpha(0.7)))
-        .children([38., 28., 34.].map(|w| {
-            row()
-                .gap(5.)
-                .items_center()
-                .child(el().size(7., 7.).radius(2.).fill(chosen))
-                .child(el().size(w, 3.).radius(2.).fill(ink().alpha(0.18)))
+fn choice_row<T: Copy + PartialEq + 'static>(
+    title: &str,
+    current: T,
+    options: [(T, &str); 2],
+    select: fn(&mut AppState, T),
+) -> El {
+    let choices = row()
+        .role("radiogroup")
+        .label(title)
+        .padding(4.)
+        .radius(13.)
+        .fill(ink().alpha(0.1))
+        .children(options.map(|(value, name)| {
+            let active = value == current;
+            control(name, move |s, _| select(s, value))
+                .role("radio")
+                .checked(active)
+                .size(108., 32.)
+                .radius(10.)
+                .fill(WHITE.alpha(if active { 0.2 } else { 0. }))
+                .hover_fill(WHITE.alpha(if active { 0.24 } else { 0.12 }))
+                .child(label(name, 14., if active { 650. } else { 490. }))
         }));
-    let page = col()
-        .size(96., 88.)
-        .center()
-        .radius(7.)
-        .fill(WHITE)
-        .gap(9.)
-        .child(planet(30.))
-        .child(el().size(80., 9.).radius(5.).fill(ink().alpha(0.065)));
-    let preview = row()
-        .padding(9.)
-        .gap(8.)
-        .radius(12.)
-        .gradient(WHITE.mix(chosen, 0.14), color("#e1e0ff").mix(chosen, 0.22))
-        .children(if side == SidebarSide::Left {
-            [rail, page]
-        } else {
-            [page, rail]
-        });
-    let mark = radio_mark(active);
-    panel(control(name, move |s, _| s.set_sidebar_side(side)))
-        .role("radio")
-        .checked(active)
-        .size((WIDTH - 16.) * 0.5, 158.)
-        .fill(WHITE.alpha(if active { 0.16 } else { 0.07 }))
-        .hover_fill(WHITE.alpha(0.18))
-        .border(
-            if active { 2. } else { 1. },
-            if active { accent() } else { WHITE.alpha(0.16) },
-        )
-        .child(col().items_center().gap(10.).child(preview).child(
-            row().items_center().gap(7.).child(mark).child(label(
-                &format!("{name} sidebar"),
-                15.,
-                560.,
-            )),
-        ))
+    look_row(title, choices)
+}
+
+fn look_row(title: &str, choices: El) -> El {
+    row()
+        .size(WIDTH, 56.)
+        .px(16.)
+        .items_center()
+        .justify_between()
+        .child(label(title, 15., 590.))
+        .child(choices)
+}
+
+fn layout_options(state: &AppState) -> El {
+    let settings = &state.settings;
+    let theme = theme::for_settings(settings, false);
+    let current = state.layout_preset();
+    let presets = LAYOUT_PRESETS
+        .iter()
+        .filter(|p| p.tab_layout == settings.tab_layout);
+    let count = presets.clone().count() as f32;
+    let width = (WIDTH + 12.) / count - 12.;
+    row()
+        .role("radiogroup")
+        .label("Layout")
+        .gap(12.)
+        .children(presets.map(|preset| {
+            let id = preset.id;
+            let active = current == Some(id);
+            let name = match id {
+                LayoutPresetId::Horizontal | LayoutPresetId::Vertical => "Standard",
+                _ => preset.label,
+            };
+            let sketch = super::internal::layout_sketch(
+                &theme,
+                preset,
+                settings.sidebar_side,
+                settings.page_style,
+            );
+            panel(control(name, move |s, _| s.set_layout_preset(id)))
+                .role("radio")
+                .checked(active)
+                .w(width)
+                .py(10.)
+                .fill(WHITE.alpha(if active { 0.16 } else { 0.07 }))
+                .hover_fill(WHITE.alpha(0.18))
+                .border(
+                    if active { 2. } else { 1. },
+                    if active { accent() } else { WHITE.alpha(0.16) },
+                )
+                .child(
+                    col()
+                        .w(width - 20.)
+                        .items_center()
+                        .gap(8.)
+                        .child(sketch)
+                        .child(
+                            row()
+                                .items_center()
+                                .gap(6.)
+                                .child(radio_mark(active))
+                                .child(label(name, 14., 560.)),
+                        ),
+                )
+        }))
 }
 
 fn switch_row(
@@ -401,28 +436,47 @@ fn accent_swatches(state: &AppState) -> El {
 }
 
 fn look(state: &AppState) -> El {
+    let settings = &state.settings;
+    let tabs = choice_row(
+        "Tabs",
+        settings.tab_layout,
+        TabLayout::ALL.map(|layout| (layout, layout.label())),
+        |s, layout| {
+            if layout != s.settings.tab_layout {
+                s.set_layout_preset(match layout {
+                    TabLayout::Vertical => LayoutPresetId::Vertical,
+                    TabLayout::Horizontal => LayoutPresetId::Horizontal,
+                });
+            }
+        },
+    );
+    let detail = match settings.tab_layout {
+        TabLayout::Vertical => Some(choice_row(
+            "Sidebar",
+            settings.sidebar_side,
+            SidebarSide::ALL.map(|side| (side, side.label())),
+            AppState::set_sidebar_side,
+        )),
+        TabLayout::Horizontal if !state.compact_tabs() => Some(choice_row(
+            "Tab style",
+            settings.horizontal_connected_tabs,
+            [(false, "Separate"), (true, "Connected")],
+            AppState::set_horizontal_connected_tabs,
+        )),
+        TabLayout::Horizontal => None,
+    };
     let choices = col()
-        .gap(16.)
-        .child(
-            row()
-                .role("radiogroup")
-                .label("Sidebar placement")
-                .gap(16.)
-                .child(layout_option(state, SidebarSide::Left, "Left"))
-                .child(layout_option(state, SidebarSide::Right, "Right")),
-        )
+        .gap(12.)
+        .child(panel(tabs))
+        .child(layout_options(state))
         .child(panel(
-            row()
-                .size(WIDTH, 68.)
-                .px(20.)
-                .items_center()
-                .justify_between()
-                .child(label("Accent colour", 16., 610.))
-                .child(accent_swatches(state)),
+            col()
+                .children(detail)
+                .child(look_row("Accent colour", accent_swatches(state))),
         ));
     page(
         "Make Elaris yours",
-        "Pick a side for your tabs and a colour for your browser.",
+        "Choose a tab layout and an accent colour.",
         choices,
         Step::Welcome,
         primary("Continue", Some(Step::Preferences)),

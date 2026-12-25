@@ -30,6 +30,7 @@ mod sites;
 mod style;
 mod versions;
 mod visual;
+pub(in crate::ui) use visual::layout_sketch;
 
 #[cfg(test)]
 mod tests;

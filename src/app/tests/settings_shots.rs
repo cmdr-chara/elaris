@@ -63,6 +63,7 @@ fn settings_screenshots() {
                 "onboarding-import",
                 "onboarding-import-selected",
                 "onboarding-look",
+                "onboarding-look-horizontal",
                 "onboarding-preferences",
                 "onboarding-default",
                 "onboarding-swipe-left",
@@ -179,13 +180,16 @@ fn settings_screenshots() {
                     let mut state =
                         AppState::new_in(&crate::profiles::ProfileShared::detached(), None);
                     let mut setup = setup_at(match key {
-                        "onboarding-look" => Step::Look,
+                        "onboarding-look" | "onboarding-look-horizontal" => Step::Look,
                         "onboarding-preferences" => Step::Preferences,
                         "onboarding-default"
                         | "onboarding-swipe-left"
                         | "onboarding-swipe-right" => Step::DefaultBrowser,
                         _ => Step::Bookmarks,
                     });
+                    if key == "onboarding-look-horizontal" {
+                        state.set_layout_preset(elaris_core::settings::LayoutPresetId::Horizontal);
+                    }
                     if key.ends_with("-selected") {
                         setup.selected = Some(setup.sources[1]);
                     }

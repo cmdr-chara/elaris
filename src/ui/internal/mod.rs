@@ -21,6 +21,7 @@ pub(in crate::ui) mod layout;
 mod new_tab;
 mod privacy_notice;
 mod settings;
+pub(super) use settings::layout_sketch;
 mod task_manager;
 use crate::ui::components::widgets;
 

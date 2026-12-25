@@ -353,7 +353,7 @@ fn tabs(theme: &Theme) -> El {
         .children([true, false, false].map(|active| mini_tab(theme, active)))
 }
 
-pub(super) fn layout_sketch(
+pub(in crate::ui) fn layout_sketch(
     theme: &Theme,
     preset: &LayoutPreset,
     side: SidebarSide,
