@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::{BitmapSpare, Key, MouseKind, View, ViewCommand};
+use super::{BitmapSpare, Key, View, ViewCommand};
 
 pub(super) fn apply_to_view(
     view: &mut View,
@@ -109,9 +109,6 @@ pub(super) fn apply_to_view(
         ViewCommand::ScreenOrigin(origin) => web.set_screen_origin(origin),
         ViewCommand::Mouse(event) => {
             view.timing.input();
-            if event.kind == MouseKind::Wheel {
-                view.thumbnail_capture.resample_edges();
-            }
             web.mouse_event(event)
         }
         ViewCommand::Pinch(event) => {

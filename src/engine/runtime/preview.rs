@@ -10,6 +10,8 @@ const THUMBNAIL_INTERVAL: Duration = Duration::from_secs(10);
 const THUMBNAIL_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 /// How often scrolling resamples the page edge that the compact toolbar takes its colour from.
 const EDGE_SAMPLE_INTERVAL: Duration = Duration::from_millis(200);
+const SCROLL_PAUSE: Duration = Duration::from_millis(120);
+const MAX_SCROLL_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 enum EdgeRefresh {
@@ -29,6 +31,7 @@ pub(super) struct ThumbnailCapture {
     received: bool,
     settle_requested: bool,
     refresh: EdgeRefresh,
+    scroll_pause: Option<Instant>,
 }
 
 impl ThumbnailCapture {
@@ -53,10 +56,16 @@ impl ThumbnailCapture {
     fn refresh_deadline(&self) -> Option<Instant> {
         self.last_attempt
             .filter(|_| matches!(self.refresh, EdgeRefresh::Requested | EdgeRefresh::Trailing))
-            .map(|last| last + EDGE_SAMPLE_INTERVAL)
+            .map(|last| {
+                let earliest = last + EDGE_SAMPLE_INTERVAL;
+                self.scroll_pause.map_or(earliest, |pause| {
+                    pause.clamp(earliest, last + MAX_SCROLL_SAMPLE_INTERVAL)
+                })
+            })
     }
 
     fn requested(&mut self) {
+        self.scroll_pause = None;
         self.generation = self.generation.wrapping_add(1);
         self.refresh = match self.refresh {
             EdgeRefresh::Requested => EdgeRefresh::AwaitingPaint,
@@ -117,6 +126,21 @@ impl Previews {
     }
 
     pub(super) fn before_command(&mut self, tab: TabId, view: &mut View, command: &ViewCommand) {
+        if let ViewCommand::Mouse(event) = command
+            && event.kind == super::MouseKind::Wheel
+        {
+            let capture = &mut view.thumbnail_capture;
+            capture.resample_edges();
+            if cfg!(target_os = "macos") && view.hosted {
+                capture.scroll_pause = Some(Instant::now() + SCROLL_PAUSE);
+                if let Some(at) = self.pending.get_mut(&tab)
+                    && let Some(deadline) = capture.refresh_deadline()
+                {
+                    *at = deadline;
+                }
+            }
+            return;
+        }
         if command.invalidates_preview() {
             // Count the applied requests, rather than reading the UI's counter, which can
             // already include commands still in flight.

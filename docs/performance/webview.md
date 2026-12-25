@@ -96,7 +96,10 @@ frame that arrived just after Rune drew waited a whole refresh, and the next one
   most 320 pixels across to Rust.
 - A paint after a wheel or scrolling key also refreshes the toolbar colour and preview. If the
   previous capture is less than 200 ms old, the engine schedules one refresh for that tab at
-  the end of the interval. A static page needs no further paint. The first notification can
+  the end of the interval. On macOS remote layers, further wheel input pushes the capture
+  back until a 120 ms pause, capped at one second since the last capture. This keeps the
+  Compositor from reading back the page five times a second during continuous scrolling.
+  A static page needs no further paint. The first notification can
   predate the input, so a subsequent paint permits one trailing refresh at the same rate.
   Waiting for that paint schedules no wake. A remote layer supplies no bitmap dimensions,
   so the first paint after a resize uses the same trailing check. Hiding a tab takes a final

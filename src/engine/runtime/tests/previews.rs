@@ -33,6 +33,81 @@ const TWO_COLOURS: &str = "<!doctype html><style>html{scrollbar-width:none}body{
 const ORANGE: [u8; 3] = [255, 128, 0];
 const BLUE: [u8; 3] = [0, 128, 255];
 
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires a built Ladybird bridge and Metal"]
+fn continuous_remote_scroll_limits_snapshots_and_refreshes_after_stopping() {
+    let profile = tempfile::tempdir().unwrap();
+    let (mut runtime, tab, surface) = static_page(profile.path(), TWO_COLOURS);
+    assert!(surface.gpu.is_some());
+    assert!(
+        runtime
+            .apply(Command::View(tab, ViewCommand::HostLayer(true)))
+            .is_none()
+    );
+    let top = || surface.top_edge.load(Ordering::Relaxed).to_be_bytes()[1..].to_vec();
+    let until = Instant::now() + Duration::from_secs(8);
+    while top() != ORANGE {
+        assert!(Instant::now() < until);
+        runtime
+            .ladybird
+            .wait(Some(Duration::from_millis(20)))
+            .unwrap();
+        runtime.handle_events();
+    }
+    let start = Instant::now();
+    let mut sent = 0;
+    let mut snapshots = 0;
+    let mut paints = 0;
+    while start.elapsed() < Duration::from_secs(3) {
+        let next = start + Duration::from_secs_f64(sent as f64 / 60.0);
+        if Instant::now() >= next {
+            let event = crate::runtime::input::wheel(
+                [120.0, 120.0],
+                [0.0, -3.0],
+                true,
+                elaris::engine_api::WheelPhase::Ongoing,
+                1.0,
+            );
+            assert!(
+                runtime
+                    .apply(Command::View(tab, ViewCommand::Mouse(event)))
+                    .is_none()
+            );
+            sent += 1;
+        }
+        let wait = (start + Duration::from_secs_f64(sent as f64 / 60.0))
+            .saturating_duration_since(Instant::now());
+        runtime.ladybird.wait(Some(wait)).unwrap();
+        for (_, event) in runtime.events.borrow().iter() {
+            snapshots += usize::from(matches!(event, Event::Snapshot { .. }));
+            paints += usize::from(matches!(event, Event::ReadyToPaint));
+        }
+        runtime.handle_events();
+    }
+    eprintln!("{sent} deltas, {paints} paints, {snapshots} snapshots");
+    assert!(paints > 60);
+    assert!(snapshots <= 4);
+    let until = Instant::now() + Duration::from_secs(1);
+    loop {
+        assert!(Instant::now() < until);
+        runtime
+            .ladybird
+            .wait(Some(Duration::from_millis(20)))
+            .unwrap();
+        let captured = runtime
+            .events
+            .borrow()
+            .iter()
+            .any(|(_, event)| matches!(event, Event::Snapshot { frame: Some(_), .. }));
+        runtime.handle_events();
+        if captured && top() == BLUE {
+            break;
+        }
+    }
+    runtime.close();
+}
+
 fn press(key: Key) -> ViewCommand {
     ViewCommand::Key(KeyEvent {
         key,
