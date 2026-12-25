@@ -349,6 +349,10 @@ pub(crate) enum ViewCommand {
     SelectedText {
         request_id: u64,
     },
+    PreviewElement {
+        point: Option<[i32; 2]>,
+        depth: Option<u8>,
+    },
     PickElement {
         request_id: u64,
         point: [i32; 2],

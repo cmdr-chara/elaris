@@ -1,5 +1,15 @@
 # Shields filter syntax
 
+In a regular window, open **Elaris Shields → Block an element…** and click
+the highlighted item. Use **Larger** to select its container or **Smaller**
+to step back. **Block** saves a site rule; Escape cancels without saving.
+This hides matching elements, not the network requests that load them.
+
+To undo a block, open **Elaris Shields → Restore hidden elements…** on
+the same host. The latest rule appears first. Select a rule and choose
+**Restore**. This removes that custom selector, not any matching rules
+from subscriptions or other hosts.
+
 Elaris checks one Adblock rule per line against `adblock` 0.13.5 and the
 features used by Ladybird `839165a3e`. A successful parse alone is not enough:
 for example, this version parses `$to` but discards those rules when building

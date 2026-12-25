@@ -78,6 +78,9 @@ impl AppState {
                 .map(|s| s.log.iter().rev().cloned().collect())
                 .unwrap_or_default(),
             picker: config.enabled && !paused && !excluded && self.can_start_shields_picker(),
+            hidden: !private
+                && self.can_start_shields_picker()
+                && self.hidden_elements(&host).next().is_some(),
         })
     }
 
@@ -119,6 +122,10 @@ impl AppState {
             }
             Action::Pick if self.site_shields().is_some_and(|site| site.picker) => {
                 self.start_shields_picker(tx);
+                return;
+            }
+            Action::Restore if !private => {
+                self.restore_shields_elements(&host, tx);
                 return;
             }
             Action::Settings => {

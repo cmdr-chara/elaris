@@ -293,4 +293,8 @@ Remove these hooks when upstream provides per-navigation totals and equivalent
 privacy controls. `elaris_ladybird_pick_element` uses the existing inspector's
 one-shot node hit test and tree callback. It returns only the selected ancestor
 path, refuses private views and times out rather than taking over an active picker.
+`elaris_ladybird_preview_element` uses device coordinates at depth −1 to highlight
+the hovered node. A nonnegative depth highlights the picked node (0) or one of
+its ancestors. Depth −2 cancels any outstanding pick and clears the highlight.
+Only unique IDs from the top document are used as selector anchors.
 No script resources are loaded by the bridge.

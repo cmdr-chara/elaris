@@ -116,3 +116,60 @@ fn private_or_uncommitted_pages_cannot_arm_the_picker() {
         .update(TabUpdate::NavigationCommitted("file:///home".into()));
     assert!(!state.can_start_shields_picker());
 }
+
+#[test]
+fn review_changes_scope_and_restores_only_the_selected_site_rule() {
+    let (mut state, _fake, id) = page();
+    let keep = "! note\r\nother.example###promotion\n||track.example^\nnews.example##.banner\n";
+    state.settings.content_blocking.custom_filters = keep.into();
+    let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
+    ui.frame(0.);
+    ui.update(|state, tx| {
+        state.start_shields_picker(tx);
+        state.pick_shields_element(id, [20., 30.]);
+        let request = state.shields_picker.as_ref().unwrap().request.unwrap();
+        let mut polled = Polled::default();
+        let path = r#"[{"tag":"IMG","index":2},{"tag":"DIV","id":"promotion","index":1},{"tag":"BODY","index":2},{"tag":"HTML","index":1}]"#;
+        polled.picked_elements.push((id, request, path.into()));
+        assert!(state.poll_shields_picker(&polled, tx));
+        assert!(state.custom_content_blocker_filters.text.ends_with("news.example###promotion > img:nth-child(2)"));
+        state.select_element(1);
+        assert_eq!(state.browser.active_tab().unwrap().id(), id);
+    });
+    let confirm = |ui: &mut Runtime<AppState>| {
+        ui.frame(0.1);
+        ui.frame(0.1);
+        let (x, y) = ui.find("shields-picker-confirm").unwrap();
+        ui.pointer_move(x, y);
+        ui.pointer_down(x, y);
+        ui.pointer_up(x, y);
+        ui.frame(0.1);
+        for _ in 0..100 {
+            ui.update(|state, tx| {
+                state.poll_content_blocker_results(&Polled::default(), tx);
+            });
+            if ui.state.element_review().is_none() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!(
+            "review not confirmed: {:?}",
+            ui.state.content_blocking_error
+        );
+    };
+    confirm(&mut ui);
+    assert_eq!(
+        ui.state.settings.content_blocking.custom_filters,
+        format!("{keep}news.example###promotion")
+    );
+    ui.update(|state, tx| {
+        state.apply_shields(crate::shields::Action::Restore, tx);
+        assert_eq!(state.element_review().unwrap().choices.len(), 2);
+        state.select_element(1);
+        state.cancel_shields_picker();
+        state.apply_shields(crate::shields::Action::Restore, tx);
+    });
+    confirm(&mut ui);
+    assert_eq!(ui.state.settings.content_blocking.custom_filters, keep);
+}

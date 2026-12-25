@@ -137,10 +137,19 @@ pub(super) fn summary<S: 'static>(
         .child(protection_switch(cx, theme, presentation, site, apply))
 }
 
-fn actions(private: bool) -> impl Iterator<Item = Action> {
-    [Action::TogglePause, Action::Pick, Action::ToggleLog]
-        .into_iter()
-        .filter(move |a| !private || *a != Action::ToggleLog)
+fn actions(private: bool, hidden: bool) -> impl Iterator<Item = Action> {
+    [
+        Action::Pick,
+        Action::Restore,
+        Action::TogglePause,
+        Action::ToggleLog,
+    ]
+    .into_iter()
+    .filter(move |a| match a {
+        Action::Restore => !private && hidden,
+        Action::ToggleLog | Action::Pick => !private,
+        _ => true,
+    })
 }
 
 fn action_row<S: 'static>(
@@ -166,6 +175,11 @@ fn action_row<S: 'static>(
             },
         ),
         Action::Pick => ("site-shields-pick", &icons::SEARCH, "Block an element…"),
+        Action::Restore => (
+            "site-shields-restore",
+            &icons::HISTORY,
+            "Restore hidden elements…",
+        ),
         Action::ToggleLog => ("site-shields-log", &icons::ACTIVITY, "Log blocked hosts"),
         Action::Settings => (
             "site-shields-settings",
@@ -270,7 +284,7 @@ pub(super) fn body<S: 'static>(
                 .w_full()
                 .mt(GAP)
                 .gap(design::ROW_GAP)
-                .children(actions(presentation.private).map(action)),
+                .children(actions(presentation.private, site.hidden).map(action)),
         );
     if !presentation.private && site.logging {
         body = body.child(
@@ -313,7 +327,10 @@ pub(super) fn height(presentation: &SiteControlPresentation) -> f32 {
     };
     design::FOOTER_HEIGHT
         + GAP * 3.0
-        + rows(actions(presentation.private).count(), design::ROW_HEIGHT)
+        + rows(
+            actions(presentation.private, site.hidden).count(),
+            design::ROW_HEIGHT,
+        )
         + log
         + crate::ui::components::rule::HAIRLINE
         + GAP * 2.0

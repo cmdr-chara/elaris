@@ -29,6 +29,12 @@ fn respond(mut stream: TcpStream) {
             <datalist id="cities"><option value="London"><option value="Oslo"></datalist>
             <script>document.querySelector('input').focus(); document.title="ready"</script>"#,
         ),
+        Some("/picker") => (
+            "200 OK",
+            "",
+            r#"<!doctype html><section id="promotion"><div id="repeat" style="height:100px">Sponsor</div></section><aside id="repeat"></aside>
+            <script>setInterval(() => document.title = document.querySelector("div").offsetHeight ? "visible" : "hidden", 50)</script>"#,
+        ),
         Some("/cookies") => (
             "200 OK",
             "",
@@ -144,6 +150,33 @@ fn authentication_datalist_and_session_cookie_lifetime() {
             _ => None,
         });
         assert_eq!(title, "cookies:persistent=1,session=1");
+        view.load(&format!("{origin}/picker")).unwrap();
+        let title_is = |expected: &str, app: &mut Ladybird| {
+            wait_for(app, &events, |event| {
+                matches!(event, Event::Title(s) if s == expected).then_some(())
+            });
+        };
+        title_is("visible", &mut app);
+        view.preview_element(Some([20, 16]), None).unwrap();
+        view.pick_element(42, [20, 16]).unwrap();
+        let path = wait_for(&mut app, &events, |event| match event {
+            Event::PickedElement {
+                request_id: 42,
+                path,
+            } => Some(path),
+            _ => None,
+        });
+        let steps: serde_json::Value = serde_json::from_str(&path).unwrap();
+        assert_eq!(steps[0]["tag"], "DIV");
+        assert!(steps[0].get("id").is_none());
+        assert_eq!(steps[1]["id"], "promotion");
+        view.preview_element(None, Some(1)).unwrap();
+        view.preview_element(None, None).unwrap();
+        view.set_shields(true, &[], Some(c"127.0.0.1###promotion > div:nth-child(1)"))
+            .unwrap();
+        title_is("hidden", &mut app);
+        view.set_shields(true, &[], Some(c"")).unwrap();
+        title_is("visible", &mut app);
     }
     for (restore, expected) in [
         (true, "cookies:persistent=1,session=1"),

@@ -173,7 +173,9 @@ pub(super) fn filter_lists(cx: &mut PageContext) -> Vec<El> {
 
 /// The user's own lists and rules, which add to the built-in ones.
 pub(super) fn custom_filters(cx: &mut PageContext) -> Option<El> {
-    if let Some(dialog) = cx.state.content_blocking_dialog {
+    if let Some(dialog) = cx.state.content_blocking_dialog
+        && cx.state.element_review().is_none()
+    {
         content_blocking_dialog(dialog, cx);
     }
     if !blocking_on(cx.state) {

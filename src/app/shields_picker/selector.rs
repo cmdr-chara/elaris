@@ -29,7 +29,12 @@ fn identifier(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
-pub(super) fn rule(host: &str, path: &str) -> Option<String> {
+#[cfg(test)]
+fn rule(host: &str, path: &str) -> Option<String> {
+    choices(host, path)?.into_iter().next()
+}
+
+pub(super) fn choices(host: &str, path: &str) -> Option<Vec<String>> {
     if !valid_host(host) || path.len() > 8192 {
         return None;
     }
@@ -37,30 +42,34 @@ pub(super) fn rule(host: &str, path: &str) -> Option<String> {
     let [descendants @ .., body, html] = steps.as_slice() else {
         return None;
     };
-    let target = descendants.first()?;
+    descendants.first()?;
     if !html.tag.eq_ignore_ascii_case("html")
         || !body.tag.eq_ignore_ascii_case("body")
         || steps.len() > 64
     {
         return None;
     }
-    if let Some(id) = target.id.as_deref().filter(|id| identifier(id)) {
-        return Some(format!("{host}###{id}"));
-    }
     let mut rule = format!("{host}##body");
+    let mut choices = Vec::new();
     for step in descendants.iter().rev() {
         if step.index == 0 || !identifier(&step.tag) {
             return None;
         }
-        write!(
-            rule,
-            " > {}:nth-child({})",
-            step.tag.to_ascii_lowercase(),
-            step.index
-        )
-        .ok()?;
+        if let Some(id) = step.id.as_deref().filter(|id| identifier(id)) {
+            rule = format!("{host}###{id}");
+        } else {
+            write!(
+                rule,
+                " > {}:nth-child({})",
+                step.tag.to_ascii_lowercase(),
+                step.index
+            )
+            .ok()?;
+        }
+        choices.push(rule.clone());
     }
-    Some(rule)
+    choices.reverse();
+    Some(choices)
 }
 
 #[cfg(test)]

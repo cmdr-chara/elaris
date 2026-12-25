@@ -155,6 +155,7 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
         polled.changed = true;
     }
     polled.changed |= state.return_to_link_source();
+    polled.changed |= state.poll_shields_picker(&polled, tx);
     let content_blocking_changed = state.poll_content_blocker_results(&polled, tx);
     let mini_changed = super::super::mini::poll(state, tx);
     open_popups(state, &mut polled);
@@ -255,7 +256,6 @@ pub(crate) fn poll(state: &mut AppState, clock: f64, tx: &mut Tx) -> bool {
     crate::ui::form_picker::poll(state, &mut polled, tx);
     let peek_changed = update_peek(state, previous_peek, clock, tx);
     close_site_controls_after_navigation(state, &polled);
-    polled.changed |= state.poll_shields_picker(&polled, tx);
     let page_ui_closed = state.sync_page_ui();
     if page_ui_closed {
         // The native site controls popover was polled above, and closes on the next poll.

@@ -21,6 +21,7 @@ pub(crate) struct Site {
     pub logging: bool,
     pub log: Vec<String>,
     pub picker: bool,
+    pub hidden: bool,
 }
 
 impl std::fmt::Debug for Site {
@@ -39,6 +40,7 @@ pub(crate) enum Action {
     TogglePause,
     ToggleLog,
     Pick,
+    Restore,
     Settings,
 }
 

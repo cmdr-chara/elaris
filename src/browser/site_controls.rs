@@ -144,6 +144,7 @@ impl SiteControlPresentation {
             ShieldsAction::TogglePause => site.enabled && !site.excluded,
             ShieldsAction::ToggleLog => !self.private,
             ShieldsAction::Pick => site.picker,
+            ShieldsAction::Restore => site.hidden && !self.private,
             ShieldsAction::Settings => true,
         }
     }
@@ -300,7 +301,10 @@ impl AppState {
                 if !site.matches_active_site(self) || !site.allows_shields(action) {
                     return;
                 }
-                if matches!(action, ShieldsAction::Pick | ShieldsAction::Settings) {
+                if matches!(
+                    action,
+                    ShieldsAction::Pick | ShieldsAction::Restore | ShieldsAction::Settings
+                ) {
                     self.site_permissions_open = false;
                 }
                 self.apply_shields(action, tx);

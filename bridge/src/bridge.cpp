@@ -247,6 +247,8 @@ struct ElarisLadybirdView {
     // ViewImplementation reports find callbacks in the order its page IPC handles requests.
     std::deque<uint64_t> pending_find_requests{};
     RefPtr<Core::Timer> element_pick_wait{};
+    bool hovering_element { false };
+    Vector<Web::UniqueNodeID> picked_nodes{};
     PendingPageDialog dialog{};
     uint64_t authentication_token{};
     uint64_t authentication_id{};
@@ -583,6 +585,7 @@ extern "C" void elaris_ladybird_destroy_view(ElarisLadybirdView* handle) {
         fail("view destruction must run on the initialization thread");
         return;
     }
+    end_element_preview(handle);
     cancel_element_pick(handle);
     if (handle->extension_owner.has_value())
         s_application->close_extension_popup(*handle->extension_owner);

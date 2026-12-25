@@ -456,6 +456,12 @@ unsafe extern "C" {
     pub(super) fn elaris_ladybird_preflight_close(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_find_end(view: *mut RawView) -> i32;
     pub(super) fn elaris_ladybird_selected_text(view: *mut RawView, request_id: u64) -> i32;
+    pub(super) fn elaris_ladybird_preview_element(
+        view: *mut RawView,
+        depth: i32,
+        x: i32,
+        y: i32,
+    ) -> i32;
     pub(super) fn elaris_ladybird_pick_element(
         view: *mut RawView,
         request_id: u64,

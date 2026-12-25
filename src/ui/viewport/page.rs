@@ -193,6 +193,116 @@ pub(in crate::ui) fn page_hover(page: El, tab: &crate::tab::Tab, theme: &Theme) 
     )
 }
 
+fn element_picker(state: &AppState, theme: &Theme) -> El {
+    use elaris_ui::{col, row, text, tok::type_};
+    use elaris_ui_kit::{Button, ButtonVariant};
+    let above = state.picker_above();
+    let panel = col()
+        .pin(
+            Some(theme::ROW_PADDING),
+            above.then_some(theme::ROW_PADDING),
+            None,
+            (!above).then_some(theme::ROW_PADDING),
+        )
+        .fill(theme.overlay_panel)
+        .border(1.0, theme.overlay_border)
+        .radius(theme::FIELD_RADIUS)
+        .padding(theme::ROW_PADDING)
+        .gap(theme::TAB_GAP);
+    let Some(review) = state.element_review() else {
+        return panel.key("shields-picker-hint").inert().child(
+            text("Click to select · Esc to cancel")
+                .font(type_::LABEL)
+                .color(theme.text),
+        );
+    };
+    let index = review.index;
+    let count = review.choices.len();
+    let rule = &review.choices[index];
+    let (host, selector) = rule.split_once("##").unwrap_or_default();
+    let restoring = review.restoring;
+    let title = if restoring {
+        format!("Hidden on {host} · {} of {count}", index + 1)
+    } else {
+        format!("Block this element on {host}?")
+    };
+    let kit = theme.kit(theme.overlay_panel);
+    let pending = state.custom_filter_validation.is_pending();
+    let mut panel = panel
+        .key("shields-picker-review")
+        .w(280.0)
+        .gap(theme::ROW_PADDING)
+        .child(
+            text(title)
+                .font(type_::LABEL)
+                .color(theme.text)
+                .single_line()
+                .truncate_middle(),
+        )
+        .child(
+            text(selector.to_owned())
+                .font(type_::BODY)
+                .color(theme.text_muted)
+                .single_line()
+                .truncate_middle()
+                .help(rule.clone()),
+        );
+    if count > 1 {
+        let step = |label: &'static str, to: usize| {
+            Button::new(label)
+                .variant(ButtonVariant::Neutral)
+                .disabled(pending || to >= count)
+                .on_press(move |state: &mut AppState| state.select_element(to))
+                .build(&kit)
+        };
+        panel = panel.child(
+            row()
+                .gap(theme::TAB_GAP)
+                .child(step(
+                    if restoring { "Previous" } else { "Smaller" },
+                    index.wrapping_sub(1),
+                ))
+                .child(step(if restoring { "Next" } else { "Larger" }, index + 1)),
+        );
+    }
+    if let Some(error) = &state.content_blocking_error {
+        panel = panel.child(
+            text(error.clone())
+                .font(type_::LABEL)
+                .color(theme.text)
+                .single_line()
+                .truncate()
+                .help(error.clone()),
+        );
+    }
+    panel.child(
+        row()
+            .w_full()
+            .gap(theme::TAB_GAP)
+            .child(
+                Button::new("Cancel")
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(AppState::cancel_shields_picker)
+                    .build(&kit),
+            )
+            .child(el().grow(1.0))
+            .child(
+                Button::new(if pending {
+                    "Checking…"
+                } else if restoring {
+                    "Restore"
+                } else {
+                    "Block"
+                })
+                .variant(ButtonVariant::Submit)
+                .disabled(pending)
+                .on_press_tx(AppState::save_custom_content_blocker_rules)
+                .build(&kit)
+                .key("shields-picker-confirm"),
+            ),
+    )
+}
+
 /// The interactive page content above the pane's backing surface.
 pub(super) fn page(
     state: &AppState,
@@ -221,7 +331,15 @@ pub(super) fn page(
                 })
                 .focusable(true)
                 .no_focus_ring()
-                .cursor(elaris_ui::Cursor::Crosshair)
+                .cursor(if state.element_review().is_some() {
+                    elaris_ui::Cursor::Default
+                } else {
+                    elaris_ui::Cursor::Crosshair
+                })
+                .on_pointer_move_local(move |state: &mut AppState, pointer, tx| {
+                    state.preview_element(id, [pointer.x, pointer.y]);
+                    tx.live_only();
+                })
                 .label("Pick an element to hide. Press Escape to cancel.")
                 .on_key(|state: &mut AppState, event, _| {
                     if event.key == elaris_ui::Key::Escape {
@@ -238,23 +356,7 @@ pub(super) fn page(
                         state.pick_shields_element(id, [p.x, p.y]);
                     }
                 })
-                .child(
-                    elaris_ui::text("Click an element to hide · Esc to cancel")
-                        .key("shields-picker-hint")
-                        .pin(
-                            Some(theme::ROW_PADDING),
-                            None,
-                            None,
-                            Some(theme::ROW_PADDING),
-                        )
-                        .inert()
-                        .font(elaris_ui::tok::type_::LABEL)
-                        .color(theme.text)
-                        .fill(theme.overlay_panel)
-                        .radius(theme::FIELD_RADIUS)
-                        .px(theme::ROW_PADDING)
-                        .py(theme::TAB_GAP),
-                );
+                .child(element_picker(state, theme));
         }
         if let Some(route) = &tab.internal {
             internal = true;

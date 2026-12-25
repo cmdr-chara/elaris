@@ -348,6 +348,7 @@ fn site_panel(state: &AppState, cx: &mut elaris_ui::Cx<AppState>) -> elaris_ui::
         enabled: true,
         blocked: Some(12),
         picker: true,
+        hidden: true,
         logging: true,
         log: vec![
             "Script · ads.example.net".into(),
