@@ -64,8 +64,7 @@ pub(crate) fn switch(
         key,
         NativeSwitch::new(value)
             .accent(kit.c.bg_accent)
-            .off_track(kit.c.layer_04)
-            .control_size(NativeControlSize::Small)
+            .control_size(NativeControlSize::Regular)
             .accessibility_label(label)
             .fallback(fallback),
     )

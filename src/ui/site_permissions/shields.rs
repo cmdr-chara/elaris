@@ -85,9 +85,8 @@ fn protection_switch<S: 'static>(
         NativeSwitch::new(on)
             .enabled(enabled)
             .accessibility_label(label)
-            .control_size(NativeControlSize::Small)
+            .control_size(NativeControlSize::Regular)
             .accent(theme.accent)
-            .off_track(kit.c.layer_04)
             .fallback(fallback),
     )
     .on_native_value_change_tx(move |state: &mut S, value, tx| {
