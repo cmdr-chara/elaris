@@ -188,7 +188,11 @@ impl Host {
             popover.site = Some(next.site);
             popover.page = next.page;
             popover.done = next.done;
-            tx.animated();
+            if first {
+                tx.settle();
+            } else {
+                tx.animated();
+            }
         });
         if first {
             self.showing += 1;
