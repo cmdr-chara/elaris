@@ -639,7 +639,7 @@ fn import_picker(state: &AppState, setup: &Setup, cx: &mut Cx<AppState>) -> El {
     } else {
         page(
             "Make it easier\nto switch",
-            "Choose a browser to bring over your bookmarks, folders, open tabs and recent browsing history.",
+            "Import bookmarks, folders, open tabs and recent history. Passwords and signed-in sessions stay in your old browser.",
             list,
             Step::Preferences,
             action,

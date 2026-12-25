@@ -59,7 +59,7 @@ browser_entries! {
 const TABS: Entry = Entry::new(
     "import-open-tabs",
     "Include open tabs",
-    "Adds them to this Space. Each page loads when you open its tab.",
+    "Adds tabs to this Space. Passwords and signed-in sessions aren’t imported.",
 );
 const HISTORY: Entry = Entry::new(
     "import-browsing-history",

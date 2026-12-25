@@ -17,7 +17,7 @@ use std::sync::Arc;
 use elaris_session::SessionFavicon;
 use elaris_session::folder_style::FolderColor;
 
-use crate::source::{Layout, ardia_dir, chromium_profile, read_limited};
+use crate::source::{Layout, ardia_dir, chromium_profile, protected, read_limited_for};
 use crate::{Error, Source, arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,13 +116,16 @@ impl Source {
             }
             Layout::Safari => {
                 let home = PathBuf::from(std::env::var_os("HOME")?);
-                [
+                let paths = [
                     "Library/Safari",
                     "Library/Containers/com.apple.Safari/Data/Library/Safari",
                 ]
-                .map(|dir| home.join(dir).join("LastSession.plist"))
-                .into_iter()
-                .find(|path| path.is_file())
+                .map(|dir| home.join(dir).join("LastSession.plist"));
+                paths
+                    .iter()
+                    .find(|path| path.is_file())
+                    .cloned()
+                    .or_else(|| paths.into_iter().find_map(protected))
             }
             layout @ Layout::Dia => dia::session(&layout.chromium_data()?),
             layout @ Layout::Chromium(..) => {
@@ -146,7 +149,7 @@ impl Source {
 
     pub fn load_tabs(self) -> Result<Vec<OpenTab>, Error> {
         let path = self.tab_file().ok_or(Error::NotFound(self.label()))?;
-        let bytes = read_limited(&path)?;
+        let bytes = read_limited_for(&path, Some(self))?;
         match self.layout() {
             Layout::Arc => arc::tabs(&bytes),
             Layout::Ardia => {

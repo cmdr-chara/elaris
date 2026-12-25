@@ -40,7 +40,12 @@ impl Source {
         let (path, read) = self.history_file().ok_or(Error::NotFound(self.label()))?;
         let scratch = tempfile::tempdir().map_err(Error::invalid)?;
         let database = open_copy(&path, scratch.path()).map_err(|error| match error {
-            Error::Invalid(_) if fs::File::open(&path).is_err() => Error::Denied(self.label()),
+            Error::Invalid(_)
+                if fs::File::open(&path)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied) =>
+            {
+                Error::Denied(self.label())
+            }
             other => other,
         })?;
         read(&database).map_err(Error::invalid)

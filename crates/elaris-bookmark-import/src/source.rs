@@ -104,8 +104,13 @@ fn readable(path: &Path) -> bool {
 
 /// A file's bytes, refusing one larger than any real bookmark export.
 pub(crate) fn read_limited(path: &Path) -> Result<Vec<u8>, Error> {
-    let denied = |error: io::Error| match error.kind() {
-        io::ErrorKind::PermissionDenied => Error::Invalid("it can't be read".to_owned()),
+    read_limited_for(path, None)
+}
+
+pub(crate) fn read_limited_for(path: &Path, source: Option<Source>) -> Result<Vec<u8>, Error> {
+    let denied = |error: io::Error| match (error.kind(), source) {
+        (io::ErrorKind::PermissionDenied, Some(source)) => Error::Denied(source.label()),
+        (io::ErrorKind::PermissionDenied, None) => Error::Invalid("it can't be read".to_owned()),
         _ => Error::invalid(error),
     };
     let mut bytes = Vec::new();
