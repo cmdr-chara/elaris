@@ -116,7 +116,6 @@ pub(crate) fn dock(
         .border(0.5, Color::WHITE.alpha(0.16))
         .center()
         .child(radios);
-    let pill = crate::ui::press_ripple::glass(pill, "space-pill", state, pill_width, height / 2.0);
     let pill = if let Some(cx) = cx {
         theme.native_glass_panel(cx, true, "space-pill", height / 2.0, pill)
     } else {

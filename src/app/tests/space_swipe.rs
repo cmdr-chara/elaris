@@ -50,18 +50,10 @@ fn pressing_a_space_moves_the_whole_glass_pill() {
     }
     let pressed = width(&mut window);
     assert!(pressed > rest, "{pressed} vs {rest}");
-    let wave = window
-        .state
-        .press_ripples
-        .iter()
-        .find(|wave| wave.key == "space-pill")
-        .unwrap();
-    assert!(wave.x > rest as f32 / 2.0);
-    let end = wave.until;
-    window.update(|state, tx| {
-        crate::ui::press_ripple::advance(state, end, tx);
-    });
-    window.frame(0.016);
+    assert!(window.state.press_ripples.is_empty());
+    for _ in 0..30 {
+        window.frame(0.016);
+    }
     assert!(width(&mut window) > rest);
     window.pointer_up(x + w / 2.0, y + h / 2.0);
     for _ in 0..60 {
