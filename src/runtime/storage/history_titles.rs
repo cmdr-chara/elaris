@@ -324,15 +324,14 @@ mod tests {
         let temp = TempDir::new();
         let history = History::open(&temp.0.join("history.sqlite")).unwrap();
         let shared = SharedHistory::default();
-        let mut titles = HistoryTitles {
-            written_at: Some(Instant::now() + Duration::from_secs(60)),
-            ..Default::default()
-        };
+        let mut titles = HistoryTitles::default();
         for page in 0..WAITING_LIMIT * 3 {
             let url = format!("https://example.com/{page}");
             history.record_visit(&url, "").unwrap();
+            // Exercise the size limit independently of the timer, even after a batch flush.
+            titles.written_at = Some(Instant::now() + Duration::from_secs(60));
             titles.update(&history, &shared, url, format!("Page {page}"));
-            assert!(titles.waiting.len() < WAITING_LIMIT);
+            assert_eq!(titles.waiting.len(), (page + 1) % WAITING_LIMIT);
         }
         assert_eq!(
             history.search("Page ", 100).unwrap().len(),
