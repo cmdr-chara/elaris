@@ -471,6 +471,17 @@ fn kept_rows_make_way_as_rows_drawn_again_do() {
     let header = |name: &'static str| move |state: &AppState| folder_key(folder(state, name));
     twins.point(header("Home"));
     twins.run("the pointer lights up a folder");
+    twins.page("a tab in it changes while it is lit", "photos", || {
+        TabUpdate::Title("Album".into())
+    });
+    twins.change("the sidebar narrows while it is lit", |state, _| {
+        state.sidebar.width = theme::SIDEBAR_MIN_WIDTH;
+    });
+    twins.point_at([700.0, 450.0]);
+    twins.run("the pointer leaves it");
+    twins.change("the sidebar widens", |state, _| {
+        state.sidebar.width = theme::SIDEBAR_WIDTH;
+    });
     twins.press("the folder in it closes", header("Food"));
     twins.press("the folder closes", header("Home"));
     twins.press("the folder opens", header("Home"));
@@ -682,6 +693,44 @@ fn a_change_draws_only_the_rows_it_shows_in_again() {
         rows_drawn(&mut window, 60) >= LONE_TABS,
         "every colour changed"
     );
+}
+
+#[test]
+fn lighting_a_folder_draws_none_of_its_tabs_again() {
+    // A long list builds only the rows in view.
+    for more in [0, 120] {
+        let mut window = window(more);
+        rows_drawn(&mut window, 60);
+        let home = folder(&window.state, "Home");
+        let tints = ["photos", "recipes"].map(|name| {
+            let line = part("tab-line", name)(&window.state);
+            format!("{line}-tint-{}", home.raw())
+        });
+        let assert_lit = |window: &Runtime<AppState>, lit: bool| {
+            let elements = window.elements();
+            for tint in &tints {
+                let mut elements = elements.iter();
+                let tint = elements.find(|element| element.key.as_ref() == Some(tint));
+                assert_eq!(tint.unwrap().fill.a > 1e-4, lit, "{more} more tabs");
+            }
+        };
+        assert_lit(&window, false);
+
+        for _ in 0..2 {
+            let (x, y) = window.find(&folder_key(home)).unwrap();
+            window.pointer_move(x, y);
+            assert_eq!(rows_drawn(&mut window, 60), 0, "the folder lights up");
+            assert_lit(&window, true);
+            // The tabs in the folder stay kept while only a row outside it changes.
+            name_maps(&mut window, "Atlas");
+            assert_eq!(rows_drawn(&mut window, 60), 1, "one page outside changed");
+            window.pointer_move(700.0, 450.0);
+            assert_eq!(rows_drawn(&mut window, 60), 0, "the pointer leaves it");
+            assert_lit(&window, false);
+            name_maps(&mut window, "Maps");
+            assert_eq!(rows_drawn(&mut window, 60), 1, "one page outside changed");
+        }
+    }
 }
 
 /// The list of tabs outside the pinned ones, as screen readers get it.

@@ -422,6 +422,11 @@ impl<'a> TabLook<'a> {
         }
     }
 
+    /// The key of the tab's row.
+    pub(super) fn key(&self) -> String {
+        format!("tab-{}", self.id.raw())
+    }
+
     /// The row of a tab on its own.
     pub(super) fn row(&self, theme: &Theme) -> El {
         let row = self.frame(
@@ -472,7 +477,7 @@ impl<'a> TabLook<'a> {
     /// What every tab's row shares, in a split or not, around `leading`, `title` and `end`.
     pub(super) fn frame(&self, leading: El, title: El, end: Option<El>, theme: &Theme) -> El {
         let Self { id, section, .. } = *self;
-        let key = format!("tab-{}", id.raw());
+        let key = self.key();
         let mut row = row_button_titled(&key, leading, self.label, title, theme)
             .role("tab")
             .checked(self.active)

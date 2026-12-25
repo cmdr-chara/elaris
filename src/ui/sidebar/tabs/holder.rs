@@ -78,26 +78,31 @@ impl Holder {
     /// `row` in its place in the list. It carries the gap above it, so a row folding shut takes
     /// its gap along and the rows below never jump by it.
     pub(super) fn hold(&self, row: El, theme: &Theme) -> El {
-        self.hold_inner(row, theme, true)
+        self.hold_placed(self.place(row), theme, true)
     }
 
     /// A grid tile keeps its own key when it crosses a row or a folder. Do not put
     /// another key above it: the pointer can follow only an unkeyed ancestor's move.
     pub(super) fn hold_grid(&self, row: El, theme: &Theme) -> El {
-        self.hold_inner(row, theme, false)
+        self.hold_placed(self.place(row), theme, false)
     }
 
-    fn hold_inner(&self, row: El, theme: &Theme, keyed: bool) -> El {
+    /// `row` where it sits across its holder. It depends on nothing but `inset` and `in_folder`,
+    /// so a kept row can be placed before it is kept.
+    fn place(&self, row: El) -> El {
         let row = match self.inset {
             Some([indent, width]) => row.w(width).ml(indent),
             None => row,
         };
         // A partly folded row slides behind the top of its holder.
-        let row = if self.in_folder {
+        if self.in_folder {
             row.ride_bottom(f32::NEG_INFINITY)
         } else {
             row
-        };
+        }
+    }
+
+    fn hold_placed(&self, row: El, theme: &Theme, keyed: bool) -> El {
         let gap = if self.first { 0.0 } else { theme::TAB_GAP };
         let holder = if keyed {
             col().key(self.key.as_str())
@@ -128,18 +133,27 @@ impl Holder {
     }
 
     /// The row of a tab on its own. It stays as it was drawn until the tab or its place looks
-    /// different, or `colours`, the hash that stands for `theme`, is another.
+    /// different, or `colours`, the hash that stands for `theme`, is another. In a folder the tab
+    /// is kept apart from its holder too, so lighting the folder draws only the tints again.
     pub(super) fn hold_tab(&self, tab: &TabLook, theme: &Theme, colours: u64) -> El {
         let draw = || {
             #[cfg(test)]
             ROWS_DRAWN.set(ROWS_DRAWN.get() + 1);
-            self.hold(tab.row(theme), theme)
+            self.place(tab.row(theme))
         };
         #[cfg(test)]
         if !KEEPS_ROWS.get() {
-            return draw();
+            return self.hold_placed(draw(), theme, true);
         }
-        memo(self.key.as_str(), (self, tab, colours), draw)
+        memo(self.key.as_str(), (self, tab, colours), || {
+            let row = if self.in_folder {
+                let inset = self.inset.map(|inset| inset.map(f32::to_bits));
+                memo(tab.key(), (inset, tab, colours), draw)
+            } else {
+                draw()
+            };
+            self.hold_placed(row, theme, true)
+        })
     }
 }
 
