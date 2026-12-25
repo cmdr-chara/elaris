@@ -628,8 +628,7 @@ fn body(
             state,
             theme,
             reduced_motion,
-            native_address_glass,
-            (!theme::glass(&state.settings)).then_some(&mut *cx),
+            native_address_glass.then_some(&mut *cx),
             overlays,
         ));
     } else if state.sidebar.collapsing && state.settings.address_bar == AddressBarPosition::Sidebar
@@ -680,7 +679,6 @@ fn search_launcher(
     state: &AppState,
     theme: &Theme,
     reduced: bool,
-    native_address_glass: bool,
     native_glass_cx: Option<&mut Cx<AppState>>,
     overlays: &mut Vec<El>,
 ) -> El {
@@ -692,22 +690,13 @@ fn search_launcher(
         .unwrap_or_default();
     marks.extend(super::translate::button(state, theme, overlays));
     marks.extend(header::zoom_indicator(state, theme, overlays));
-    search_field(
-        state,
-        theme,
-        reduced,
-        native_address_glass,
-        native_glass_cx,
-        marks,
-        star,
-    )
+    search_field(state, theme, reduced, native_glass_cx, marks, star)
 }
 
 fn search_field(
     state: &AppState,
     theme: &Theme,
     reduced: bool,
-    native_address_glass: bool,
     native_glass_cx: Option<&mut Cx<AppState>>,
     marks: Vec<El>,
     star: Option<El>,
@@ -768,15 +757,15 @@ fn search_field(
         star,
     ));
 
-    if !native_address_glass {
+    let Some(cx) = native_glass_cx else {
         return launcher;
-    }
-    match native_glass_cx {
-        Some(cx) => {
-            theme.native_glass_panel(cx, true, "omnibox-launcher", theme::FIELD_RADIUS, launcher)
-        }
-        None => launcher.system_material(SystemMaterial::Glass),
-    }
+    };
+    let launcher = if theme::glass(&state.settings) {
+        launcher.system_material(SystemMaterial::Glass)
+    } else {
+        launcher
+    };
+    theme.native_glass_panel(cx, true, "omnibox-launcher", theme::FIELD_RADIUS, launcher)
 }
 
 pub(super) fn address_actions(
