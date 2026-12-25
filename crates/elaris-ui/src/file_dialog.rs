@@ -43,6 +43,9 @@ pub(crate) use portal::{window_focus, window_hidden};
 #[cfg(all(feature = "native-file-dialog", target_os = "linux"))]
 use portal::{show as native, show_files as native_files, show_outcome as portal_show_outcome};
 
+#[cfg(all(feature = "native-file-dialog", target_os = "macos"))]
+mod macos;
+
 #[cfg(any(all(feature = "native-file-dialog", target_os = "windows"), all(test, target_os = "windows")))]
 mod windows;
 #[cfg(all(feature = "native-file-dialog", target_os = "windows"))]
@@ -78,8 +81,9 @@ impl FileDialogOptions {
     pub fn new() -> Self { Self::default() }
     /// Appends a file-type filter named `name`. Entries may be file extensions (`"png"`, `".png"`,
     /// `"*.png"`) or MIME patterns (`"image/*"`, `"image/png"`, `"application/pdf"`). Web
-    /// and Linux's XDG desktop portal forward MIME patterns natively; extension-only native
-    /// pickers (Windows, macOS) apply the filter's extensions and ignore MIME-only entries.
+    /// and Linux's XDG desktop portal forward MIME patterns natively. macOS merges every filter
+    /// into one list of types, and allows any file if one of them is a wildcard or a MIME type it
+    /// doesn't know. Windows applies the filter's extensions and ignores MIME-only entries.
     pub fn filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
         self.filters.push((name.into(), extensions.iter().map(|s| (*s).into()).collect())); self
     }
@@ -304,10 +308,8 @@ fn rfd_dialog(options: FileDialogOptions) -> rfd::AsyncFileDialog {
     let mut dialog = rfd::AsyncFileDialog::new().set_title(options.title);
     if let Some(directory) = options.directory { dialog = dialog.set_directory(directory); }
     if let Some(file_name) = options.file_name { dialog = dialog.set_file_name(file_name); }
-    for (name, extensions) in options.filters {
-        let exts = filter::extension_only_filter(&extensions);
-        if !exts.is_empty() { dialog = dialog.add_filter(name, &exts); }
-    }
+    let types = filter::panel_types(&options.filters, macos::type_identifier);
+    if !types.is_empty() { dialog = dialog.add_filter("", &types); }
     dialog
 }
 /// Calling this starts the dialog (on macOS, a sheet over the parent); awaiting reads it.

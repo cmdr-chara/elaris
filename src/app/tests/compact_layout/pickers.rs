@@ -194,11 +194,24 @@ fn a_press_on_apply_does_not_submit_a_replacement_picker() {
 }
 
 #[test]
+fn an_upload_offers_every_type_the_page_accepts() {
+    let accept = ["pdf", "image/*", "video/mp4"].map(str::to_owned).to_vec();
+    let request = FormPicker::File {
+        accept: accept.clone(),
+        multiple: true,
+    };
+    let (mut ui, _) = picker(request, false);
+    click(&mut ui, "Add file…");
+    let (_, options) = ui.file_dialog().unwrap();
+    assert_eq!(options.filters[0].1, accept);
+}
+
+#[test]
 fn mini_file_picker_keeps_actions_in_reach_as_files_are_added() {
     let (mut ui, _) = picker(
         FormPicker::File {
             multiple: true,
-            extensions: Vec::new(),
+            accept: Vec::new(),
         },
         true,
     );

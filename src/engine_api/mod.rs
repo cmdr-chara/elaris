@@ -272,7 +272,8 @@ pub enum PageDialogKind {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FormPicker {
     File {
-        extensions: Vec<String>,
+        /// Extensions without their dot, MIME types, and ranges such as `image/*`.
+        accept: Vec<String>,
         multiple: bool,
     },
     Color {

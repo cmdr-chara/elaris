@@ -122,16 +122,30 @@ static void install_form_pickers(ElarisLadybirdView& handle) {
         if (handle.picker == FormPicker::File)
             return;
         cancel_form_picker(handle, true);
-        AK::JsonArray extensions;
+        // Extensions without their dot, MIME types, and ranges such as image/*.
+        AK::JsonArray accept;
         for (auto const& item : filter.filters) {
-            if (auto const* extension = item.template get_pointer<Web::HTML::FileFilter::Extension>())
-                extensions.must_append(extension->value.to_utf8());
+            item.visit(
+                [&](Web::HTML::FileFilter::FileType type) {
+                    switch (type) {
+                    case Web::HTML::FileFilter::FileType::Audio:
+                        accept.must_append("audio/*"sv);
+                        break;
+                    case Web::HTML::FileFilter::FileType::Image:
+                        accept.must_append("image/*"sv);
+                        break;
+                    case Web::HTML::FileFilter::FileType::Video:
+                        accept.must_append("video/*"sv);
+                        break;
+                    }
+                },
+                [&](auto const& type_or_extension) { accept.must_append(type_or_extension.value.to_utf8()); });
         }
         AK::JsonObject payload;
         payload.set("kind"sv, "file"sv);
         handle.picker_allows_multiple = multiple == Web::HTML::AllowMultipleFiles::Yes;
         payload.set("multiple"sv, handle.picker_allows_multiple);
-        payload.set("extensions"sv, AK::move(extensions));
+        payload.set("accept"sv, AK::move(accept));
         show_form_picker(handle, FormPicker::File, payload);
     };
     handle.view->on_request_color_picker = [&handle](auto color) {

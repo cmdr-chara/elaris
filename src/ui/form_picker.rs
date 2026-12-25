@@ -82,10 +82,10 @@ pub(crate) fn poll(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
                 input.replace_text(value.clone())
             }
             FormPicker::File {
-                extensions,
+                accept,
                 multiple: false,
             } => {
-                choose_file(tx, tab, request_id, extensions.clone(), false);
+                choose_file(tx, tab, request_id, accept.clone(), false);
             }
             FormPicker::File { multiple: true, .. } => {}
             FormPicker::Select { .. } | FormPicker::Datalist { .. } => {}
@@ -101,13 +101,13 @@ pub(crate) fn poll(state: &mut AppState, polled: &mut Polled, tx: &mut Tx) {
     }
 }
 
-fn choose_file(tx: &mut Tx, tab: TabId, request_id: u64, extensions: Vec<String>, multiple: bool) {
+fn choose_file(tx: &mut Tx, tab: TabId, request_id: u64, accept: Vec<String>, multiple: bool) {
     let mut options = FileDialogOptions {
         title: "Choose a file to upload".into(),
         ..Default::default()
     };
-    if !extensions.is_empty() {
-        options.filters.push(("Accepted files".into(), extensions));
+    if !accept.is_empty() {
+        options.filters.push(("Accepted files".into(), accept));
     }
     tx.open_file(options, move |state: &mut AppState, result, tx| {
         let path = match result {
@@ -249,11 +249,11 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
     let compact = window_height < FULL_PICKER_HEIGHT;
     let kit = widgets::dialog_kit(theme, compact);
     if let FormPicker::File {
-        extensions,
+        accept,
         multiple: true,
     } = &active.picker
     {
-        multiple_files(active, extensions, theme, &kit, overlays);
+        multiple_files(active, accept, theme, &kit, overlays);
         return;
     }
     let (title, placeholder) = match &active.picker {
@@ -343,14 +343,14 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>, redu
 
 fn multiple_files(
     active: &ActivePicker,
-    extensions: &[String],
+    accept: &[String],
     theme: &Theme,
     kit: &Kit,
     overlays: &mut Vec<El>,
 ) {
     let tab = active.tab;
     let request_id = active.request_id;
-    let extensions = extensions.to_vec();
+    let accept = accept.to_vec();
     let mut files = col().w_full().gap(space::S1);
     for (index, file) in active.files.iter().enumerate() {
         let name = file
@@ -390,7 +390,7 @@ fn multiple_files(
         .child(
             Button::new("Add file…")
                 .on_press_tx(move |_: &mut AppState, tx| {
-                    choose_file(tx, tab, request_id, extensions.clone(), true);
+                    choose_file(tx, tab, request_id, accept.clone(), true);
                 })
                 .build(kit)
                 .autofocus(),

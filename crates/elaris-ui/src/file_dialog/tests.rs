@@ -331,7 +331,7 @@ fn options_new_and_filter_patterns_handle_mime_and_extensions() {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        use super::filter::{FilterPattern, extension_only_filter, parse_filter_pattern};
+        use super::filter::{FilterPattern, panel_types, parse_filter_pattern};
 
         assert_eq!(parse_filter_pattern("image/*"), Some(FilterPattern::Mime("image/*".into())));
         assert_eq!(parse_filter_pattern("IMAGE/PNG"), Some(FilterPattern::Mime("image/png".into())));
@@ -350,12 +350,17 @@ fn options_new_and_filter_patterns_handle_mime_and_extensions() {
         assert_eq!(parse_filter_pattern("text/plain; charset=utf-8"), None);
         assert_eq!(parse_filter_pattern("png\0txt"), None);
 
-        // macOS extension-only filtering strips MIME entries and preserves plain extensions.
-        assert!(extension_only_filter(&["image/*".into()]).is_empty());
-        assert_eq!(
-            extension_only_filter(&["image/*".into(), "png".into(), ".jpg".into(), "*.webp".into()]),
-            vec!["png".to_owned(), "jpg".to_owned(), "webp".to_owned()]
-        );
-        assert_eq!(extension_only_filter(&["*".into()]), vec!["*".to_owned()]);
+        // macOS takes one list for every filter, and none at all when an entry can't be listed.
+        let types = |filters: &[&[&str]]| {
+            let filters: Vec<_> = filters
+                .iter()
+                .map(|entries| (String::new(), entries.iter().map(|e| (*e).to_owned()).collect()))
+                .collect();
+            panel_types(&filters, |mime| (mime == "image/*").then(|| "public.image".to_owned()))
+        };
+        assert_eq!(types(&[&["image/*", ".pdf", ""], &["*.webp"]]), ["public.image", "pdf", "webp"]);
+        assert!(types(&[&["pdf", "application/x-made-up"]]).is_empty());
+        assert!(types(&[&["pdf"], &["*"]]).is_empty());
+        assert!(types(&[]).is_empty());
     }
 }

@@ -263,7 +263,7 @@ static bool page_form_pickers(ElarisLadybird* bridge, ElarisLadybirdView* view, 
 <option>First</option><optgroup label="Group"><option disabled>Disabled</option><option>Second</option></optgroup>
 </select>
 <button onclick="m.showPicker()">Upload multiple</button>
-<input hidden id=f type=file accept=".html" onchange="this.files[0].text().then(value=>document.title=value.includes('Ladybird bridge integration test')?this.files[0].name:'bad content')" oncancel="document.title='upload canceled:'+(this.files[0]?.name||'empty')">
+<input hidden id=f type=file accept=".html,image/*,application/pdf" onchange="this.files[0].text().then(value=>document.title=value.includes('Ladybird bridge integration test')?this.files[0].name:'bad content')" oncancel="document.title='upload canceled:'+(this.files[0]?.name||'empty')">
 <input hidden id=m type=file multiple onchange="document.title=String(this.files.length)">
 <input hidden id=c type=color value="%23123456" onchange="document.title=this.value">
 <input hidden id=d type=date value="2026-01-02" min="2026-01-01" max="2026-12-31" onchange="document.title=this.value">)HTML";
@@ -305,8 +305,8 @@ static bool page_form_pickers(ElarisLadybird* bridge, ElarisLadybirdView* view, 
     auto multiple_paths = upload.string();
     multiple_paths.push_back('\0');
     multiple_paths += (upload.parent_path() / "download_smoke.cpp").string();
-    if (!(open(18, "file", "html") && reply({}, "upload canceled:empty") && open(18, "file", "html") &&
-          reply(upload.string(), upload.filename().string()) && open(18, "file", "html") &&
+    if (!(open(18, "file", R"("accept":["html","image/*","application/pdf"])") && reply({}, "upload canceled:empty") &&
+          open(18, "file", "html") && reply(upload.string(), upload.filename().string()) && open(18, "file", "html") &&
           reply({}, "upload canceled:" + upload.filename().string()) && open(54, "color", "#123456") &&
           reply({}, "upload canceled:" + upload.filename().string()) && open(54, "color", "#123456") &&
           reply("#abcdef", "#abcdef") && open(90, "date", "2026-12-31") && reply({}, "#abcdef") &&
