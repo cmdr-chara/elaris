@@ -3,7 +3,7 @@
 //! Events from the engine, their destination and bounded retention while a
 //! window is absent. Ownership decisions stay with the receiving engine handle.
 
-use super::{FindResult, Thumbnail};
+use super::{ExtensionTarget, FindResult, Thumbnail};
 use crate::tab::TabId;
 use elaris::engine_api::Favicon;
 use elaris_core::downloads::{DownloadId, Update as DownloadUpdate};
@@ -70,11 +70,11 @@ pub(crate) enum Update {
     ExtensionIcon(Option<elaris::ladybird::ExtensionButton>),
     ExtensionBindings(elaris::ladybird::ExtensionBindings),
     WindowRequest(u64, Box<elaris::ladybird::WindowRequest>),
-    /// The installed extensions, for the extensions page in this tab.
+    /// The installed extensions after a management action or a site removal.
     Extensions(
         TabId,
         u64,
-        u64,
+        ExtensionTarget,
         Result<elaris::ladybird::ExtensionList, String>,
     ),
     /// The engine could not start or stopped; no tab will hear from it again.
@@ -219,9 +219,7 @@ impl Update {
         matches!(self, Self::Download(..))
     }
 
-    /// The context an update is about when it is not about a tab: a transfer's session, the
-    /// window that asked for a ruleset, or the view that saved a permission. Only the windows of
-    /// that context may receive it.
+    /// Only windows of this context may receive a session-wide update.
     pub(super) fn origin(&self) -> Option<elaris_core::context::ContextKey> {
         match self {
             Self::Download(_, _, origin)
@@ -230,6 +228,9 @@ impl Update {
             | Self::DownloadDirectoryFailed(_, origin)
             | Self::ContentBlockerRulesRejected(_, origin)
             | Self::PermissionSaved(_, _, _, origin) => Some(*origin),
+            Self::Extensions(_, _, ExtensionTarget::Removal(_), _) => {
+                Some(elaris_core::context::ContextKey::DEFAULT)
+            }
             _ => None,
         }
     }
@@ -265,7 +266,7 @@ pub(crate) fn update_tab(update: &Update) -> Option<TabId> {
         | Update::FormPicker(id, _)
         | Update::Processes(id, _)
         | Update::EndProcessFailed(id, _)
-        | Update::Extensions(id, ..) => Some(*id),
+        | Update::Extensions(id, _, ExtensionTarget::Visit(_), _) => Some(*id),
         _ => None,
     }
 }

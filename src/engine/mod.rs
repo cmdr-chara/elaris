@@ -32,7 +32,7 @@ mod updates;
 pub(crate) mod wayland;
 
 pub(crate) use commands::{
-    Command, DownloadAction, PRIVATE_PERMISSION_KINDS, PrivateForceDarkChange,
+    Command, DownloadAction, ExtensionTarget, PRIVATE_PERMISSION_KINDS, PrivateForceDarkChange,
     PrivatePermissionChange, SessionCommand, SessionScope, ViewCommand,
 };
 use updates::hold;

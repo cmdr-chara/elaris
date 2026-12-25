@@ -575,7 +575,14 @@ fn extension_commands_need_the_application_in_the_default_profiles_ordinary_wind
     open(&second, b, false);
     open(&private, p, true);
     let _ = queued(&fake);
-    let list = |tab| Command::Extensions(tab, 0, 1, elaris::ladybird::ExtensionManagement::List);
+    let list = |tab| {
+        Command::Extensions(
+            tab,
+            0,
+            ExtensionTarget::Visit(1),
+            elaris::ladybird::ExtensionManagement::List,
+        )
+    };
     for (handle, tab) in [(&first, a), (&second, b), (&private, p)] {
         handle.send(list(tab));
     }
@@ -590,6 +597,27 @@ fn extension_commands_need_the_application_in_the_default_profiles_ordinary_wind
     assert!(queued(&fake).is_empty());
     first.application().send(list(a));
     assert_eq!(queued(&fake).len(), 1);
+}
+
+#[test]
+fn a_removal_reply_outlives_the_tab_only_in_the_default_ordinary_session() {
+    let (_dir, first, second, fake) = two_profiles();
+    let tab = TabId::next();
+    tab.release();
+    fake.updates
+        .send(Update::Extensions(
+            tab,
+            0,
+            ExtensionTarget::Removal("example".into()),
+            Ok(elaris::ladybird::ExtensionList {
+                extensions: vec![],
+                prompt: None,
+            }),
+        ))
+        .unwrap();
+    assert!(second.updates_for(Vec::new, false).is_empty());
+    assert!(first.in_mode(true).updates_for(Vec::new, true).is_empty());
+    assert_eq!(first.updates_for(Vec::new, false).len(), 1);
 }
 
 #[test]

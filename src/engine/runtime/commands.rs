@@ -188,10 +188,10 @@ impl Runtime {
                 });
                 Some(Update::Processes(tab, processes))
             }
-            Command::Extensions(tab, generation, visit, action) => Some(Update::Extensions(
+            Command::Extensions(tab, generation, target, action) => Some(Update::Extensions(
                 tab,
                 generation,
-                visit,
+                target,
                 self.ladybird.manage_extensions(action),
             )),
             Command::EndProcess(tab, id, pid) => self

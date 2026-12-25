@@ -18,6 +18,7 @@ use elaris_ui::Tx;
 
 use super::AppState;
 use crate::browser::Polled;
+use crate::engine::ExtensionTarget;
 use crate::tab::TabId;
 
 #[derive(Default)]
@@ -125,8 +126,17 @@ impl AppState {
                 self.request_extensions(tab, ExtensionManagement::List);
             }
         }
-        for (tab, visit, result) in std::mem::take(&mut polled.extensions) {
+        for (tab, target, result) in std::mem::take(&mut polled.extensions) {
             changed = true;
+            let visit = match target {
+                ExtensionTarget::Visit(visit) => visit,
+                ExtensionTarget::Removal(id) => {
+                    if let Ok(list) = result {
+                        self.confirm_extension_removal(&id, &list.extensions);
+                    }
+                    continue;
+                }
+            };
             let Some(review) = self
                 .browser
                 .tab_mut(tab)
@@ -140,7 +150,7 @@ impl AppState {
                 {
                     self.browser.manage_extensions(
                         tab,
-                        visit,
+                        ExtensionTarget::Visit(visit),
                         ExtensionManagement::Answer(prompt.token, false),
                     );
                 }
@@ -157,6 +167,7 @@ impl AppState {
                     if let Some(prompt) = list.prompt {
                         review.prompts.push_back(prompt.into_prompt());
                     }
+                    self.sync_pinned_extensions();
                 }
                 Err(error)
                     if self.extensions_page.list.is_some() || !review.packages.is_empty() =>
@@ -165,10 +176,22 @@ impl AppState {
                 }
                 Err(error) => self.extensions_page.load_error = Some(error),
             }
-            self.sync_pinned_extensions();
             self.advance_extension_review(tab);
         }
         self.poll_catalog() || changed || icons_changed
+    }
+
+    /// Only reconcile the requested extension: another window may have pinned a new install
+    /// since the engine took this snapshot.
+    fn confirm_extension_removal(&mut self, id: &str, installed: &[InstalledExtension]) {
+        if installed.iter().any(|e| e.id == id && !e.removal_pending) {
+            return;
+        }
+        self.set_toolbar_pin(id, "", false);
+        self.extensions_page.expanded.remove(id);
+        if let Some(cached) = &mut self.extensions_page.list {
+            cached.retain(|e| e.id != id);
+        }
     }
 
     /// Asks the engine to do `action` for the page, which it answers with the list after.
@@ -191,7 +214,10 @@ impl AppState {
         let review = page.extension_review.get_or_insert_default();
         let visit = review.visit;
         review.pending += 1;
-        if !self.browser.manage_extensions(tab, visit, action) {
+        if !self
+            .browser
+            .manage_extensions(tab, ExtensionTarget::Visit(visit), action)
+        {
             self.extensions_page.load_error = Some("This build has no web engine.".into());
             if let Some(page) = self.browser.tab_mut(tab) {
                 page.extension_review = None;

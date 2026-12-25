@@ -65,8 +65,11 @@ pub(crate) struct Polled {
     pub(crate) processes: Option<(TabId, Result<Vec<elaris_core::processes::Process>, String>)>,
     /// Why a process the Task Manager in this tab asked to end could not be ended.
     pub(crate) processes_error: Option<(TabId, String)>,
-    /// The installed extensions, for the extensions page in this tab.
-    pub(crate) extensions: Vec<(TabId, u64, Result<elaris::ladybird::ExtensionList, String>)>,
+    pub(crate) extensions: Vec<(
+        TabId,
+        crate::engine::ExtensionTarget,
+        Result<elaris::ladybird::ExtensionList, String>,
+    )>,
     /// Pages whose process crashed or ran out of memory in this poll.
     pub(crate) crashed: Vec<(TabId, elaris::engine_api::Crash)>,
     /// The engine failed and was started again, so this window's tabs open again.

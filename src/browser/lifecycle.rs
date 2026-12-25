@@ -258,7 +258,7 @@ impl Browser {
         {
             self.manage_extensions(
                 tab.id(),
-                review.visit,
+                crate::engine::ExtensionTarget::Visit(review.visit),
                 elaris::ladybird::ExtensionManagement::Answer(prompt.token, false),
             );
         }

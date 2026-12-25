@@ -344,7 +344,8 @@ impl AppState {
                 }
             }
             SiteControlEvent::OpenExtension(serial) | SiteControlEvent::RemoveExtension(serial) => {
-                use elaris::ladybird::ExtensionCommand;
+                use crate::engine::{ExtensionTarget, ViewCommand};
+                use elaris::ladybird::{ExtensionCommand, ExtensionManagement};
                 if !site.matches_active_site(self) || site.extensions.is_none() {
                     return;
                 }
@@ -355,18 +356,27 @@ impl AppState {
                 else {
                     return;
                 };
-                let command = if matches!(event, SiteControlEvent::RemoveExtension(_)) {
-                    ExtensionCommand::Remove(serial)
+                let id = tab.id();
+                if matches!(event, SiteControlEvent::RemoveExtension(_)) {
+                    if !self.extensions_manageable() {
+                        return;
+                    }
+                    self.browser
+                        .send(id, ViewCommand::Extension(ExtensionCommand::Remove(serial)));
+                    // The view reports only running extensions. Pins also belong to disabled ones.
+                    self.browser.manage_extensions(
+                        id,
+                        ExtensionTarget::Removal(button.id.clone()),
+                        ExtensionManagement::List,
+                    );
                 } else if button.enabled {
-                    ExtensionCommand::Click(serial)
+                    self.browser
+                        .send(id, ViewCommand::Extension(ExtensionCommand::Click(serial)));
                 } else {
                     return;
-                };
-                let id = tab.id();
+                }
                 self.extensions_page.pin_launch = None;
                 self.site_permissions_open = false;
-                self.browser
-                    .send(id, crate::engine::ViewCommand::Extension(command));
             }
             SiteControlEvent::Close => self.site_permissions_open = false,
             SiteControlEvent::Permission(kind, permission) if current => {

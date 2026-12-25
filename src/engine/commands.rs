@@ -13,6 +13,14 @@ use elaris_core::permissions::{PermissionKind, PermissionState};
 use elaris_core::settings::SiteForceDark;
 use std::sync::Arc;
 
+/// Page replies belong to one visit. A removal changes the default profile's pins even if
+/// the site that requested it has since closed.
+#[derive(Debug, PartialEq)]
+pub(crate) enum ExtensionTarget {
+    Visit(u64),
+    Removal(String),
+}
+
 /// What the browser asks of the engine.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Command {
@@ -114,9 +122,13 @@ pub(crate) enum Command {
     /// Ends the engine process with this Ladybird child ID and operating-system process ID, for
     /// the Task Manager in this tab. One whose pair no longer names a live process is left alone.
     EndProcess(TabId, u64, i64),
-    /// Does this to the installed extensions for the extensions page in this tab, which the
-    /// engine answers with the list as it then is.
-    Extensions(TabId, u64, u64, elaris::ladybird::ExtensionManagement),
+    /// The requesting tab, engine generation, reply destination and action.
+    Extensions(
+        TabId,
+        u64,
+        ExtensionTarget,
+        elaris::ladybird::ExtensionManagement,
+    ),
     /// Closes every view and stops the engine.
     Shutdown,
 }

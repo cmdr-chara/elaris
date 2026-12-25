@@ -713,6 +713,88 @@ fn extension_menu_pins_and_unpins_the_selected_address_button() {
 }
 
 #[test]
+fn removing_an_extension_from_site_controls_clears_only_its_pin() {
+    check_site_removal(false);
+}
+
+#[test]
+fn closing_the_site_tab_before_the_removal_reply_still_clears_the_pin() {
+    check_site_removal(true);
+}
+
+fn check_site_removal(close_tab: bool) {
+    use crate::engine::{Command, Engine, Update, ViewCommand};
+    use crate::site_controls::SiteControlEvent;
+    use elaris::ladybird::{ExtensionCommand, ExtensionList, ExtensionManagement};
+
+    let root = tempfile::tempdir().unwrap();
+    let paths = storage::Paths::for_profile_root(root.path());
+    let store = std::sync::Arc::new(Storage::open(paths.clone()).unwrap());
+    let mut state = extension_site(1);
+    state.storage = Some(store.clone());
+    let (engine, fake) = Engine::fake();
+    state.browser.connect(engine);
+    commit_navigation(&mut state);
+    state.set_tab_layout(elaris_core::settings::TabLayout::Horizontal);
+    state.set_toolbar_pin("example-1", "Example 1", true);
+    state.set_toolbar_pin("other", "Other", true);
+    let mut window = Runtime::new(state, crate::ui::view, (1080.0, 720.0), Env::default());
+    window.poll = Some(crate::app::poll);
+    settle(&mut window);
+    let pin = "toolbar-pinned-extension-example-1";
+    assert!(window.find(pin).is_some());
+
+    window.update(|state, tx| {
+        let site = SiteControlPresentation::from_state(state);
+        state.apply_site_control(SiteControlEvent::RemoveExtension(1), &site, tx);
+    });
+    assert!(window.state.is_extension_pinned("example-1"));
+    let mut commands = fake.commands.try_iter();
+    let tab = commands
+        .find_map(|command| match command {
+            Command::View(tab, ViewCommand::Extension(ExtensionCommand::Remove(1))) => Some(tab),
+            _ => None,
+        })
+        .expect("remove the selected extension");
+    fake.updates
+        .send(Update::Tab(tab, TabUpdate::Extension(None)))
+        .unwrap();
+    for command in commands {
+        if let Command::Extensions(id, generation, target, ExtensionManagement::List) = command {
+            let list = ExtensionList {
+                extensions: vec![installed("Other", false)],
+                prompt: None,
+            };
+            fake.updates
+                .send(Update::Extensions(id, generation, target, Ok(list)))
+                .unwrap();
+        }
+    }
+    // A second window can pin a new install after the engine took this snapshot.
+    let mut second = AppState::new_in(&window.state.shared, Some(ORIGIN));
+    second.set_toolbar_pin("new", "New", true);
+    if close_tab {
+        window
+            .state
+            .browser
+            .open_tab("https://example.org")
+            .unwrap();
+        window.state.browser.close_tab(tab);
+    }
+    window.frame(0.016);
+    assert!(window.find(pin).is_none());
+    assert!(window.find("toolbar-pinned-extension-other").is_some());
+    assert!(window.find("toolbar-pinned-extension-new").is_some());
+    settle(&mut window);
+    assert!(window.presented(pin).is_none());
+    store.flush_on_close().unwrap();
+    let saved = elaris_core::config::load_or_create(&paths.config_file).unwrap();
+    assert!(!saved.settings.pinned_extensions.is_pinned("example-1"));
+    assert!(saved.settings.pinned_extensions.is_pinned("other"));
+    assert!(saved.settings.pinned_extensions.is_pinned("new"));
+}
+
+#[test]
 fn address_pin_precedes_copy_link_and_follows_the_other_controls() {
     use elaris_core::settings::AddressBarPosition;
     for position in [
