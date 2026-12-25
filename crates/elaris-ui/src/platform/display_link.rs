@@ -195,6 +195,8 @@ impl DisplayLink {
     /// True only while actively driving redraws (`LinkState::Active`); false while `Coasting` or `Stopped`.
     pub(crate) fn paced(&self) -> bool { self.core.paced() }
 
+    pub(crate) fn display_id(&self) -> Option<u32> { self.display }
+
     pub(crate) fn refresh_hz(&self) -> Option<f64> {
         reported_refresh_hz(
             self.callback.period_ns.load(Ordering::Relaxed),

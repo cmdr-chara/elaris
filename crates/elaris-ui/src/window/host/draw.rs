@@ -291,6 +291,18 @@ pub(super) fn prepare_window_acquire(
     }
 }
 
+fn report_display(reports: &mut crate::frame::encoded::FrameReports, l: &Win) {
+    if !reports.wanted() { return; }
+    #[cfg(target_os = "macos")]
+    let id = l.native.pacing.as_ref().and_then(|pacing| pacing.display_id()).or_else(|| {
+        use winit::platform::macos::MonitorHandleExtMacOS;
+        l.window.current_monitor().map(|monitor| monitor.native_id())
+    });
+    #[cfg(not(target_os = "macos"))]
+    let id = None;
+    reports.set_display(id, display_hz(l));
+}
+
 /// The window's display refresh: its display link's on macOS, else the monitor's.
 pub(in crate::window) fn display_hz(l: &Win) -> Option<f64> {
     #[cfg(target_os = "macos")]

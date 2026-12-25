@@ -57,6 +57,18 @@ fn a_drawn_frame_splits_its_work_into_update_and_encode() {
 }
 
 #[test]
+fn reports_follow_display_changes_even_at_the_same_refresh_rate() {
+    let (log, hook) = logging();
+    let mut reports = FrameReports::new(Some(hook), Some("main"));
+    for id in [1, 2, 0] {
+        reports.set_display(Some(id), Some(60.0));
+        reports.unchanged(None);
+    }
+    let displays: Vec<_> = log.borrow().iter().map(|f| (f.display_id(), f.refresh_hz())).collect();
+    assert_eq!(displays, [(Some(1), Some(60.0)), (Some(2), Some(60.0)), (None, Some(60.0))]);
+}
+
+#[test]
 fn reports_carry_the_display_refresh_the_host_last_set() {
     let (log, hook) = logging();
     let mut reports = FrameReports::new(Some(hook), Some("main"));

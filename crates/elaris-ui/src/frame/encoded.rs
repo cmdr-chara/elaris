@@ -21,6 +21,7 @@ pub struct FrameEncoded {
     seq: u64,
     presents_at: Option<Instant>,
     started: Option<Instant>,
+    display_id: Option<u32>,
     refresh_hz: Option<f64>,
     update_ms: Option<f64>,
     encode_ms: Option<f64>,
@@ -66,6 +67,9 @@ impl FrameEncoded {
     /// starts are the gaps between frames on screen. `None` otherwise.
     pub fn started(&self) -> Option<Instant> { self.started }
 
+    /// The macOS display link's CGDirectDisplayID, or `None` without a known display.
+    pub fn display_id(&self) -> Option<u32> { self.display_id }
+
     /// The refresh rate of the display the window was on, in Hz: the display link's on macOS
     /// (120 on a ProMotion panel), else what the monitor reports. `None` when neither knows.
     pub fn refresh_hz(&self) -> Option<f64> { self.refresh_hz }
@@ -105,6 +109,7 @@ struct Reporter {
     hook: Option<OnFrameEncoded>,
     window: Option<Rc<str>>,
     seq: u64,
+    display_id: Option<u32>,
     refresh_hz: Option<f64>,
 }
 
@@ -118,7 +123,7 @@ impl FrameReports {
     /// `on_frame_encoded` hook is registered.
     pub(crate) fn with_presented_seq(hook: Option<OnFrameEncoded>, track_seq: bool, window: Option<&str>) -> Self {
         let active = hook.is_some() || track_seq;
-        Self(active.then(|| Reporter { hook, window: window.map(Rc::from), seq: 0, refresh_hz: None }))
+        Self(active.then(|| Reporter { hook, window: window.map(Rc::from), seq: 0, display_id: None, refresh_hz: None }))
     }
 
     /// The time to report a `Drawn` frame at, taken only when there's an `on_frame_encoded` hook.
@@ -136,7 +141,14 @@ impl FrameReports {
 
     /// The display refresh the next reports carry, until it changes.
     pub(crate) fn set_refresh(&mut self, hz: Option<f64>) {
-        if let Some(r) = &mut self.0 { r.refresh_hz = hz.filter(|hz| hz.is_finite() && *hz > 0.0); }
+        self.set_display(None, hz);
+    }
+
+    pub(crate) fn set_display(&mut self, id: Option<u32>, hz: Option<f64>) {
+        if let Some(r) = &mut self.0 {
+            r.display_id = id.filter(|id| *id != 0);
+            r.refresh_hz = hz.filter(|hz| hz.is_finite() && *hz > 0.0);
+        }
     }
 
     /// A frame encoded at `at` (from `stamp`), which started at `started` and spent `update_ms`
@@ -210,6 +222,7 @@ impl FrameReports {
             seq: r.seq,
             presents_at,
             started,
+            display_id: r.display_id,
             refresh_hz: r.refresh_hz,
             update_ms,
             encode_ms,

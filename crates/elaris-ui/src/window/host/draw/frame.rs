@@ -215,7 +215,7 @@ impl FrameHost for WindowFrame<'_> {
             { self.host.app.rt_mut().paint.set_native_materials(l.native.materials.native()); }
             #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
             { self.host.app.rt_mut().paint.set_windows_acrylic_materials(l.native.materials.native()); }
-            if self.host.frame_reports.wanted() { self.host.frame_reports.set_refresh(display_hz(l)); }
+            report_display(&mut self.host.frame_reports, l);
             Gate::QuietTimer
         } else {
             #[cfg(target_os = "macos")]
@@ -242,7 +242,7 @@ impl FrameHost for WindowFrame<'_> {
         { self.host.app.rt_mut().paint.set_native_materials(l.native.materials.native()); }
         #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
         { self.host.app.rt_mut().paint.set_windows_acrylic_materials(l.native.materials.native()); }
-        if self.host.frame_reports.wanted() { self.host.frame_reports.set_refresh(display_hz(l)); }
+        report_display(&mut self.host.frame_reports, l);
     }
 
     fn needs_reblend(&self) -> bool {

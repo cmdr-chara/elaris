@@ -234,13 +234,18 @@ fn configure_app(app: App<app::AppState>, onboarding: bool) -> App<app::AppState
     ))]
     let app = {
         let app_handle = app.handle();
-        let mut last_hz = None;
+        let mut last_display = None;
         app.on_frame_encoded(move |frame| {
-            if let Some(hz) = frame.refresh_hz()
-                && last_hz != Some(hz)
-            {
-                last_hz = Some(hz);
-                app_handle.update(move |state, _| state.browser.set_display(hz.into()));
+            let Some(refresh_rate) = frame.refresh_hz() else {
+                return;
+            };
+            let display = elaris::engine_api::DisplayMetadata {
+                id: frame.display_id(),
+                refresh_rate,
+            };
+            if last_display != Some(display) {
+                last_display = Some(display);
+                app_handle.update(move |state, _| state.browser.set_display(display));
             }
         })
     };
