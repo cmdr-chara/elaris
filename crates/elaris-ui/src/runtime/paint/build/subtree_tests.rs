@@ -420,6 +420,24 @@ fn gpu_renderer_capture_subtree_isolates_keyed_element() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn native_glass_behind_a_modal_returns_to_the_dimmed_layer() {
+    let mut rt = Runtime::new(false, |open: &bool, cx: &mut Cx<bool>| {
+        let pill = cx.native_glass("pill", 12, el().size(44.0, 24.0).interactive_glass());
+        el().w_full().h_full().child(pill).children(open.then(|| {
+            el().modal(false, |open: &mut bool| *open = false)
+                .child(cx.native_glass("dialog-glass", 12, el().size(60.0, 30.0)))
+        }))
+    }, (160.0, 80.0), Env::default());
+    for open in [false, true, false] {
+        rt.update(|state, _| *state = open);
+        rt.frame(0.016);
+        assert_eq!(rt.core().native_glass_node("pill").is_some(), !open);
+        assert_eq!(rt.core().native_glass_node("dialog-glass").is_some(), open);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn native_glass_readiness_controls_each_subtree_independently() {
     fn view(second: &bool, cx: &mut Cx<bool>) -> El {
         let first = cx.native_glass_overlay("first", 12, crate::ColorScheme::Light, el().size(20.0, 20.0)
