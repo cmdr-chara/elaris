@@ -3,7 +3,7 @@
 
 [package]
 name = "elaris-ui-theme-opencode"
-version = "0.0.1"
+version.workspace = true
 edition.workspace = true
 license = "MIT"
 publish = false

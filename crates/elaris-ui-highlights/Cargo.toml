@@ -1,6 +1,6 @@
 [package]
 name = "elaris-ui-highlights"
-version = "0.0.1"
+version.workspace = true
 edition.workspace = true
 # Crate code is MIT; vendored highlights.wasm (@pierre/highlights) is Apache-2.0.
 license = "MIT AND Apache-2.0"

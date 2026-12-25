@@ -1,6 +1,6 @@
 [package]
 name = "elaris-ui-motion"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license = "MIT"
 description = "Elaris UI's animation runtime: analytic springs, retargetable tracks, presence, layout and matched-geometry animation, driven by a render thread."

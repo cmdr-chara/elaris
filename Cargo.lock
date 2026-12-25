@@ -1093,7 +1093,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "elaris"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "block2 0.5.1",
@@ -1131,7 +1131,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-bookmark-import"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "elaris-core",
  "elaris-session",
@@ -1147,14 +1147,14 @@ dependencies = [
 
 [[package]]
 name = "elaris-commands"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "elaris-core",
 ]
 
 [[package]]
 name = "elaris-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "adblock",
  "elaris-memory-saver",
@@ -1170,11 +1170,11 @@ dependencies = [
 
 [[package]]
 name = "elaris-memory-saver"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "elaris-migrator"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "rusqlite",
@@ -1183,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-session"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-core"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "elaris-ui-motion",
  "js-sys",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-edit"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "elaris-ui-core",
  "elaris-ui-text",
@@ -1301,7 +1301,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-glass"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-gpu"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "bytemuck",
@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-highlights"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "unicode-ident",
  "wasmparser 0.245.1",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-image"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "avif-parse",
  "blake3",
@@ -1368,7 +1368,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-kit"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "elaris-ui",
  "elaris-ui-highlights",
@@ -1392,7 +1392,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-media"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "ash",
  "blake3",
@@ -1426,21 +1426,21 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-mermaid"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "elaris-ui",
 ]
 
 [[package]]
 name = "elaris-ui-motion"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "elaris-ui-spell"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "elaris-ui-core",
  "js-sys",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-staging"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "wgpu",
  "windows",
@@ -1466,7 +1466,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-taffy"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "stacker",
  "taffy",
@@ -1474,7 +1474,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-text"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "elaris-ui-core",
@@ -1503,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-ui-theme-opencode"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "elaris-ui",
  "elaris-ui-kit",
@@ -1512,7 +1512,7 @@ dependencies = [
 
 [[package]]
 name = "elaris-updater"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -3712,7 +3712,7 @@ dependencies = [
 
 [[package]]
 name = "procwatch"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "serde_json",
