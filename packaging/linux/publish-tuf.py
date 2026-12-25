@@ -315,8 +315,14 @@ def publish(site, repository, root_path, arch, channel, verify_release):
         verify_live_root_transition(repository / "metadata", old_root, root)
         if timestamp.version <= old_timestamp.version:
             raise ValueError("Refusing to overwrite newer or equal live metadata")
+        targets_version = snapshot_targets_version(repository, timestamp)
+        # A refresh without the targets key keeps the published targets role byte for byte.
+        unchanged_targets = targets_version == old_targets.version and (
+            (repository / "metadata" / f"{targets_version}.targets.json").read_bytes()
+            == (metadata / f"{targets_version}.targets.json").read_bytes()
+        )
         if (timestamp.snapshot_meta.version <= old_snapshot.version
-                or snapshot_targets_version(repository, timestamp) <= old_targets.version):
+                or (targets_version <= old_targets.version and not unchanged_targets)):
             raise ValueError("Refusing to overwrite newer or equal snapshot and targets metadata")
         prior_versions = {
             name: (target.length, target.hashes["sha256"])

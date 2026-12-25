@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from elaris_cli.release_channel import release_channel as classify_release
 
 ROLES = ("targets", "snapshot", "timestamp")
+TARGETS_LIFETIME = timedelta(days=180)
+TARGETS_RENEWAL_NOTICE = timedelta(days=30)
 NAME = re.compile(
     r"Elaris-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
     r"(?:-(?:alpha|beta)\.[1-9]\d*)?)-linux-(x86_64|aarch64)\.AppImage"
@@ -62,8 +64,13 @@ def stage(args):
     now = datetime.now(timezone.utc)
     if root.signed.is_expired(now):
         raise ValueError("Trusted root has expired")
+    renew_targets = args.targets is not None
+    if not renew_targets and (args.artifact or not args.previous):
+        raise ValueError("Signing a release or a new repository requires the targets key")
     keys = {}
     for role in ROLES:
+        if role == "targets" and not renew_targets:
+            continue
         public_ids = root.signed.roles[role].keyids
         if len(public_ids) != 1 or root.signed.roles[role].threshold != 1:
             raise ValueError(f"The staging tool requires one signing key for {role}")
@@ -81,6 +88,7 @@ def stage(args):
         versions = dict.fromkeys(ROLES, 0)
         targets = {}
         prior_root = None
+        prior_targets = None
         if args.previous:
             metadata = args.previous / "metadata"
             root_files = []
@@ -124,6 +132,8 @@ def stage(args):
                         reference.verify_length_and_hashes(stream)
                 prior = Metadata.from_file(str(path))
                 previous_root.verify_delegate(role, prior)
+                if role == "targets":
+                    prior_targets = path.read_bytes()
                 if reference and reference.version != prior.signed.version:
                     raise ValueError(f"Previous {role} version does not match its signed reference")
                 validate_generation(
@@ -199,12 +209,27 @@ def stage(args):
                     with path.open("rb") as stream:
                         entry.verify_length_and_hashes(stream)
             shutil.copyfile(args.root, metadata / f"{root.signed.version}.root.json")
-            target_role = signed("targets", Targets(
-                version=generation, expires=now + timedelta(days=30), targets=targets,
-            ))
+            if renew_targets:
+                targets_version = generation
+                target_role = signed("targets", Targets(
+                    version=generation, expires=now + TARGETS_LIFETIME, targets=targets,
+                ))
+            else:
+                # Without the targets key, a refresh keeps the signed targets role and re-signs the roles above it.
+                prior = prior_roles["targets"]
+                if prior.is_expired(now):
+                    raise ValueError("Previous targets metadata has expired; renew it with the targets key")
+                if prior.expires - now < TARGETS_RENEWAL_NOTICE:
+                    print(
+                        f"::warning::{args.channel}/{args.arch} targets metadata expires {prior.expires:%Y-%m-%d}; "
+                        "renew it from a reviewed publication run.",
+                        file=sys.stderr,
+                    )
+                targets_version = prior.version
+                target_role = prior_targets
             snapshot = signed("snapshot", Snapshot(
                 version=generation, expires=now + timedelta(days=7),
-                meta={"targets.json": MetaFile.from_data(generation, target_role, ["sha256"])},
+                meta={"targets.json": MetaFile.from_data(targets_version, target_role, ["sha256"])},
             ))
             timestamp = signed("timestamp", Timestamp(
                 version=generation, expires=now + timedelta(days=1),
@@ -212,6 +237,8 @@ def stage(args):
             ))
             for role, data in zip(ROLES, (target_role, snapshot, timestamp)):
                 (metadata / f"{role}.json").write_bytes(data)
+                if role == "targets" and not renew_targets:
+                    continue
                 if root.signed.consistent_snapshot and role != "timestamp":
                     (metadata / f"{generation}.{role}.json").write_bytes(data)
             output.rename(args.destination)
@@ -226,6 +253,7 @@ if __name__ == "__main__":
     parser.add_argument("--artifact", type=Path)
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--minimum-generation", type=int, default=1)
-    for name in ROLES:
+    parser.add_argument("--targets", type=Path, help="private PEM file; omit to refresh without re-signing targets")
+    for name in ROLES[1:]:
         parser.add_argument(f"--{name}", type=Path, required=True, help="private PEM file")
     stage(parser.parse_args())

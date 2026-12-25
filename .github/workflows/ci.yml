@@ -178,7 +178,7 @@ jobs:
       - name: Test authenticated AppImage acquisition
         run: |
           python3 -m venv "$RUNNER_TEMP/elaris-tuf"
-          "$RUNNER_TEMP/elaris-tuf/bin/pip" install 'tuf==6.0.0' 'securesystemslib[crypto]==1.3.1'
+          "$RUNNER_TEMP/elaris-tuf/bin/pip" install --require-hashes -r packaging/requirements-publication.txt
           # The publication tests synthesize both ELF architectures. The native
           # updater and signed repository probes below still run on each runner.
           if [[ "${{ matrix.arch }}" == x86_64 ]]; then

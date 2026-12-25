@@ -87,7 +87,8 @@ In repository settings:
 4. Create protected GitHub environments listed below. Allow publication runs only from
    `main` and version tags (`v*`) that resolve to `main` history. Require an owner review for
    `update-publication-linux-*` and `update-publication-macos`; let `update-refresh-linux-*`
-   run without reviewer approval so expiring TUF timestamps can refresh on schedule.
+   run without reviewer approval so expiring TUF timestamps can refresh on schedule. The
+   refresh environments hold only the snapshot and timestamp keys.
 
 Create the initial metadata branch from a local clone:
 
@@ -142,7 +143,7 @@ secrets used to sign target, snapshot, and timestamp metadata.
 ```sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/elaris-tuf-keys.XXXXXX")
 python3 -m venv "$work/venv"
-"$work/venv/bin/pip" install 'tuf==6.0.0' 'securesystemslib[crypto]==1.3.1' 'cryptography==51.0.1'
+"$work/venv/bin/pip" install --require-hashes -r packaging/requirements-publication.txt
 for arch in x86_64 aarch64; do
   for channel in beta stable; do
     "$work/venv/bin/python" packaging/linux/init-tuf-root.py "$work/$arch-$channel"
@@ -151,9 +152,10 @@ for arch in x86_64 aarch64; do
 done
 ```
 
-Set the public roots as repository variables and load the three online signing keys into both
-the publication and refresh environments. This loop handles all four architecture/channel
-repositories after the environments have been created:
+Set the public roots as repository variables. Load the three online signing keys into the
+publication environments and only the snapshot and timestamp keys into the refresh
+environments. This loop handles all four architecture/channel repositories after the
+environments have been created:
 
 - `ELARIS_TUF_X86_64_BETA_ROOT`
 - `ELARIS_TUF_X86_64_STABLE_ROOT`
@@ -180,8 +182,9 @@ for arch in x86_64 aarch64; do
     key_dir="$work/$arch-$channel"
     gh variable set "ELARIS_TUF_${arch_upper}_${channel_upper}_ROOT" \
       --body "$(cat "$key_dir/root.json")"
+    gh secret set "ELARIS_TUF_${channel_upper}_TARGETS_PEM" --env "update-publication-linux-$arch" \
+      < "$key_dir/targets.pem"
     for environment in "update-publication-linux-$arch" "update-refresh-linux-$arch"; do
-      gh secret set "ELARIS_TUF_${channel_upper}_TARGETS_PEM" --env "$environment" < "$key_dir/targets.pem"
       gh secret set "ELARIS_TUF_${channel_upper}_SNAPSHOT_PEM" --env "$environment" < "$key_dir/snapshot.pem"
       gh secret set "ELARIS_TUF_${channel_upper}_TIMESTAMP_PEM" --env "$environment" < "$key_dir/timestamp.pem"
     done
@@ -189,8 +192,8 @@ for arch in x86_64 aarch64; do
 done
 ```
 
-Repeat for stable and ARM64, then copy the online role secrets to the matching refresh
-environment. Set each of the four public root variables in the repository. Root rotation must
+Repeat for stable and ARM64, then copy the snapshot and timestamp secrets to the matching
+refresh environment. Set each of the four public root variables in the repository. Root rotation must
 publish sequentially versioned roots; retain every previously published root in the Pages
 tree. Rotate online role keys through a root metadata update. Keep a tested offline recovery
 copy of the root keys and document the new public root before releasing it.
@@ -220,10 +223,17 @@ For beta, metadata advances only the beta feeds. Stable updates advance both sta
 tree only after both Linux architecture jobs and the macOS validation have succeeded.
 
 The scheduled workflow refreshes Linux timestamp/snapshot metadata every eight hours without
-building Elaris or Ladybird or changing target identities. It is disabled unless the explicit
+building Elaris or Ladybird or changing target identities. It keeps the signed targets role
+byte for byte and never receives the targets key. It is disabled unless the explicit
 opt-in is set. Expiration remains bounded by TUF metadata; monitor the scheduled Actions runs
 and keep the refresh role keys available. If refresh fails, existing metadata stays deployed
 but eventually expires and clients fail closed.
+
+Targets metadata is valid for 180 days from each publication. Refresh runs warn when less
+than 30 days remain. Renew it with a manual workflow run with a blank tag, which uses the
+reviewed publication environments and the targets key. Metadata published before this change
+expires 30 days after its last refresh, so run one manual renewal before removing the targets
+keys from the refresh environments.
 
 ## Linux package repositories
 
@@ -308,7 +318,7 @@ production keys.
 ```sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/elaris-publication-test.XXXXXX")
 python3 -m venv "$work/venv"
-"$work/venv/bin/pip" install 'tuf==6.0.0' 'securesystemslib[crypto]==1.3.1' 'cryptography==51.0.1'
+"$work/venv/bin/pip" install --require-hashes -r packaging/requirements-publication.txt
 "$work/venv/bin/python" packaging/linux/test-publication.py
 ```
 

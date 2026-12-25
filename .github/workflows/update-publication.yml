@@ -77,6 +77,11 @@ jobs:
           ref: update-metadata
           path: pages
           persist-credentials: false
+      - name: Install publication tools from hashed requirements
+        run: |
+          python3 -m venv "$RUNNER_TEMP/publication-python"
+          "$RUNNER_TEMP/publication-python/bin/pip" install --disable-pip-version-check --require-hashes \
+            -r packaging/requirements-publication.txt
       - name: Prepare signed TUF repositories
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,10 +90,11 @@ jobs:
           TAG: ${{ needs.resolve.outputs.tag }}
           ROOT_BETA: ${{ matrix.arch == 'x86_64' && vars.ELARIS_TUF_X86_64_BETA_ROOT || vars.ELARIS_TUF_AARCH64_BETA_ROOT }}
           ROOT_STABLE: ${{ matrix.arch == 'x86_64' && vars.ELARIS_TUF_X86_64_STABLE_ROOT || vars.ELARIS_TUF_AARCH64_STABLE_ROOT }}
-          BETA_TARGETS: ${{ secrets.ELARIS_TUF_BETA_TARGETS_PEM }}
+          # Scheduled refreshes re-sign snapshot and timestamp only; targets is signed by reviewed publication runs.
+          BETA_TARGETS: ${{ github.event_name != 'schedule' && secrets.ELARIS_TUF_BETA_TARGETS_PEM || '' }}
           BETA_SNAPSHOT: ${{ secrets.ELARIS_TUF_BETA_SNAPSHOT_PEM }}
           BETA_TIMESTAMP: ${{ secrets.ELARIS_TUF_BETA_TIMESTAMP_PEM }}
-          STABLE_TARGETS: ${{ secrets.ELARIS_TUF_STABLE_TARGETS_PEM }}
+          STABLE_TARGETS: ${{ github.event_name != 'schedule' && secrets.ELARIS_TUF_STABLE_TARGETS_PEM || '' }}
           STABLE_SNAPSHOT: ${{ secrets.ELARIS_TUF_STABLE_SNAPSHOT_PEM }}
           STABLE_TIMESTAMP: ${{ secrets.ELARIS_TUF_STABLE_TIMESTAMP_PEM }}
         shell: bash
@@ -113,8 +119,7 @@ jobs:
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
               --pattern "$versioned_asset" --dir "$work"
           fi
-          python3 -m venv "$work/venv"
-          "$work/venv/bin/pip" install 'tuf==6.0.0' 'securesystemslib[crypto]==1.3.1'
+          python="$RUNNER_TEMP/publication-python/bin/python"
           umask 077
           prepared=false
           for channel in "${channels[@]}"; do
@@ -140,21 +145,27 @@ jobs:
             fi
             mkdir -p "$work/$channel"
             printf '%s' "$root" > "$work/$channel/root.json"
-            printf '%s' "$targets_key" > "$work/$channel/targets.pem"
             printf '%s' "$snapshot_key" > "$work/$channel/snapshot.pem"
             printf '%s' "$timestamp_key" > "$work/$channel/timestamp.pem"
-            test -s "$work/$channel/targets.pem" -a -s "$work/$channel/snapshot.pem" -a -s "$work/$channel/timestamp.pem"
+            test -s "$work/$channel/snapshot.pem" -a -s "$work/$channel/timestamp.pem"
+            if [ -n "$targets_key" ]; then
+              printf '%s' "$targets_key" > "$work/$channel/targets.pem"
+              args+=(--targets "$work/$channel/targets.pem")
+            elif [ -n "$TAG" ] || [ "$GITHUB_EVENT_NAME" != schedule ]; then
+              echo "Missing targets key for $channel/$ARCH" >&2
+              exit 1
+            fi
             unset targets_key snapshot_key timestamp_key
 
             if [ -n "$TAG" ]; then
               args+=(--artifact "$work/$versioned_asset")
             fi
-            "$work/venv/bin/python" packaging/linux/stage-tuf.py "$work/$channel/next" \
+            "$python" packaging/linux/stage-tuf.py "$work/$channel/next" \
               --minimum-generation "$(date +%s)" --arch "$ARCH" --channel "$channel" \
-              --root "$work/$channel/root.json" --targets "$work/$channel/targets.pem" \
+              --root "$work/$channel/root.json" \
               --snapshot "$work/$channel/snapshot.pem" --timestamp "$work/$channel/timestamp.pem" \
               "${args[@]}"
-            "$work/venv/bin/python" packaging/linux/publish-tuf.py "$work/$channel/next" pages \
+            "$python" packaging/linux/publish-tuf.py "$work/$channel/next" pages \
               --root "$work/$channel/root.json" --arch "$ARCH" --channel "$channel" \
               --github-repository "$GITHUB_REPOSITORY" --publish
             prepared=true
@@ -195,6 +206,11 @@ jobs:
           ref: update-metadata
           path: pages
           persist-credentials: false
+      - name: Install publication tools from hashed requirements
+        run: |
+          python3 -m venv "$RUNNER_TEMP/publication-python"
+          "$RUNNER_TEMP/publication-python/bin/pip" install --disable-pip-version-check --require-hashes \
+            -r packaging/requirements-publication.txt
       - name: Verify the notarized DMG and stage signed appcasts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -213,8 +229,6 @@ jobs:
           work="$RUNNER_TEMP/sparkle"
           mkdir -m 700 -p "$work/assets" out/updates/macos/arm64
           python3 packaging/macos/sparkle.py fetch "$work/sdk"
-          python3 -m venv "$work/python"
-          "$work/python/bin/pip" install --disable-pip-version-check 'cryptography==51.0.1'
           asset="Elaris-${version}-macos-arm64.dmg"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work/assets"
           bundle_url="https://obliqueco.github.io/elaris/updates/macos/arm64/beta/appcast.xml"
@@ -245,7 +259,7 @@ jobs:
               -o "$feed" "$work/assets"
             env -u SPARKLE_ED25519_PRIVATE_KEY "$work/sdk/bin/sign_update" \
               --ed-key-file "$key" --verify "$feed"
-            "$work/python/bin/python" packaging/macos/publish-sparkle.py \
+            "$RUNNER_TEMP/publication-python/bin/python" packaging/macos/publish-sparkle.py \
               --feed "$feed" --dmg "$work/assets/$asset" --sdk "$work/sdk" --key "$key" \
               --public-key "$public_key" --feed-url "$feed_url" \
               --bundle-public-key "$bundle_key" --bundle-feed-url "$bundle_url" \

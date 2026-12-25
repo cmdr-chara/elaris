@@ -378,7 +378,7 @@ isolated versions and an isolated profile. The loopback mode cannot be built in 
 ```sh
 work=$(mktemp -d)
 python3 -m venv "$work/venv"
-"$work/venv/bin/pip" install 'tuf==6.0.0' 'securesystemslib[crypto]==1.3.1'
+"$work/venv/bin/pip" install --require-hashes -r packaging/requirements-publication.txt
 "$work/venv/bin/python" packaging/linux/tuf-fixture.py "$work/fixture" \
   --prefix build/linux/Elaris --appimagetool /absolute/path/to/appimagetool
 ```

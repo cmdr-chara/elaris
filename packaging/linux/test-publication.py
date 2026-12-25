@@ -58,12 +58,12 @@ class PublicationTests(unittest.TestCase):
 
     def stage(
         self, destination, artifact=None, previous=None, arch="x86_64", channel="beta",
-        generation=1, root=None,
+        generation=1, root=None, targets_key=True,
     ):
         stage_tuf.stage(SimpleNamespace(
             destination=destination,
             root=root or self.root,
-            targets=self.keys / "targets.pem",
+            targets=self.keys / "targets.pem" if targets_key else None,
             snapshot=self.keys / "snapshot.pem",
             timestamp=self.keys / "timestamp.pem",
             previous=previous,
@@ -258,6 +258,42 @@ class PublicationTests(unittest.TestCase):
         signed = Metadata.from_bytes(current).signed
         self.assertGreater(signed.version, 1)
         self.assertTrue((metadata / f"{signed.snapshot_meta.version}.snapshot.json").is_file())
+
+    def test_refresh_without_targets_key_keeps_the_signed_targets_role(self):
+        first = self.stage(self.directory / "first", self.artifact("0.1.0-beta.1"))
+        self.publish(first)
+        metadata = self.site / "updates/linux/beta/x86_64/metadata"
+        targets = (first / "metadata/targets.json").read_bytes()
+
+        refresh = self.stage(self.directory / "refresh", previous=first, generation=2, targets_key=False)
+        self.publish(refresh)
+        self.assertEqual((refresh / "metadata/targets.json").read_bytes(), targets)
+        timestamp = Metadata.from_bytes((metadata / "timestamp.json").read_bytes()).signed
+        snapshot = Metadata.from_file(str(metadata / f"{timestamp.snapshot_meta.version}.snapshot.json")).signed
+        self.assertGreater(timestamp.version, 1)
+        self.assertEqual(snapshot.meta["targets.json"].version, Metadata.from_bytes(targets).signed.version)
+        publish_tuf.verify_fresh_generation(self.site / "updates/linux/beta/x86_64", Metadata.from_file(str(self.root)))
+
+        release = self.stage(
+            self.directory / "release", self.artifact("0.1.0-beta.2"), previous=refresh, generation=3,
+        )
+        self.publish(release)
+        self.assertIn(
+            "Elaris-0.1.0-beta.2-linux-x86_64.AppImage",
+            Metadata.from_file(str(release / "metadata/targets.json")).signed.targets,
+        )
+        timestamp = Metadata.from_bytes((metadata / "timestamp.json").read_bytes()).signed
+        self.assertEqual(timestamp.version, 3)
+
+    def test_release_and_bootstrap_require_the_targets_key(self):
+        with self.assertRaisesRegex(ValueError, "requires the targets key"):
+            self.stage(self.directory / "bootstrap", self.artifact("0.1.0-beta.1"), targets_key=False)
+        first = self.stage(self.directory / "first", self.artifact("0.1.0-beta.1"))
+        with self.assertRaisesRegex(ValueError, "requires the targets key"):
+            self.stage(
+                self.directory / "release", self.artifact("0.1.0-beta.2"), previous=first,
+                generation=2, targets_key=False,
+            )
 
     def test_expired_live_timestamp_refreshes_after_versioned_roles_are_installed(self):
         first = self.stage(self.directory / "expired-live", self.artifact("0.1.0-beta.1"))
