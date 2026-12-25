@@ -119,8 +119,16 @@ fn private_or_uncommitted_pages_cannot_arm_the_picker() {
 
 #[test]
 fn review_changes_scope_and_restores_only_the_selected_site_rule() {
+    check_review("! note\r\nother.example###promotion\n||track.example^\nnews.example##.banner\n");
+}
+
+#[test]
+fn picker_preserves_skipped_legacy_rules_when_blocking_and_restoring() {
+    check_review("sd\nnews.example##.banner\n");
+}
+
+fn check_review(keep: &str) {
     let (mut state, _fake, id) = page();
-    let keep = "! note\r\nother.example###promotion\n||track.example^\nnews.example##.banner\n";
     state.settings.content_blocking.custom_filters = keep.into();
     let mut ui = Runtime::new(state, crate::ui::view, (960., 640.), Env::default());
     ui.frame(0.);

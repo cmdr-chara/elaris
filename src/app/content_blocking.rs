@@ -109,10 +109,24 @@ impl AppState {
                 Some("Custom filters cannot contain a NUL character.".to_owned());
             return;
         }
-        self.custom_filter_validation.request(filters, |filters| {
-            let result = elaris_core::settings::validate_content_blocker_rules(&filters);
-            (filters, result)
-        });
+        let selection = self
+            .element_review()
+            .map(|review| (review.choices[review.index].clone(), review.restoring));
+        self.custom_filter_validation
+            .request(filters, move |filters| {
+                let result = if let Some((rule, restoring)) = selection {
+                    elaris_core::shields::prepare_rules(&filters).and_then(|prepared| {
+                        if restoring || prepared.rules.lines().any(|line| line == rule) {
+                            Ok(())
+                        } else {
+                            Err("The selected element filter could not be applied.".into())
+                        }
+                    })
+                } else {
+                    elaris_core::settings::validate_content_blocker_rules(&filters)
+                };
+                (filters, result)
+            });
     }
 
     pub(crate) fn remove_custom_content_blocker_list(&mut self, identifier: String, tx: &mut Tx) {
