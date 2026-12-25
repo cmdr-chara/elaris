@@ -22,6 +22,9 @@ const PANEL: &str = "quick-tab-switcher";
 const LIST: &str = "quick-tab-list";
 const CARD: f32 = 208.0;
 const GAP: f32 = space::S2;
+const PREVIEW_RADIUS: f32 = radius::MD;
+const CARD_RADIUS: f32 = PREVIEW_RADIUS + GAP;
+const PANEL_RADIUS: f32 = CARD_RADIUS + GAP;
 const STRIDE: f32 = CARD + GAP;
 const HEIGHT: f32 = 166.0;
 
@@ -225,7 +228,7 @@ pub(crate) fn view(
     });
 
     let native_glass = theme::panel_glass(&state.settings) && !cx.system_reduced_transparency();
-    let panel = surface::popover(col(), radius::LG, theme.overlay_panel, theme)
+    let panel = surface::popover(col(), PANEL_RADIUS, theme.overlay_panel, theme)
         .key(PANEL)
         .w(width + 2.0 * GAP)
         .padding(GAP)
@@ -248,12 +251,14 @@ pub(crate) fn view(
         .child(
             el().key(LIST)
                 .size(width, HEIGHT)
-                .clip_rounded(radius::MD)
+                .continuous_corners()
+                .clip_rounded(CARD_RADIUS)
                 .child(
                     el().key("quick-tab-selection")
                         .absolute(x(selected), 0.0)
                         .size(CARD, HEIGHT)
-                        .radius(radius::MD)
+                        .radius(CARD_RADIUS)
+                        .continuous_corners()
                         .fill(theme.accent.alpha(0.13))
                         .border(2.0, theme.accent)
                         .frame_motion(motion)
@@ -262,7 +267,7 @@ pub(crate) fn view(
                 .children(items),
         );
 
-    let panel = theme.native_glass_panel(cx, native_glass, PANEL, radius::LG, panel);
+    let panel = theme.native_glass_panel(cx, native_glass, PANEL, PANEL_RADIUS, panel);
 
     Some(
         col()
@@ -295,8 +300,9 @@ fn entry(state: &AppState, tab: &Tab, selected: bool, theme: &Theme) -> El {
         .center()
         .gap(GAP)
         .fill(theme.address_field)
-        .radius(radius::SM)
-        .clip_rounded(radius::SM);
+        .radius(PREVIEW_RADIUS)
+        .continuous_corners()
+        .clip_rounded(PREVIEW_RADIUS);
     let preview = if let Some(pixels) = state.browser.thumbnail(id) {
         preview.pixels_fit(&pixels, SurfaceFit::Fill)
     } else {
