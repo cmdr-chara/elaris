@@ -85,7 +85,7 @@ fn protection_switch<S: 'static>(
         NativeSwitch::new(on)
             .enabled(enabled)
             .accessibility_label(label)
-            .control_size(NativeControlSize::Regular)
+            .control_size(NativeControlSize::Small)
             .accent(theme.accent)
             .fallback(fallback),
     )
@@ -113,13 +113,13 @@ pub(super) fn summary<S: 'static>(
     };
     let button = card(theme, site, "Elaris Shields", &detail)
         .key("site-shields")
-        .pr(design::INSET / 2.0)
+        .px(design::INSET)
         .hover(theme.hover)
         .press(theme.press)
         .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
         .role("button")
         .focusable(true)
-        .child(icon(&icons::CHEVRON_RIGHT, design::ROW_GLYPH).color(theme.icon));
+        .child(icon(&icons::CHEVRON_RIGHT, design::SUBTITLE.size).color(theme.text_muted));
     let details = press(
         button,
         apply,
@@ -128,11 +128,9 @@ pub(super) fn summary<S: 'static>(
     row()
         .w_full()
         .center_y()
-        .gap(GAP)
+        .gap(design::ICON_GAP)
         .pr(design::INSET)
-        .radius(design::INNER_RADIUS)
-        .fill(theme.overlay_control)
-        .child(details.pl(design::INSET))
+        .child(details)
         .child(protection_switch(cx, theme, presentation, site, apply))
 }
 
