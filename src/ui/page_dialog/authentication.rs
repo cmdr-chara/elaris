@@ -21,7 +21,7 @@ pub(super) fn view(
     let request_id = auth.request.request_id;
     let key = format!("authentication-{}-{request_id}", id.raw());
     let password_key = format!("{key}-password");
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let username = TextInput::new(&auth.username)
         .label("Username")
         .placeholder("Username")

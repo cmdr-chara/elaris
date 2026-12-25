@@ -21,7 +21,7 @@ const DIALOG_COMPACT_WIDTH: f32 = 380.0;
 /// A larger presentation of the same card with the two image destinations.
 pub(super) fn dialog(cx: &mut PageContext, card: &Card, fresh: &[&'static str]) {
     let theme = cx.theme;
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let width = if cx.compact {
         CARD_COMPACT_WIDTH
     } else {

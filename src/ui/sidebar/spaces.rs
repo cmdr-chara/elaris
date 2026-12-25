@@ -263,15 +263,6 @@ pub(crate) fn edge(state: &AppState, theme: &Theme) -> Vec<El> {
     ]
 }
 
-/// The spring spaces settle and fade on, or none under reduced motion.
-pub(crate) fn settle(state: &AppState) -> Spring {
-    if state.reduced_motion() {
-        Spring::NONE
-    } else {
-        theme::SPACE_SETTLE
-    }
-}
-
 /// The tab lists of the spaces as one strip, a page wide each, which a swipe slides along and a
 /// switch settles onto the new space: the page being left stays beside it until it is out of
 /// sight, so the two move as one surface instead of one replacing the other.
@@ -392,7 +383,7 @@ pub(super) fn heading(
         )
         .item(
             MenuItem::new("New Space…")
-                .disabled(!state.browser.spaces().can_create())
+                .disabled(!state.can_add_space())
                 .on_select_tx(|state: &mut AppState, tx| {
                     state.spaces_ui.menu_open = false;
                     state.open_space_editor(None, tx);

@@ -14,7 +14,7 @@ const DIALOG_WIDTH: f32 = 440.0;
 
 pub(super) fn dialog(dialog: ClearDataDialog, cx: &mut super::PageContext) {
     let theme = cx.theme;
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let selected = ClearRange::ALL
         .iter()
         .position(|range| *range == dialog.range);

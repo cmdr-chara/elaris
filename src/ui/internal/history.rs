@@ -642,7 +642,7 @@ fn pagination(state: &AppState, kit: &Kit) -> Option<El> {
 }
 
 fn confirmation(confirm: HistoryConfirm, archive: bool, theme: &Theme, overlays: &mut Vec<El>) {
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let (title, detail, label, key) = match confirm {
         HistoryConfirm::Clear => (
             "Clear browsing history?",

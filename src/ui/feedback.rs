@@ -44,7 +44,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     if !report.open || !feedback::available(state) {
         return;
     }
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let (content, actions) = match &report.result {
         Some(Ok(url)) => {
             let url = url.clone();

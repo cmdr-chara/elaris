@@ -238,10 +238,12 @@ pub(super) fn custom_filters(cx: &mut PageContext) -> Option<El> {
 }
 
 fn content_blocking_dialog(dialog: crate::app::ContentBlockingDialog, cx: &mut PageContext) {
+    let page_kit = std::mem::replace(&mut cx.kit, cx.theme.dialog_kit());
     match dialog {
         crate::app::ContentBlockingDialog::Subscription => subscription_dialog(cx),
         crate::app::ContentBlockingDialog::CustomRules => custom_rules_dialog(cx),
     }
+    cx.kit = page_kit;
 }
 
 fn subscription_dialog(cx: &mut PageContext) {

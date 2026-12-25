@@ -16,6 +16,7 @@ pub(crate) struct SpaceEditor {
     /// The space being edited, or `None` while creating one.
     pub(crate) target: Option<SpaceId>,
     pub(crate) name: TextEdit,
+    pub(crate) separate_profile: bool,
     pub(crate) color: Option<String>,
     pub(crate) icon: Option<String>,
     /// The provider the space searches with, by key, or `None` to follow the browser's.
@@ -83,7 +84,10 @@ impl SpaceUi {
 }
 
 impl AppState {
-    /// Whether the page that makes a space is open.
+    pub(crate) fn can_add_space(&self) -> bool {
+        self.browser.spaces().can_create() || crate::profiles::opened().is_some()
+    }
+
     pub(crate) fn making_space(&self) -> bool {
         self.spaces_ui
             .editor
@@ -246,7 +250,8 @@ impl AppState {
         }
         let existing = target.and_then(|id| self.browser.spaces().get(id).cloned());
         let creating = existing.is_none();
-        if creating && !self.browser.spaces().can_create() {
+        let separate_profile = creating && crate::profiles::opened().is_some();
+        if creating && !self.can_add_space() {
             self.toasts
                 .show(tx, format!("A window holds up to {MAX_SPACES} spaces"));
             return;
@@ -255,6 +260,7 @@ impl AppState {
         self.close_space_editor();
         self.spaces_ui.editor = Some(SpaceEditor {
             target: existing.as_ref().map(|space| space.id),
+            separate_profile,
             name: TextEdit::new(existing.as_ref().map_or("", |space| space.name.as_str())),
             color,
             engine: existing
@@ -307,6 +313,21 @@ impl AppState {
             editor.icon.clone(),
             editor.engine.clone(),
         );
+        if target.is_none() && editor.separate_profile {
+            let result = crate::profiles::opened()
+                .ok_or_else(|| "Profiles are unavailable.".to_owned())
+                .and_then(|host| Self::new_space_profile(host, &name, engine));
+            match result {
+                Ok(next) => {
+                    crate::queue_browser_window(next, None);
+                    self.close_space_editor();
+                    self.spaces_ui.menu_open = false;
+                    self.sync_profile_directory();
+                }
+                Err(error) => editor.error = Some(error),
+            }
+            return;
+        }
         match target {
             Some(id) => {
                 self.browser.rename_space(id, &name);
@@ -326,6 +347,25 @@ impl AppState {
                 }
             },
         }
+    }
+
+    pub(super) fn new_space_profile(
+        host: &crate::profiles::Profiles,
+        name: &str,
+        engine: Option<String>,
+    ) -> Result<Self, String> {
+        let profile = host.create(name).map_err(|error| error.to_string())?;
+        let services = host.services(profile).map_err(|error| {
+            if let Err(cleanup) = host.delete(profile) {
+                return format!("{error}. Could not remove the new profile: {cleanup}");
+            }
+            error.to_string()
+        })?;
+        let mut next = Self::profile_window(services, None);
+        let space = next.browser.active_space();
+        next.browser.rename_space(space, name);
+        next.browser.set_space_search_engine(space, engine);
+        Ok(next)
     }
 
     /// Asks to delete the space being edited. Its tabs move to the space beside it.

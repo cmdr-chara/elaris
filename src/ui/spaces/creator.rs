@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The page that makes a space: it covers the sidebar with the space's name, profile, and search
-//! engine.
-//! Pulling past the last space opens it, and so does "New Space" in the dock's menu.
-
-use elaris_ui::tok::{space, type_};
-use elaris_ui::{Align, El, Transition, col, el, icon, row, text};
-use elaris_ui_kit::ButtonVariant;
+use elaris_ui::tok::space;
+use elaris_ui::{Align, Cx, El, ScrollSpec, TextStyle, col, el, icon, row, text};
+use elaris_ui_kit::{Button, ButtonVariant};
 
 use super::fields;
 use crate::app::AppState;
@@ -14,213 +10,168 @@ use crate::ui::components::{controls, widgets};
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
-const KEY: &str = "space-creator";
-
-/// The page over the sidebar, while a space is being made.
-pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) -> Option<El> {
+pub(in crate::ui) fn view(state: &AppState, cx: &mut Cx<AppState>, theme: &Theme) -> Option<El> {
     let editor = state
         .spaces_ui
         .editor
         .as_ref()
         .filter(|_| state.making_space())?;
-    let reduced = state.reduced_motion();
-    let spaces = state.browser.spaces();
-    let preview = fields::preview(editor, spaces.next_id()?);
-    let ready = !editor.name.text.trim().is_empty();
-    // What a row inside a card has: the sidebar less the page's and the card's padding.
-    let room = state.sidebar.width
-        - 2.0 * (theme::SPACE_CREATOR_PADDING + theme::SPACE_CREATOR_ROW_PADDING);
-
-    let field = widgets::field_frame(theme, fields::name(theme, editor));
-    let name_row = row()
-        .w_full()
-        .center_y()
-        .child(col().grow(1.0).min_w(0.0).child(field));
-
-    let profile = state
-        .window_profile_info()
-        .map_or("Default", |profile| profile.name.as_str());
-    let profile_row = card(theme).child(
-        row()
-            .w_full()
-            .center_y()
-            .gap(space::S2)
-            .child(icon(&icons::PERSON, theme::ICON).color(theme.text_muted))
-            .child(title("Profile", theme))
-            .child(el().grow(1.0))
-            .child(chip(profile, theme))
-            .child(info(
-                "Spaces in a window share its profile's cookies and sign-ins. \
-                     Make another profile to keep sites apart.",
-                theme,
-            )),
-    );
-
-    let engine_row = card(theme)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(space::S2)
-                .child(icon(&icons::SEARCH, theme::ICON).color(theme.text_muted))
-                .child(title("Search engine", theme))
-                .child(el().grow(1.0))
-                .child(info(
-                    "Searches typed in the address bar while this space is open use this engine.",
-                    theme,
-                )),
-        )
-        .child(fields::engine_picker(state, theme, room, false, overlays));
-
-    let create = controls::editor_submit("Create Space")
-        .on_press_tx(AppState::save_space_editor)
-        .build(&theme.kit(theme.window))
-        .key("space-save")
-        .w_full()
-        .opacity(if ready { 1.0 } else { theme.disabled_opacity });
-    let cancel = controls::editor_cancel()
-        .variant(ButtonVariant::Ghost)
-        .on_press(AppState::close_space_editor)
-        .build(&theme.kit(theme.window))
-        .key("space-cancel")
-        .w_full();
-
-    let page = col()
-        .key(KEY)
-        .role("dialog")
-        .label("Create a Space")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .px(theme::SPACE_CREATOR_PADDING - space::S1)
-        .pt(theme::HEADER_HEIGHT + theme::SPACE_CREATOR_PADDING)
-        // The sidebar's bottom row stays below it, with the dock still in reach.
-        .pb(theme::ICON_BUTTON + 2.0 * theme::SIDEBAR_FOOT_PADDING + theme::SPACE_CREATOR_GAP)
-        .gap(theme::SPACE_CREATOR_GAP)
-        .on_escape(|state: &mut AppState, _| state.dismiss_space_editor())
-        .transition(if reduced {
-            Transition::opacity()
-        } else {
-            Transition::asymmetric(
-                Transition::offset(theme::SPACE_CREATOR_ARRIVAL, 0.0)
-                    .combined(Transition::opacity()),
-                Transition::opacity(),
-            )
+    let kit = theme.dialog_kit();
+    let compact = cx.window_size().1 < 420.0;
+    let size = if compact { 52.0 } else { 80.0 };
+    let tint = |dark, light| {
+        theme
+            .overlay_panel
+            .mix(theme.text, if theme.dark { dark } else { light })
+    };
+    let well = tint(0.012, 0.075);
+    let mut emblem = el()
+        .key("space-creator-card-1")
+        .size(size, size)
+        .radius(size / 2.0)
+        .fill(tint(0.029, 0.13))
+        .border(1.0, theme.overlay_border)
+        .center()
+        .child(icon(&icons::SPACE_PHOTOS, size / 2.0).color(theme.text.alpha(0.8)));
+    if let Some(id) = state.browser.spaces().next_id() {
+        emblem = emblem.matched(crate::ui::sidebar::spaces::creation_match(id));
+    }
+    let empty = editor.name.text.is_empty();
+    let name = fields::name(theme, editor)
+        .placeholder("Space Name...", theme.text_muted.alpha(0.65))
+        .font(TextStyle::new(15.0, 400.0))
+        .align(if empty { Align::Start } else { Align::Center })
+        .align_y(Align::Center)
+        .caret(theme.accent, theme.selection)
+        .h(40.0)
+        .pl(if empty { 84.0 } else { space::S3 })
+        .pr(space::S3)
+        .radius(20.0)
+        .fill(well)
+        .on_input_change(|state: &mut AppState, _| {
+            if let Some(editor) = state.spaces_ui.editor.as_mut() {
+                editor.error = None;
+            }
         });
-    // On a short window the sections scroll, with the buttons kept in reach below them.
-    let sections = col()
+    let switch = controls::switch(
+        state,
+        cx,
+        &kit,
+        "space-separate-profile".into(),
+        "Separate Profile",
+        |state| {
+            state
+                .spaces_ui
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.separate_profile)
+        },
+        |state, separate, _| {
+            if let Some(editor) = state.spaces_ui.editor.as_mut() {
+                editor.separate_profile = separate;
+                editor.error = None;
+            }
+        },
+    );
+    let profile = row()
+        .w_full()
+        .h(40.0)
+        .pl(14.0)
+        .pr(space::S2)
+        .radius(20.0)
+        .fill(well)
+        .center_y()
+        .child(
+            text("Separate Profile")
+                .font(TextStyle::new(13.0, 550.0))
+                .color(theme.text),
+        )
+        .child(el().grow(1.0))
+        .child(switch);
+    let help = text("When on, this space opens in a new window with its own sign-ins and browsing history. Extensions stay in the default profile.")
+        .w_full()
+        .wrap()
+        .px(14.0)
+        .mt(space::S2)
+        .font(TextStyle::new(11.5, 400.0).lh(16.0))
+        .color(theme.text_muted.alpha(0.8));
+    let body = col()
         .key("space-creator-sections")
-        .px(space::S1)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(theme::SPACE_CREATOR_GAP)
-        .scroll(elaris_ui::ScrollSpec {
+        .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(cards(theme, preview.id))
+        .pt(if compact { 0.0 } else { 20.0 })
+        .child(row().w_full().justify_center().child(emblem))
         .child(
-            text("Create a Space")
-                .role("heading")
-                .font(theme::SPACE_CREATOR_TITLE)
-                .color(theme.text)
-                .align(Align::Center)
-                .w_full(),
+            row()
+                .w_full()
+                .mt(if compact { space::S3 } else { 24.0 })
+                .child(name),
         )
-        .child(name_row)
-        .child(engine_row)
-        .child(profile_row);
-    let actions = col()
-        .w_full()
-        .px(space::S1)
-        .gap(space::S1)
-        .child(create)
-        .child(cancel);
-    Some(page.child(sections).child(actions))
-}
-
-/// Three cards fanned out, as the page's emblem.
-fn cards(theme: &Theme, id: elaris_session::spaces::SpaceId) -> El {
-    let accent = theme.icon;
-    let card = |at: usize, glyph: &'static elaris_ui::Icon| {
-        let lift = if at == 1 {
-            -theme::SPACE_CREATOR_LIFT
-        } else {
-            0.0
-        };
-        let turn = (at as f32 - 1.0) * theme::SPACE_CREATOR_FAN;
-        el().key(format!("space-creator-card-{at}"))
-            .absolute(
-                at as f32 * theme::SPACE_CREATOR_CARD_STEP,
-                theme::SPACE_CREATOR_LIFT + lift,
-            )
-            .size(theme::SPACE_CREATOR_CARD_W, theme::SPACE_CREATOR_CARD_H)
-            .radius(theme::SPACE_CREATOR_CARD_RADIUS)
-            .fill(if at == 1 {
-                theme.text.mix(accent, theme::SPACE_CARD_TINT)
-            } else {
-                theme.text
-            })
-            .shadow(
-                theme::SPACE_EDGE_SHADOW_Y,
-                theme::SPACE_EDGE_SHADOW_BLUR,
-                theme.overlay_shadow,
-            )
-            .rotate(turn)
-            .center()
-            .child(icon(glyph, theme::SPACE_CREATOR_CARD_GLYPH).color(theme.window))
+        .child(profile.mt(space::S3))
+        .child(help)
+        .children(editor.error.as_ref().map(|error| {
+            text(error.clone())
+                .role("alert")
+                .wrap()
+                .w_full()
+                .px(14.0)
+                .mt(space::S2)
+                .color(theme.danger)
+        }));
+    let action = |button: Button, key| {
+        button
+            .build(&kit)
+            .key(key)
+            .w(0.0)
+            .grow(1.0)
+            .h(36.0)
+            .radius(18.0)
     };
-    let width = 2.0 * theme::SPACE_CREATOR_CARD_STEP + theme::SPACE_CREATOR_CARD_W;
-    let height = theme::SPACE_CREATOR_CARD_H + theme::SPACE_CREATOR_LIFT * 2.0;
-    row().w_full().justify_center().child(
-        el().w(width)
-            .h(height)
-            .inert()
-            .a11y_hidden()
-            .child(card(0, &icons::FOLDER))
-            .child(card(2, &icons::STAR))
-            .child(card(1, &icons::PERSON).matched(crate::ui::sidebar::spaces::creation_match(id))),
-    )
-}
-
-/// A rounded well that groups one setting's controls.
-fn card(theme: &Theme) -> El {
-    col()
+    let actions = row()
         .w_full()
-        .px(theme::SPACE_CREATOR_ROW_PADDING)
-        .py(theme::SPACE_CREATOR_ROW_PADDING / 2.0)
         .gap(space::S2)
-        .radius(theme::SPACE_CREATOR_ROW_RADIUS)
-        .fill(theme.hover)
-}
-
-fn title(label: &'static str, theme: &Theme) -> El {
-    text(label).font(type_::TITLE).color(theme.text)
-}
-
-/// The profile's name in a pill, as a read-only value.
-fn chip(label: &str, theme: &Theme) -> El {
-    row()
-        .px(space::S2)
-        .h(theme::SPACE_CREATOR_CHIP_HEIGHT)
-        .center_y()
-        .gap(space::S1)
-        .radius(theme::SPACE_CREATOR_CHIP_HEIGHT / 2.0)
-        .fill(theme.press)
+        .pt(space::S2)
+        .child(action(
+            Button::new("Discard").on_press(AppState::close_space_editor),
+            "space-cancel",
+        ))
+        .child(action(
+            Button::new("Create")
+                .variant(ButtonVariant::Submit)
+                .on_press_tx(AppState::save_space_editor),
+            "space-save",
+        ));
+    let panel = widgets::block_pointer(col())
+        .key("space-creator")
+        .role("dialog")
+        .label("Create a Space")
+        .w_full()
+        .max_w(304.0)
+        .h(448.0)
         .shrink()
-        .min_w(0.0)
-        .child(
-            text(label.to_owned())
-                .font(type_::LABEL)
-                .color(theme.text)
-                .truncate(),
-        )
-}
-
-/// A small "i" whose help explains the setting beside it.
-fn info(help: &'static str, theme: &Theme) -> El {
-    el().role("img")
-        .label(help)
-        .help(help)
-        .child(icon(&icons::INFO, theme::ICON).color(theme.text_muted))
+        .min_h(0.0)
+        .padding(16.0)
+        .radius(theme::DIALOG_RADIUS)
+        .continuous_corners()
+        .fill(theme.overlay_panel)
+        .border(1.0, theme.overlay_border)
+        .transition(theme::overlay_reveal(state.reduced_motion()))
+        .modal(false, AppState::dismiss_space_editor)
+        .child(body)
+        .child(actions);
+    Some(
+        col()
+            .key("space-creator-layer")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .padding(space::S3)
+            .center()
+            .fill(kit.c.scrim)
+            .child(kit.elevate(panel, &kit.elevation.overlay)),
+    )
 }

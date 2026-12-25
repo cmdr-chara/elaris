@@ -123,7 +123,7 @@ pub(super) fn view(
         return Vec::new();
     };
     let prompt = &passkey.prompt;
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let step = Step {
         tab: tab.id(),
         prompt,

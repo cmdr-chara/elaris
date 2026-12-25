@@ -21,7 +21,7 @@ const DIALOG_COMPACT_WIDTH: f32 = 380.0;
 /// Name and artwork, previewed on the card as they change and saved together.
 pub(super) fn dialog(cx: &mut PageContext, preview: &Card) {
     let theme = cx.theme;
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let Some(editor) = &cx.state.passport.editor else {
         return;
     };

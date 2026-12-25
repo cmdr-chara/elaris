@@ -198,6 +198,7 @@ impl Dialog {
                 .shrink()
                 .min_h(0.0)
                 .radius(dm.radius)
+                .continuous_corners()
                 .fill(k.c.layer_01)
                 .child(header)
                 .child(body)

@@ -19,11 +19,10 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
     };
     let reduced = state.reduced_motion();
     let spaces = state.browser.spaces();
-    // New spaces use the dedicated sidebar page.
     let Some(space) = editor.target.and_then(|id| spaces.get(id)) else {
         return;
     };
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let ordinal = spaces.index_of(space.id).unwrap_or(0);
     let preview = fields::preview(editor, space.id);
     let field = widgets::field_frame(
@@ -75,7 +74,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
                     "Move later",
                 ));
         }
-        if spaces.can_create() {
+        if state.can_add_space() {
             heading = heading.child(
                 Button::new("New Space…")
                     .variant(ButtonVariant::Ghost)
@@ -199,7 +198,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         .max_w(theme::PAGE_DIALOG_WIDTH)
         .shrink()
         .min_h(0.0)
-        .radius(elaris_ui::tok::radius::LG)
+        .radius(theme::DIALOG_RADIUS)
         .continuous_corners()
         .border(1.0, theme.overlay_border)
         .fill(theme.overlay_panel)

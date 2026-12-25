@@ -367,7 +367,7 @@ pub(crate) fn actions(buttons: impl IntoIterator<Item = El>) -> El {
 }
 
 pub(crate) fn dialog_kit(theme: &Theme, compact: bool) -> Kit {
-    let mut kit = theme.kit(theme.overlay_panel);
+    let mut kit = theme.dialog_kit();
     if compact && let Some(dialog) = &mut kit.metrics.dialog {
         dialog.padding = space::S3;
     }

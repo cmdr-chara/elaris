@@ -70,7 +70,7 @@ impl<'a> Sheet<'a> {
         let over_page = |e: El| e.pin(Some(origin[0]), Some(origin[1]), Some(0.0), Some(0.0));
         let backdrop = block_pointer(over_page(el()))
             .key("passkey-backdrop")
-            .fill(theme.overlay_scrim)
+            .fill(kit.c.scrim)
             .transition(Transition::opacity().springs(theme::PASSKEY_SHEET_SPRINGS))
             .a11y_hidden();
 
@@ -118,7 +118,7 @@ impl<'a> Sheet<'a> {
             .padding(theme::PASSKEY_SHEET_PADDING)
             .gap(theme::PASSKEY_SHEET_GAP)
             .items_center()
-            .clip_rounded(theme::PASSKEY_SHEET_RADIUS)
+            .clip_rounded(theme::DIALOG_RADIUS)
             // In a page too short for it, the sheet keeps inside and its content scrolls.
             .shrink()
             .min_h(0.0)
@@ -136,7 +136,8 @@ impl<'a> Sheet<'a> {
             .max_w(theme::PASSKEY_SHEET_WIDTH)
             .shrink()
             .min_h(0.0)
-            .radius(theme::PASSKEY_SHEET_RADIUS)
+            .radius(theme::DIALOG_RADIUS)
+            .continuous_corners()
             .fill(theme.overlay_panel)
             .border(theme::OMNIBOX_BORDER_WIDTH, theme.overlay_border)
             .token_motion(theme::PASSKEY_STAGE_MOTION)

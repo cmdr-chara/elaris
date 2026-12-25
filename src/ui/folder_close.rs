@@ -34,7 +34,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
             counted(folders, "subfolder")
         ),
     };
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     Dialog::new(
         "folder-close-confirmation",
         format!("Delete \u{201c}{}\u{201d}?", found.name),

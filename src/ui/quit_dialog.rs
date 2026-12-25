@@ -21,7 +21,7 @@ pub(super) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
     } else {
         format!("{count} tabs")
     };
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     Dialog::new("quit-confirmation", "Quit Elaris?")
         .open(true)
         .fit()

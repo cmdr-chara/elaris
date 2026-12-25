@@ -897,6 +897,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             match key {
                 "spaces-new" => {
                     state.open_space_editor(None, tx);
+                    state.spaces_ui.editor.as_mut().unwrap().separate_profile = true;
                 }
                 "spaces-edit" => state.open_space_editor(Some(work), tx),
                 "spaces-delete" => {

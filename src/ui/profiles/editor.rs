@@ -16,7 +16,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
     if !state.profile_editor {
         return;
     }
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let creating = state.profile_target.is_none();
     let name = state.profile_name.text.trim();
     let preview = ProfileInfo {
@@ -157,7 +157,7 @@ pub(in crate::ui) fn view(state: &AppState, theme: &Theme, overlays: &mut Vec<El
         .max_w(theme::PAGE_DIALOG_WIDTH)
         .shrink()
         .min_h(0.0)
-        .radius(elaris_ui::tok::radius::LG)
+        .radius(theme::DIALOG_RADIUS)
         .continuous_corners()
         .border(1.0, theme.overlay_border)
         .fill(theme.overlay_panel)

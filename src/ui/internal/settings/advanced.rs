@@ -149,7 +149,7 @@ fn restart_notice(cx: &mut PageContext) {
     use elaris_ui::tok::space;
     use elaris_ui_kit::Dialog;
 
-    let kit = cx.theme.kit(cx.theme.overlay_panel);
+    let kit = cx.theme.dialog_kit();
     let dismiss = |state: &mut AppState| state.restart_notice = false;
     let ok = Button::new("OK")
         .variant(ButtonVariant::Neutral)
@@ -234,7 +234,7 @@ fn reset(cx: &mut PageContext) -> El {
 }
 
 fn reset_dialog(cx: &mut PageContext) {
-    let kit = cx.theme.kit(cx.theme.overlay_panel);
+    let kit = cx.theme.dialog_kit();
     let cancel = |state: &mut AppState| state.settings_reset_confirm = false;
     let confirm = Button::new("Reset Settings")
         .variant(ButtonVariant::Danger)

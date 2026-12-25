@@ -35,7 +35,7 @@ pub(super) fn dialog(
             }
         }
     };
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let mut actions = row().w_full().justify_end().gap(space::S2);
     if prompt.kind != ExtensionPromptKind::Notice {
         actions = actions.child(

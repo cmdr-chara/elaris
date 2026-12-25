@@ -537,7 +537,7 @@ fn row_menu(
 }
 
 fn edit_dialog(state: &AppState, theme: &Theme, overlays: &mut Vec<El>) {
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let mut body_layer = Vec::new();
     let body = crate::ui::bookmarks::editor(state, theme, &mut body_layer);
     Dialog::new("bookmarks-edit", "Edit Bookmark")

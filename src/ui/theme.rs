@@ -11,7 +11,6 @@ mod tests;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use elaris_ui::tok::radius;
 use elaris_ui::{Color, oklch, oklcha};
 use elaris_ui_kit::{
     ButtonMetrics, Kit, PaletteFocus, PaletteSeed, SegmentedLook, SegmentedMetrics,
@@ -311,10 +310,27 @@ impl Theme {
             .alpha(1.0)
             .mix(c.text_base.alpha(1.0), if kit.dark { 0.14 } else { 0.13 });
         kit.metrics.dialog = Some(elaris_ui_kit::DialogMetrics {
-            radius: radius::LG,
+            radius: DIALOG_RADIUS,
             padding: DIALOG_INSET,
             title: Some(DIALOG_TITLE),
         });
+        kit
+    }
+
+    pub(crate) fn dialog_kit(&self) -> Kit {
+        let mut kit = self.kit(self.overlay_panel);
+        if let Some(buttons) = &mut kit.metrics.button {
+            buttons.regular.radius = ACTION_HEIGHT / 2.0;
+        }
+        kit.c.layer_01 = self.overlay_panel;
+        kit.c.bg_accent = ink_on(self.accent, &[Color::WHITE], 4.5);
+        kit.c.bg_icon_button_contrast = kit.c.bg_accent;
+        kit.c.submit_fg = Color::WHITE;
+        kit.c.submit_icon = Color::WHITE;
+        kit.c.bg_button_neutral = self
+            .overlay_panel
+            .mix(self.text, if self.dark { 0.018 } else { 0.11 });
+        kit.c.scrim = Color::BLACK.alpha(if self.dark { 0.48 } else { 0.28 });
         kit
     }
 }

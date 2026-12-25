@@ -141,7 +141,7 @@ pub(super) fn dialog(
     theme: &Theme,
     overlays: &mut Vec<El>,
 ) {
-    let kit = theme.kit(theme.overlay_panel);
+    let kit = theme.dialog_kit();
     let ids = state.bookmarks.page.selection();
     let count = ids.len();
     let mut layer = Vec::new();

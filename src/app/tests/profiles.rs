@@ -10,6 +10,39 @@ use elaris_session::{Session, SessionTab};
 const ORIGIN: &str = "https://example.test";
 
 #[test]
+fn a_separate_space_starts_in_its_own_profile_and_saves_its_name() {
+    let _guard = session_registry_guard();
+    let root = tempfile::tempdir().unwrap();
+    let paths = elaris_core::paths::Paths::for_profile_root(root.path());
+    let host = crate::profiles::Profiles::open(paths).unwrap();
+    let personal = host
+        .services(elaris_core::context::ProfileId::DEFAULT)
+        .unwrap();
+    let mut source = AppState::profile_window(personal, None);
+    source.save_permission_choice(
+        ORIGIN.into(),
+        PermissionKind::Camera,
+        PermissionState::Allow,
+    );
+    let work = AppState::new_space_profile(&host, "Work", None).unwrap();
+    assert_ne!(work.window_profile(), source.window_profile());
+    assert_ne!(
+        work.permission_store.state(ORIGIN, PermissionKind::Camera),
+        PermissionState::Allow
+    );
+    assert_eq!(source.browser.spaces().len(), 1);
+    let saved = work.session_snapshot().saved_spaces();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved.all()[0].name, "Work");
+    assert!(
+        host.list()
+            .unwrap()
+            .iter()
+            .any(|p| p.id == work.window_profile() && p.name == "Work")
+    );
+}
+
+#[test]
 fn switching_reuses_the_host_but_not_tabs_permissions_or_dialogs() {
     use elaris_core::context::ProfileId;
     let _guard = session_registry_guard();

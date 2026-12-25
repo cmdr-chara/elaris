@@ -502,6 +502,37 @@ fn the_creator_leaves_the_window_untinted_as_the_card_lands_in_the_dock() {
 }
 
 #[test]
+fn new_space_modal_centres_toggles_and_discards_without_creating() {
+    let mut window = window();
+    window.update(|state, tx| state.open_space_editor(None, tx));
+    window.frame(1.0);
+    let [x, y, width, height] = window.presented("space-creator").unwrap().0;
+    assert_eq!([x + width / 2.0, y + height / 2.0], [540.0, 360.0]);
+    let click = |window: &mut Runtime<AppState>, key: &str| {
+        let [x, y, w, h] = window.presented(key).unwrap().0;
+        window.pointer_move(x + w / 2.0, y + h / 2.0);
+        window.pointer_down(x + w / 2.0, y + h / 2.0);
+        window.pointer_up(x + w / 2.0, y + h / 2.0);
+        window.frame(1.0);
+    };
+    let separate = |window: &Runtime<AppState>| {
+        window
+            .state
+            .spaces_ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .separate_profile
+    };
+    let before = separate(&window);
+    click(&mut window, "space-separate-profile");
+    assert_ne!(separate(&window), before);
+    click(&mut window, "space-cancel");
+    assert!(!window.state.making_space());
+    assert_eq!(window.state.browser.spaces().len(), 2);
+}
+
+#[test]
 fn space_modal_dismisses_the_dropdown_before_the_editor() {
     let mut window = window();
     let first = window.state.browser.active_space();
