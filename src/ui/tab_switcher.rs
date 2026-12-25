@@ -97,7 +97,7 @@ pub(crate) fn cycle_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> 
         state.dismiss_page_menu();
         state.tab_switcher = Some(switcher);
         tx.focus(PANEL, false);
-        tx.instant();
+        tx.motion(theme::TAB_PRESENCE_MOTION);
     }
     true
 }
@@ -228,6 +228,10 @@ pub(crate) fn view(
     });
 
     let native_glass = theme::panel_glass(&state.settings) && !cx.system_reduced_transparency();
+    let mut reveal = Transition::identity();
+    if !reduced {
+        reveal.insertion.scale = 0.92;
+    }
     let panel = surface::popover(col(), PANEL_RADIUS, theme.overlay_panel, theme)
         .key(PANEL)
         .w(width + 2.0 * GAP)
@@ -272,6 +276,7 @@ pub(crate) fn view(
     Some(
         col()
             .key("quick-tab-overlay")
+            .transition(reveal)
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
@@ -406,6 +411,7 @@ mod tests {
         let (mut runtime, ids) = runtime();
         assert_eq!(runtime.state.browser.recent_tabs(), ids);
         cycle(&mut runtime, false);
+        runtime.frame(1.0);
         assert_eq!(
             runtime.state.tab_switcher.as_ref().unwrap().selected,
             ids[1]
@@ -566,6 +572,7 @@ mod tests {
         release(&mut runtime);
         assert_eq!(runtime.state.browser.recent_tabs(), [ids[0], ids[2]]);
         cycle(&mut runtime, false);
+        runtime.frame(1.0);
         assert_eq!(
             runtime
                 .elements()
@@ -684,6 +691,26 @@ mod tests {
         );
     }
     #[test]
+    fn panel_scales_up_only_on_open_unless_motion_is_reduced() {
+        for reduced in [false, true] {
+            let (mut runtime, _) = runtime();
+            runtime.set_system_reduced_motion(reduced);
+            cycle(&mut runtime, false);
+            runtime.frame(0.04);
+            let scale = runtime.presented_pose(LIST).unwrap().scale();
+            if reduced {
+                assert_eq!(scale, 1.0);
+            } else {
+                assert!((0.92..1.0).contains(&scale), "{scale}");
+            }
+            runtime.frame(1.0);
+            assert_eq!(runtime.presented_pose(LIST).unwrap().scale(), 1.0);
+            cycle(&mut runtime, false);
+            assert_eq!(runtime.presented_pose(LIST).unwrap().scale(), 1.0);
+        }
+    }
+
+    #[test]
     fn selected_row_changes_without_moving_entries_and_panel_closes_at_once() {
         let (mut runtime, ids) = runtime();
         cycle(&mut runtime, false);
@@ -735,6 +762,7 @@ mod tests {
         let (mut glass, _) = runtime();
         glass.state.settings.glass_enabled = true;
         cycle(&mut glass, false);
+        glass.frame(1.0);
         let panel = glass
             .elements()
             .iter()
@@ -749,6 +777,7 @@ mod tests {
         opaque.state.settings.glass_enabled = true;
         opaque.set_system_reduced_transparency(true);
         cycle(&mut opaque, false);
+        opaque.frame(1.0);
         let panel = opaque
             .elements()
             .iter()
