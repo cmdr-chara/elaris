@@ -298,7 +298,7 @@ and relaunch on each supported architecture before enabling publication.
 
 ### macOS Sparkle 2
 
-Elaris opts into Sparkle at build and packaging time. The pinned Sparkle 2.10.1 framework
+Elaris opts into Sparkle at build and packaging time. The pinned Sparkle 2.11.1 framework
 contains arm64 and x86_64 slices with a macOS 12.0 minimum. Elaris retains its macOS 14.4
 minimum. The Objective-C driver uses Sparkle's scheduler, download and installer, and sends
 state events to the shared Rust service. The native sidebar and About page use that service.
@@ -315,7 +315,7 @@ The application requires an HTTPS appcast, an embedded Ed25519 public key, a sig
 and archive verification before extraction. The pinned version's fallback to unsigned feeds
 after prolonged signature failure is disabled. Use a separate feed and signing key for each
 release channel. Rust rejects releases outside the installed semantic-version channel.
-Sparkle 2.10.1 predates appcast bundle-identifier binding. Use Sparkle's archive validation
+Elaris does not rely on appcast bundle-identifier binding. Use Sparkle's archive validation
 and Developer ID identity checks, and keep test and production keys separate.
 
 #### Isolated developer test

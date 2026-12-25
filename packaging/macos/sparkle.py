@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fetch the pinned Sparkle SDK and configure an unsigned Elaris bundle."""
 
+from __future__ import annotations
+
 import argparse
 import base64
 import hashlib
@@ -12,21 +14,27 @@ import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-VERSION = "2.10.1"
-SHA256 = "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27"
+VERSION = "2.11.1"
+SHA256 = "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98"
 FRAMEWORK = "Sparkle.framework"
 PRODUCTION_ID = "org.elarisbrowser.Elaris"
 FIXTURE_ID = "org.elarisbrowser.Elaris.SparkleFixture"
 
 
-def fetch(destination: Path) -> None:
+def fetch(destination: Path, archive_cache: Path | None = None) -> None:
+    """Extract the pinned SDK, verifying the archive's SHA-256 even when it comes from a cache."""
     if destination.exists():
         raise ValueError("Sparkle SDK destination must be new")
     with TemporaryDirectory() as temp:
-        archive = Path(temp) / "Sparkle.tar.xz"
-        url = f"https://github.com/sparkle-project/Sparkle/releases/download/{VERSION}/Sparkle-{VERSION}.tar.xz"
-        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", url, "-o", archive], check=True)
+        archive = (archive_cache or Path(temp)) / f"Sparkle-{VERSION}.tar.xz"
+        if not archive.is_file():
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            url = f"https://github.com/sparkle-project/Sparkle/releases/download/{VERSION}/Sparkle-{VERSION}.tar.xz"
+            subprocess.run(
+                ["curl", "--fail", "--silent", "--show-error", "--location", url, "-o", archive], check=True,
+            )
         if hashlib.sha256(archive.read_bytes()).hexdigest() != SHA256:
+            archive.unlink()
             raise ValueError("Sparkle archive SHA-256 mismatch")
         destination.mkdir(parents=True)
         subprocess.run(["tar", "-xf", archive, "-C", destination, FRAMEWORK, "bin", "LICENSE"], check=True)
@@ -94,6 +102,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     fetch_parser = commands.add_parser("fetch")
     fetch_parser.add_argument("destination", type=Path)
+    fetch_parser.add_argument("--archive-cache", type=Path, help="directory that keeps the verified archive")
     configure_parser = commands.add_parser("configure")
     configure_parser.add_argument("app", type=Path)
     configure_parser.add_argument("--sdk", type=Path, required=True)
@@ -103,7 +112,7 @@ def main() -> None:
     configure_parser.add_argument("--fixture", action="store_true")
     args = parser.parse_args()
     if args.command == "fetch":
-        fetch(args.destination)
+        fetch(args.destination, args.archive_cache)
     else:
         configure(args.app, args.sdk, args.version, args.feed, args.public_key, args.fixture)
 
