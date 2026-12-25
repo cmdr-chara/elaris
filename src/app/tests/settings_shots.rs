@@ -71,6 +71,7 @@ fn settings_screenshots() {
                 "gallery-pages",
                 "cheatsheet",
                 "tabs",
+                "tab-switcher",
                 "horizontal-tabs",
                 "horizontal-bookmarks",
                 "horizontal-bookmarks-menu",
@@ -270,6 +271,22 @@ fn settings_screenshots() {
                         "gallery-focus" => tx.focus(crate::ui::gallery::SECONDARY_BUTTON, true),
                         "gallery-pages" => tx.scroll_into_view("gallery-internal-pages"),
                         _ => tx.focus(crate::ui::gallery::SEARCH, true),
+                    });
+                }
+                if key == "tab-switcher" {
+                    runtime.frame(0.0);
+                    runtime.update(|state, tx| {
+                        crate::ui::tab_switcher::cycle_key(
+                            state,
+                            &elaris_ui::KeyEvent {
+                                key: elaris_ui::Key::Tab,
+                                mods: elaris_ui::Mods {
+                                    ctrl: true,
+                                    ..Default::default()
+                                },
+                            },
+                            tx,
+                        );
                     });
                 }
                 // Long enough for the layout to settle after the first measurement.
@@ -650,6 +667,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
         }
         "tabs"
+        | "tab-switcher"
         | "horizontal-tabs"
         | "horizontal-bookmarks"
         | "horizontal-bookmarks-menu"
