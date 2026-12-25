@@ -205,6 +205,16 @@ pub(crate) fn context_menu(state: &AppState, theme: &Theme, layer: &mut Vec<El>)
         ));
         menu = profile_submenu(state, menu);
         menu = new_folder_items(state, menu);
+        if state.has_spaces() {
+            menu = menu.item(
+                MenuItem::new("New Space…")
+                    .disabled(!state.can_add_space())
+                    .on_select_tx(|state: &mut AppState, tx| {
+                        state.dismiss_context_menu();
+                        state.open_space_editor(None, tx);
+                    }),
+            );
+        }
         menu = sidebar_side_item(state, menu.separator())
             .item(
                 MenuItem::new("Open File…").on_select_tx(|state: &mut AppState, tx: &mut Tx| {
@@ -767,6 +777,7 @@ mod tests {
         state.open_context_menu(None, PointerPress { x: 120.0, y: 160.0 });
         let sidebar_labels = rendered_labels(state);
         for chrome_item in [
+            "New Space…",
             "Browser Layout",
             "Customize…",
             "Customize Toolbar…",
