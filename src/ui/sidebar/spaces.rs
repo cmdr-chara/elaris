@@ -5,7 +5,7 @@
 //! it and brings the next space's tabs in beside it.
 
 use elaris_session::spaces::{Space, SpaceId};
-use elaris_ui::{Anim, El, Spring, col, el, icon, row};
+use elaris_ui::{Anim, Color, El, Spring, col, el, icon, row};
 
 use crate::app::AppState;
 use crate::ui::theme::{self, Theme};
@@ -17,31 +17,9 @@ pub(crate) fn tab_key(id: SpaceId) -> String {
     format!("space-tab-{}", id.raw())
 }
 
-/// Use full-width hit areas where they fit. A crowded dock preserves the active pill and
-/// shares the rest of the available width between the other marks.
-fn cell_widths(count: usize, open: usize, room: f32) -> Vec<f32> {
-    if count == 0 {
-        return Vec::new();
-    }
-    let room = room.max(0.0);
-    let half_points = |width: f32| (width * 2.0).floor() / 2.0;
-    let even = half_points(room / count as f32).min(theme::SPACE_CELL_MAX);
-    if count == 1
-        || even >= theme::SPACE_ACTIVE_WIDTH
-        || room < theme::SPACE_ACTIVE_WIDTH + (count - 1) as f32 * theme::SPACE_DOT_SQUEEZED
-    {
-        return vec![even; count];
-    }
-    let rest = half_points((room - theme::SPACE_ACTIVE_WIDTH) / (count - 1) as f32);
-    (0..count)
-        .map(|at| {
-            if at == open {
-                theme::SPACE_ACTIVE_WIDTH
-            } else {
-                rest
-            }
-        })
-        .collect()
+fn cell_width(count: usize, room: f32) -> f32 {
+    let width = room.max(0.0) / count.max(1) as f32;
+    (width * 2.0).floor().min(theme::SPACE_DOT_PITCH * 2.0) / 2.0
 }
 
 /// How lit the cell of the space at `at` is: fully for the one on screen, and trading places with
@@ -64,14 +42,26 @@ fn ink(at: usize, open: usize, count: usize, position: f32) -> f32 {
 }
 
 /// The centered row of compact space indicators. Absent where spaces are.
-pub(crate) fn dock(state: &AppState, theme: &Theme, room: f32) -> Option<El> {
+pub(crate) fn dock(
+    state: &AppState,
+    theme: &Theme,
+    room: f32,
+    cx: Option<&mut elaris_ui::Cx<AppState>>,
+) -> Option<El> {
     if !state.has_spaces() {
         return None;
     }
     let spaces = state.browser.spaces();
     let reduced = state.reduced_motion();
     let open = spaces.index_of(state.browser.active_space()).unwrap_or(0);
-    let widths = cell_widths(spaces.len(), open, room);
+    let width = cell_width(spaces.len(), room);
+    let height = theme::SPACE_PILL_HEIGHT;
+    let pill_width = (width * spaces.len() as f32 + 16.0).min(room);
+    let tint = if theme.dark {
+        Color::WHITE.alpha(0.12)
+    } else {
+        Color::BLACK.alpha(0.35)
+    };
     let ui = &state.spaces_ui;
     let motion = if ui.swiping() || reduced {
         Spring::NONE
@@ -84,7 +74,7 @@ pub(crate) fn dock(state: &AppState, theme: &Theme, room: f32) -> Option<El> {
         .label("Spaces")
         .focus_group()
         .directional_focus();
-    for (at, (entry, width)) in spaces.all().iter().zip(widths).enumerate() {
+    for (at, entry) in spaces.all().iter().enumerate() {
         let id = entry.id;
         let lit = ink(at, open, spaces.len(), ui.position);
         radios = radios.child(
@@ -97,14 +87,14 @@ pub(crate) fn dock(state: &AppState, theme: &Theme, room: f32) -> Option<El> {
                 .position_in_set(at + 1, spaces.len())
                 .focusable(true)
                 .w(width)
-                .h(theme::ICON_BUTTON)
-                .radius(theme::ICON_BUTTON_RADIUS)
+                .h(height)
+                .radius(width / 2.0)
                 .center()
                 .focus_ring(theme::FOCUS_WIDTH, 1.0, theme.focus)
                 .continuous_corners()
                 .fill(elaris_ui::Color::TRANSPARENT)
                 .hover(elaris_ui::Color::TRANSPARENT)
-                .press(theme.press)
+                .press(Color::TRANSPARENT)
                 .on_press_tx(move |state: &mut AppState, tx| state.switch_space(id, tx))
                 .on_double_press_tx(move |state: &mut AppState, tx| {
                     state.open_space_editor(Some(id), tx);
@@ -112,30 +102,38 @@ pub(crate) fn dock(state: &AppState, theme: &Theme, room: f32) -> Option<El> {
                 .on_secondary_press(move |state: &mut AppState, _, tx| {
                     state.open_space_editor(Some(id), tx);
                 })
-                .child(mark(entry, theme, at != open, lit, motion, width)),
+                .child(mark(entry, lit, motion, width)),
         );
     }
+    let pill = el()
+        .key("space-pill")
+        .size(pill_width, height)
+        .radius(height / 2.0)
+        .fill(tint)
+        .border(0.5, Color::WHITE.alpha(0.16))
+        .center()
+        .child(radios);
+    let pill = if let Some(cx) = cx {
+        theme.native_glass_panel(cx, true, "space-pill", height / 2.0, pill)
+    } else {
+        pill
+    };
     Some(
         row()
             .key(DOCK)
-            .h(theme::ICON_BUTTON)
-            .center_y()
-            .gap(theme::SPACE_INDICATOR_GAP)
-            .child(radios),
+            .size(room, theme::ICON_BUTTON)
+            .center()
+            .child(pill),
     )
 }
 
-fn mark(space: &Space, theme: &Theme, dot: bool, lit: f32, motion: Spring, cell: f32) -> El {
-    let color = theme.icon;
+fn mark(space: &Space, lit: f32, motion: Spring, cell: f32) -> El {
     let opacity = theme::SPACE_DIM_OPACITY + (1.0 - theme::SPACE_DIM_OPACITY) * lit;
-    let (width, height) = if dot {
-        (theme::SPACE_DOT_SQUEEZED, theme::SPACE_DOT_SQUEEZED)
-    } else {
-        (theme::SPACE_ACTIVE_WIDTH, theme::SPACE_ACTIVE_HEIGHT)
-    };
-    let width = width.min(cell);
-    let height = height.min(width);
-    let mark = el().size(width, height).radius(height / 2.0).fill(color);
+    let diameter = theme::SPACE_DOT_SQUEEZED.min((cell - 2.0).max(0.0));
+    let mark = el()
+        .size(diameter, diameter)
+        .radius(diameter / 2.0)
+        .fill(Color::WHITE);
     mark.key(format!("space-mark-{}", space.id.raw()))
         .matched(creation_match(space.id))
         .matched_motion(theme::SPACE_CREATOR_LAND)
@@ -419,20 +417,14 @@ mod tests {
 
     #[test]
     fn compact_cells_fit_the_room_without_changing_the_roomy_dock() {
-        assert_eq!(cell_widths(4, 0, 217.0), vec![24.0; 4]);
-        assert_eq!(cell_widths(6, 0, 116.0), vec![19.0; 6]);
-        let crowded = cell_widths(16, 3, 116.0);
-        assert_eq!(crowded[3], theme::SPACE_ACTIVE_WIDTH);
-        assert!(crowded.iter().sum::<f32>() <= 116.0);
+        assert_eq!(cell_width(4, 217.0), 14.0);
+        assert_eq!(cell_width(6, 116.0), 14.0);
+        assert_eq!(cell_width(16, 116.0), 7.0);
         for count in 1..=16 {
             for room in [0.0, 20.0, 90.0, 116.0, 217.0] {
-                let widths = cell_widths(count, 0, room);
-                assert!(
-                    widths
-                        .iter()
-                        .all(|w| *w >= 0.0 && *w <= theme::SPACE_CELL_MAX)
-                );
-                assert!(widths.iter().sum::<f32>() <= room);
+                let width = cell_width(count, room);
+                assert!((0.0..=theme::SPACE_DOT_PITCH).contains(&width));
+                assert!(width * count as f32 <= room);
             }
         }
     }

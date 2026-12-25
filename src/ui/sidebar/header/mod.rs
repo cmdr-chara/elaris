@@ -104,7 +104,7 @@ pub(in crate::ui) fn peek_row(
     if !state.settings.toolbar.contains(ToolbarItem::SidebarToggle) {
         lead = with_toggle(lead, state, theme);
     }
-    lead = lead.children(start_area(state, theme, layer).map(measured));
+    lead = lead.children(start_area(state, theme, layer, None).map(measured));
     row()
         .key("sidebar-peek-header")
         .w_full()
@@ -323,7 +323,7 @@ fn header_content(
             .w(state.sidebar.width)
             .pr(super::trailing_padding(state) + theme::ICON_BUTTON_INSET);
     }
-    let start = start_area(state, theme, overlays);
+    let start = start_area(state, theme, overlays, Some(cx));
     lead = lead.children(if spans_window {
         start
     } else {
@@ -479,8 +479,13 @@ pub(in crate::ui) fn navigation_button(state: &AppState, theme: &Theme, item: To
     }
 }
 
-fn start_area(state: &AppState, theme: &Theme, layer: &mut Vec<El>) -> Option<El> {
-    toolbar::area(state, theme, ToolbarArea::Start, Bar::Vertical, layer)
+fn start_area(
+    state: &AppState,
+    theme: &Theme,
+    layer: &mut Vec<El>,
+    cx: Option<&mut Cx<AppState>>,
+) -> Option<El> {
+    toolbar::area_with_glass(state, theme, ToolbarArea::Start, Bar::Vertical, layer, cx)
 }
 
 /// The start area while it sits over the sidebar, sharing its width.

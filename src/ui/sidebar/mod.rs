@@ -675,12 +675,13 @@ fn body(
                 .py(theme::SIDEBAR_FOOT_PADDING)
                 .center_y()
                 .children(
-                    super::toolbar::area(
+                    super::toolbar::area_with_glass(
                         state,
                         theme,
                         ToolbarArea::End,
                         super::toolbar::Bar::Vertical,
                         overlays,
+                        native_address_glass.then_some(cx),
                     )
                     .map(|row| super::toolbar::measure(row, ToolbarArea::End)),
                 ),
