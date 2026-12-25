@@ -60,6 +60,31 @@ fn begin(window: &mut Runtime<AppState>, fake: &FakeEngine, sign: f32) {
     assert!(window.state.browser.swipe().is_some());
 }
 
+#[test]
+fn history_swipes_release_the_pages_elastic_scroll() {
+    use crate::engine::{Command, ViewCommand};
+    use elaris::engine_api::{MouseKind, WheelPhase};
+
+    for travel in [8.0, 200.0] {
+        let (mut window, fake) = window();
+        begin(&mut window, &fake, 1.0);
+        wheel(&mut window, travel, GesturePhase::Moved);
+        wheel(&mut window, 2.0, GesturePhase::Ended);
+        let mut wheels = fake
+            .commands
+            .try_iter()
+            .filter_map(|command| match command {
+                Command::View(_, ViewCommand::Mouse(event)) if event.kind == MouseKind::Wheel => {
+                    Some((event.phase, event.wheel))
+                }
+                _ => None,
+            });
+        assert_eq!(wheels.next().unwrap().0, WheelPhase::Ongoing);
+        assert_eq!(wheels.next(), Some((WheelPhase::Ended, (0.0, 0.0))));
+        assert_eq!(wheels.next(), None);
+    }
+}
+
 fn element(window: &Runtime<AppState>, key: &str) -> Option<ElementInfo> {
     window
         .elements()

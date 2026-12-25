@@ -49,6 +49,7 @@ pub(crate) enum Step {
     Swallowed {
         armed_now: bool,
     },
+    Release,
     Navigate(TabId, Direction),
 }
 
@@ -161,9 +162,11 @@ impl Swipes {
         if ended {
             self.gesture = None;
             self.coasting = true;
+            self.sent.sent += 1;
             if armed {
                 return Step::Navigate(tab, direction);
             }
+            return Step::Release;
         }
         Step::Swallowed {
             armed_now: armed && !before,
