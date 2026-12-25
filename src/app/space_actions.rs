@@ -162,7 +162,8 @@ impl AppState {
             .swipe
             .wheel_at(wheel, at_event, width, before, after);
         // A new gesture can replace a swipe without the previous lift reaching us.
-        if was_swiping && !self.spaces_ui.swiping() {
+        let replaced = was_swiping && !self.spaces_ui.swiping();
+        if replaced {
             self.spaces_ui.reset_tracking();
             if step == Step::Pass {
                 // A declined wheel does not rebuild the view. Let the list scroll and
@@ -186,7 +187,13 @@ impl AppState {
         );
         match step {
             Step::Pass => false,
-            Step::Swallow => true,
+            Step::Swallow => {
+                // Nothing drawn changes, unless this gesture just reset the swipe it replaced.
+                if !replaced {
+                    tx.live_only();
+                }
+                true
+            }
             Step::Track { position } => {
                 let armed = position.abs() > 0.5;
                 if armed != self.spaces_ui.armed {
@@ -482,5 +489,10 @@ mod tests {
     #[test]
     fn interrupted_swipe_on_new_vertical_gesture_returns_to_rest() {
         interrupted_swipe(|window| window.wheel_event(begin(0.0, 12.0)));
+    }
+
+    #[test]
+    fn interrupted_swipe_on_new_undecided_gesture_returns_to_rest() {
+        interrupted_swipe(|window| window.wheel_event(begin(-1.0, 0.0)));
     }
 }

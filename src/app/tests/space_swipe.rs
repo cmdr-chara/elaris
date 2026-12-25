@@ -175,6 +175,80 @@ fn a_sideways_swipe_over_the_tab_list_follows_the_fingers() {
     );
 }
 
+/// Runs a frame per event, or as many frames without them, and returns how many times the view
+/// ran and how many events said it need not.
+fn view_runs(window: &mut Runtime<AppState>, events: &[WheelEvent], send: bool) -> (u64, u64) {
+    // The debug check of live-only handlers commits now and then, which would count here.
+    window.check_live_only(false);
+    let before = (window.stats.rebuilds, window.live_only_events());
+    for &event in events {
+        if send {
+            window.wheel_event(event);
+        }
+        window.frame(0.016);
+    }
+    let runs = (
+        window.stats.rebuilds - before.0,
+        window.live_only_events() - before.1,
+    );
+    window.check_live_only(true);
+    runs
+}
+
+/// Fingers resting on the trackpad jitter without showing a direction.
+#[test]
+fn an_undecided_gesture_runs_no_view() {
+    let events: Vec<_> = (0..12)
+        .map(|index| match index {
+            0 => pad(-0.5, 0.0, GesturePhase::Began),
+            _ if index % 2 == 0 => pad(-0.5, 0.0, GesturePhase::Moved),
+            _ => pad(0.5, 0.0, GesturePhase::Moved),
+        })
+        .collect();
+    let (idle, idle_skips) = view_runs(&mut window(), &events, false);
+    let mut window = window();
+    let (runs, skips) = view_runs(&mut window, &events, true);
+    assert_eq!(runs, idle, "view runs for {} events", events.len());
+    assert_eq!(skips - idle_skips, events.len() as u64);
+
+    // The sidebar still holds the gesture once it turns sideways.
+    window.wheel_event(pad(-20.0, 0.0, GesturePhase::Moved));
+    window.frame(0.016);
+    assert!(window.state.spaces_ui.position > 0.0);
+}
+
+#[test]
+fn momentum_after_a_swipe_runs_no_view_and_settles_the_same() {
+    let events = [pad(-6.0, 0.0, GesturePhase::Moved).momentum(true); 20];
+    let coast = |send: bool| {
+        let mut window = window();
+        let first = window.state.browser.active_space();
+        let second = window.state.browser.spaces().neighbour(first, 1).unwrap();
+        let travel = window.state.sidebar.width * 1.2;
+        drag(&mut window, &[(-travel, 0.0)]);
+        window.wheel_event(pad(0.0, 0.0, GesturePhase::Ended));
+        window.frame(0.016);
+        assert_eq!(window.state.browser.active_space(), second);
+        let mut path = Vec::new();
+        let (mut runs, mut skips) = (0, 0);
+        for event in &events {
+            let counts = view_runs(&mut window, std::slice::from_ref(event), send);
+            runs += counts.0;
+            skips += counts.1;
+            path.push(page_x(&window, second).unwrap());
+        }
+        (runs, skips, path)
+    };
+    let (idle, idle_skips, settled) = coast(false);
+    let (runs, skips, path) = coast(true);
+    assert_eq!(runs, idle, "view runs for {} events", events.len());
+    assert_eq!(skips - idle_skips, events.len() as u64);
+    assert!(
+        path.iter().zip(&settled).all(|(a, b)| (a - b).abs() < 0.5),
+        "{path:?} vs {settled:?}"
+    );
+}
+
 #[test]
 fn a_swipe_released_past_half_a_page_switches_space() {
     let mut window = window();
