@@ -108,13 +108,15 @@ pub(crate) fn dock(
     let pill = el()
         .key("space-pill")
         .interactive_glass()
-        .press_scale(if reduced { 1.0 } else { 0.94 })
+        .press_scale(if reduced { 1.0 } else { 1.055 })
+        .press_motion(Spring::new(0.2, 0.24), theme::SIDEBAR_SETTLE)
         .size(pill_width, height)
         .radius(height / 2.0)
         .fill(tint)
         .border(0.5, Color::WHITE.alpha(0.16))
         .center()
         .child(radios);
+    let pill = crate::ui::press_ripple::glass(pill, "space-pill", state, pill_width, height / 2.0);
     let pill = if let Some(cx) = cx {
         theme.native_glass_panel(cx, true, "space-pill", height / 2.0, pill)
     } else {

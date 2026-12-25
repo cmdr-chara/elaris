@@ -4,16 +4,28 @@
 
 use std::time::Duration;
 
-use elaris_ui::{Anim, El, PointerButton, Tx, el};
+use elaris_ui::{Anim, Color, El, PointerButton, Tx, el};
 
 use crate::app::{AppState, PressRipple};
 
 use super::theme::{self, Theme};
 
+enum Ripple {
+    Ink(Color),
+    Glass(f32),
+}
+
+pub(crate) fn glass(element: El, key: &str, state: &AppState, width: f32, radius: f32) -> El {
+    if state.reduced_motion() {
+        return element;
+    }
+    with_ripple(element, key.into(), state, radius, Ripple::Glass(width))
+}
+
 /// Adds the shared press ripple to an interactable. The ripple is absent unless this modifier is
 /// applied, and is skipped when Reduce Motion is enabled.
 pub(crate) fn attach(
-    mut element: El,
+    element: El,
     key: impl Into<String>,
     state: &AppState,
     theme: &Theme,
@@ -24,7 +36,22 @@ pub(crate) fn attach(
         return element;
     }
 
-    let key = key.into();
+    with_ripple(
+        element,
+        key.into(),
+        state,
+        corner_radius,
+        Ripple::Ink(theme.accent),
+    )
+}
+
+fn with_ripple(
+    mut element: El,
+    key: String,
+    state: &AppState,
+    corner_radius: f32,
+    style: Ripple,
+) -> El {
     let event_key = key.clone();
     element = element.clip_rounded(corner_radius).on_any_press(
         move |state: &mut AppState, button, point, tx| {
@@ -43,20 +70,36 @@ pub(crate) fn attach(
         .filter(|ripple| ripple.key == key)
     {
         let diameter = ripple.radius * 2.0;
-        element = element.child(
-            el().key(format!("press-ripple-{}", ripple.id))
-                .absolute(ripple.x - ripple.radius, ripple.y - ripple.radius)
-                .size(diameter, diameter)
-                .radius(ripple.radius)
-                .scale(ripple.scale)
-                .scale_motion(Anim::INSTANT)
-                .opacity(ripple.opacity)
-                .opacity_motion(Anim::INSTANT)
-                .fill(theme.accent.alpha(theme::PRESS_RIPPLE_ALPHA))
-                .inert()
-                .a11y_hidden()
-                .paint_order(-1),
-        );
+        let wave = el()
+            .key(format!("press-ripple-{}", ripple.id))
+            .absolute(ripple.x - ripple.radius, ripple.y - ripple.radius)
+            .size(diameter, diameter)
+            .radius(ripple.radius)
+            .scale(ripple.scale)
+            .scale_motion(Anim::INSTANT)
+            .opacity(ripple.opacity)
+            .opacity_motion(Anim::INSTANT)
+            .inert()
+            .a11y_hidden()
+            .paint_order(-1);
+        let wave = match style {
+            Ripple::Ink(color) => wave.fill(color.alpha(theme::PRESS_RIPPLE_ALPHA)),
+            Ripple::Glass(width) => {
+                let pull = (ripple.x / width.max(1.0) - 0.5) * (1.0 - ripple.scale);
+                element = element.origin(0.5 - pull, 0.5);
+                wave.radial_gradient(
+                    [0.5, 0.5],
+                    [ripple.radius; 2],
+                    [
+                        (0.0, Color::WHITE.alpha(0.0)),
+                        (0.62, Color::WHITE.alpha(0.03)),
+                        (0.83, Color::WHITE.alpha(0.19)),
+                        (1.0, Color::WHITE.alpha(0.0)),
+                    ],
+                )
+            }
+        };
+        element = element.child(wave);
     }
     element
 }
