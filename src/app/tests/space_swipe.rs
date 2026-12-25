@@ -508,13 +508,12 @@ fn the_creator_leaves_the_window_untinted_as_the_card_lands_in_the_dock() {
         window.update(|state, tx| state.open_space_editor(None, tx));
         let draft = window.state.spaces_ui.editor.as_mut().unwrap();
         draft.name = elaris_ui::TextEdit::new("Reading");
-        draft.icon = Some("star".into());
         let id = window.state.browser.spaces().next_id().unwrap();
         let tint = format!("space-tint-{}", id.raw());
         let mark = format!("space-mark-{}", id.raw());
         window.frame(1.0);
         assert!(window.presented(&tint).is_none());
-        let start = window.presented("space-creator-card-1").unwrap().0;
+        let start = window.presented("space-name-row").unwrap().0;
         window.update(|state, tx| state.save_space_editor(tx));
         assert_eq!(window.state.browser.active_space(), id);
         let mut path = Vec::new();

@@ -13,6 +13,7 @@ pub(crate) struct Dropdown<T> {
     key: &'static str,
     label: String,
     width: f32,
+    pill: bool,
     current: Option<T>,
     options: Vec<(T, String)>,
     on_open: Option<fn(&mut AppState, &mut elaris_ui::Tx)>,
@@ -26,6 +27,7 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             key,
             label: label.into(),
             width: theme::PAGE_CONTROL_WIDTH,
+            pill: false,
             current: None,
             options: Vec::new(),
             on_open: None,
@@ -48,6 +50,11 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
     /// How wide the closed control is, where a page's usual width does not fit.
     pub(crate) fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    pub(crate) fn pill(mut self) -> Self {
+        self.pill = true;
         self
     }
 
@@ -78,16 +85,25 @@ impl<T: Clone + PartialEq + 'static> Dropdown<T> {
             .iter()
             .find(|(value, _)| Some(value) == self.current.as_ref())
             .map_or("", |(_, label)| label.as_str());
-        row()
+        let field = if self.pill {
+            row()
+                .h(40.0)
+                .px(14.0)
+                .radius(20.0)
+                .fill(theme.dialog_well())
+        } else {
+            row()
+                .h(theme::FIELD_HEIGHT)
+                .px(theme::FIELD_PADDING)
+                .radius(theme::FIELD_RADIUS)
+                .continuous_corners()
+                .border(1.0, theme.control_border)
+        };
+        field
             .key(format!("{}-field", self.key))
             .w(self.width)
-            .h(theme::FIELD_HEIGHT)
-            .px(theme::FIELD_PADDING)
             .gap(theme::MENU_ICON_GAP)
             .center_y()
-            .radius(theme::FIELD_RADIUS)
-            .continuous_corners()
-            .border(1.0, theme.control_border)
             .hover(theme.hover)
             .press(theme.press)
             .focusable(true)

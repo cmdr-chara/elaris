@@ -1,29 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Shared draft fields for the sidebar creator and the modal editor. The
-//! caller chooses the menu host and the surrounding focus and error policy.
-
 use crate::app::{AppState, space_actions::SpaceEditor};
-use crate::ui::components::{identity, menu::Dropdown, widgets};
+use crate::ui::components::{menu::Dropdown, widgets};
 use crate::ui::theme::Theme;
 use elaris_core::address::SearchEngine;
-use elaris_session::spaces::{Space, SpaceId};
 use elaris_ui::El;
-
-pub(super) fn preview(editor: &SpaceEditor, id: SpaceId) -> Space {
-    let name = editor.name.text.trim();
-    Space {
-        id,
-        name: if name.is_empty() {
-            "New Space".into()
-        } else {
-            name.into()
-        },
-        color: editor.color.clone(),
-        icon: editor.icon.clone(),
-        search_engine: None,
-    }
-}
 
 pub(super) fn name(theme: &Theme, editor: &SpaceEditor) -> El {
     widgets::search_editor(theme, &editor.name, "space-name", "Space name", |state| {
@@ -36,30 +17,6 @@ pub(super) fn name(theme: &Theme, editor: &SpaceEditor) -> El {
     })
     .on_submit(|state: &mut AppState, tx| state.save_space_editor(tx))
     .autofocus()
-}
-
-pub(super) fn appearance(
-    label: &str,
-    look: &identity::Resolved,
-    theme: &Theme,
-    reduced: bool,
-    room: Option<f32>,
-) -> El {
-    identity::pickers(
-        identity::Subject {
-            prefix: "space-look",
-            label,
-            icon: look.icon,
-            room,
-        },
-        theme,
-        reduced,
-        |state, token| {
-            if let Some(editor) = state.spaces_ui.editor.as_mut() {
-                editor.icon = Some(token.into());
-            }
-        },
-    )
 }
 
 /// The dropdown of providers, led by "Default" for following the browser's own choice.
@@ -91,6 +48,7 @@ pub(super) fn engine_picker(
         )
     }));
     let picker = Dropdown::new(AppState::SPACE_SEARCH_ENGINE_PICKER, "Search engine")
+        .pill()
         .width(width)
         .options(options)
         .current(current)

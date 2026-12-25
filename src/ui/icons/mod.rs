@@ -74,7 +74,7 @@ icon_module!(site_controls, SITE_CONTROLS, SHIELD);
 mod site_popover_arrow;
 #[cfg(not(elaris_ui = "macos"))]
 pub(crate) use site_popover_arrow::SITE_POPOVER_ARROW;
-icon_module!(spaces, SPACES, SPACE_PHOTOS);
+icon_module!(spaces, SPACES);
 icon_module!(split_view, SPLIT_VIEW);
 icon_module!(star, STAR, STAR_FILLED);
 icon_module!(system, SYSTEM);

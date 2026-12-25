@@ -150,29 +150,18 @@ impl Browser {
         &mut self,
         name: &str,
         color: Option<String>,
-        icon: Option<String>,
+        search_engine: Option<String>,
     ) -> Option<SpaceId> {
         if self.private {
             return None;
         }
-        let id = self.spaces.create(name, color, icon)?;
+        let id = self.spaces.create(name, color, search_engine)?;
         self.mark_session_changed();
         Some(id)
     }
 
     pub(crate) fn rename_space(&mut self, id: SpaceId, name: &str) {
         if self.spaces.rename(id, name) {
-            self.mark_session_changed();
-        }
-    }
-
-    pub(crate) fn set_space_look(
-        &mut self,
-        id: SpaceId,
-        color: Option<String>,
-        icon: Option<String>,
-    ) {
-        if self.spaces.set_look(id, color, icon) {
             self.mark_session_changed();
         }
     }

@@ -7,7 +7,7 @@ use crate::app::AppState;
 use crate::ui::icons;
 use crate::ui::theme::{self, Theme};
 
-/// The icons profiles and spaces may use, with the token the registry stores and the name shown to people.
+/// The icons profiles may use, with the token the registry stores and the name shown to people.
 const ICONS: [(&str, &str, &Icon); 8] = [
     ("person", "Person", &icons::PERSON),
     ("star", "Star", &icons::STAR),

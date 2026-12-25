@@ -317,6 +317,11 @@ impl Theme {
         kit
     }
 
+    pub(crate) fn dialog_well(&self) -> Color {
+        self.overlay_panel
+            .mix(self.text, if self.dark { 0.012 } else { 0.075 })
+    }
+
     pub(crate) fn dialog_kit(&self) -> Kit {
         let mut kit = self.kit(self.overlay_panel);
         if let Some(buttons) = &mut kit.metrics.button {

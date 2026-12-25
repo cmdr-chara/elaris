@@ -879,7 +879,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             let home = state.browser.spaces().first();
             let work = state
                 .browser
-                .create_space("Work", Some("blue".into()), Some("folder".into()))
+                .create_space("Work", Some("blue".into()), None)
                 .unwrap();
             let reading = state
                 .browser

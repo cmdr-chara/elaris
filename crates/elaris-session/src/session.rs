@@ -66,8 +66,8 @@ pub struct SessionSpace {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
+    #[serde(default, rename = "icon", skip_serializing)]
+    legacy_icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_engine: Option<String>,
     #[serde(default, rename = "theme", skip_serializing)]
@@ -399,7 +399,7 @@ impl Session {
                 id: space.id,
                 name: space.name.clone(),
                 color: space.color.clone(),
-                icon: space.icon.clone(),
+                legacy_icon: None,
                 search_engine: space.search_engine.clone(),
                 legacy_theme: None,
                 tabs: Vec::new(),
@@ -428,7 +428,6 @@ impl Session {
             id: space.id,
             name: space.name.clone(),
             color: space.color.clone(),
-            icon: space.icon.clone(),
             search_engine: space.search_engine.clone(),
         }))
     }
@@ -790,6 +789,17 @@ mod tests {
         assert_eq!(reads.get(), assignments.len());
         assert_eq!(session.spaces[0].tabs, [2]);
         assert_eq!(session.spaces[1].tabs, [0, 4]);
+    }
+
+    #[test]
+    fn old_space_icons_are_accepted_but_not_saved() {
+        let old = br#"{"version":6,"tabs":[],"active_tab":0,"spaces":[{"id":1,"name":"Work","icon":"folder","search_engine":"brave"}]}"#;
+        let sessions = decode(old).unwrap().unwrap();
+        let spaces = sessions[0].saved_spaces();
+        assert_eq!(spaces.all()[0].name, "Work");
+        assert_eq!(spaces.all()[0].search_engine.as_deref(), Some("brave"));
+        let saved = String::from_utf8(encode(&sessions, true).unwrap()).unwrap();
+        assert!(!saved.contains("\"icon\""));
     }
 
     #[test]

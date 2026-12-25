@@ -18,7 +18,6 @@ pub(crate) struct SpaceEditor {
     pub(crate) name: TextEdit,
     pub(crate) separate_profile: bool,
     pub(crate) color: Option<String>,
-    pub(crate) icon: Option<String>,
     /// The provider the space searches with, by key, or `None` to follow the browser's.
     pub(crate) engine: Option<String>,
     /// Delete was pressed and awaits its confirmation.
@@ -266,7 +265,6 @@ impl AppState {
             engine: existing
                 .as_ref()
                 .and_then(|space| space.search_engine.clone()),
-            icon: existing.and_then(|space| space.icon),
             confirm_delete: false,
             error: None,
         });
@@ -307,12 +305,7 @@ impl AppState {
             editor.error = Some("Enter a space name.".into());
             return;
         }
-        let (target, color, icon, engine) = (
-            editor.target,
-            editor.color.clone(),
-            editor.icon.clone(),
-            editor.engine.clone(),
-        );
+        let (target, color, engine) = (editor.target, editor.color.clone(), editor.engine.clone());
         if target.is_none() && editor.separate_profile {
             let result = crate::profiles::opened()
                 .ok_or_else(|| "Profiles are unavailable.".to_owned())
@@ -331,13 +324,11 @@ impl AppState {
         match target {
             Some(id) => {
                 self.browser.rename_space(id, &name);
-                self.browser.set_space_look(id, color, icon);
                 self.browser.set_space_search_engine(id, engine);
                 self.close_space_editor();
             }
-            None => match self.browser.create_space(&name, color, None) {
+            None => match self.browser.create_space(&name, color, engine) {
                 Some(id) => {
-                    self.browser.set_space_search_engine(id, engine);
                     self.switch_space(id, tx);
                 }
                 None => {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Spaces in the sidebar: the dock of space icons, which sits in the bottom toolbar row where
+//! Spaces in the sidebar: the dock of dots, which sits in the bottom toolbar row where
 //! Customize Toolbar can move it, and the pager that carries the tab list aside as a swipe pulls
 //! it and brings the next space's tabs in beside it.
 

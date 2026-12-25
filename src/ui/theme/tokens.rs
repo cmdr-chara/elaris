@@ -813,7 +813,5 @@ pub(crate) const SPACE_EDGE_GLYPH: f32 = 14.0;
 pub(crate) const SPACE_EDGE_SPRING: Spring = Spring::new(0.4, 0.2);
 /// A swipe that ends settles on a space with this spring: critically damped, as Arc's is.
 pub(crate) const SPACE_SETTLE: Spring = Spring::new(0.2, 0.0);
-/// The ring around the badge the editor shows.
-pub(crate) const SPACE_RING_WIDTH: f32 = 1.5;
 /// A long flight to the dock should stop at the mark without overshooting the window.
 pub(crate) const SPACE_CREATOR_LAND: Spring = Spring::new(0.4, 0.0);

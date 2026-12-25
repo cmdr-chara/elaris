@@ -293,8 +293,7 @@ fn collect_overlays(
     folder_style::view(state, cx, theme, overlays);
     folder_close::view(state, theme, overlays);
     profiles::editor(state, theme, overlays);
-    spaces::editor(state, theme, overlays);
-    overlays.extend(spaces::creator(state, cx, theme));
+    overlays.extend(spaces::editor(state, cx, theme));
     feedback::view(state, theme, overlays);
     quit_dialog::view(state, theme, overlays);
 }
