@@ -26,6 +26,38 @@ fn window() -> Runtime<AppState> {
     window
 }
 
+#[test]
+fn pressing_a_space_moves_the_whole_glass_pill() {
+    let mut window = window();
+    let first = window.state.browser.active_space();
+    let second = window.state.browser.spaces().neighbour(first, 1).unwrap();
+    let [x, y, w, h] = window
+        .presented(&format!("space-tab-{}", second.raw()))
+        .unwrap()
+        .0;
+    let width = |window: &mut Runtime<AppState>| {
+        window
+            .capture_subtree_pixels("space-pill")
+            .unwrap()
+            .size()
+            .0
+    };
+    let rest = width(&mut window);
+    window.pointer_move(x + w / 2.0, y + h / 2.0);
+    window.pointer_down(x + w / 2.0, y + h / 2.0);
+    for _ in 0..12 {
+        window.frame(0.016);
+    }
+    let pressed = width(&mut window);
+    assert!(pressed < rest, "{pressed} vs {rest}");
+    window.pointer_up(x + w / 2.0, y + h / 2.0);
+    for _ in 0..60 {
+        window.frame(0.016);
+    }
+    assert_eq!(width(&mut window), rest);
+    assert_eq!(window.state.browser.active_space(), second);
+}
+
 fn pad(dx: f32, dy: f32, phase: GesturePhase) -> WheelEvent {
     WheelEvent::new(dx, dy)
         .phase(phase)

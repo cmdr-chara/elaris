@@ -107,6 +107,8 @@ pub(crate) fn dock(
     }
     let pill = el()
         .key("space-pill")
+        .interactive_glass()
+        .press_scale(if reduced { 1.0 } else { 0.94 })
         .size(pill_width, height)
         .radius(height / 2.0)
         .fill(tint)

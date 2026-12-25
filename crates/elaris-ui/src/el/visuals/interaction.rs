@@ -3,6 +3,11 @@
 use super::*;
 
 impl El {
+    pub fn interactive_glass(mut self) -> Self {
+        self.vis.cold_mut().interactive_glass = true;
+        self
+    }
+
     /// Overlay drawn over the fill while hovered.
     #[inline]
     pub fn hover(mut self, c: Color) -> Self {

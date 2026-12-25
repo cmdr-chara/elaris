@@ -170,6 +170,11 @@ impl RuntimeCore {
     }
 
     #[cfg(target_os = "macos")]
+    pub(crate) fn glass_interactive(&self, key: &str) -> bool {
+        self.live_named(None, key).is_some_and(|index| self.tree.nodes[index].vis.cold.interactive_glass)
+    }
+
+    #[cfg(target_os = "macos")]
     pub(crate) fn native_glass_node(&self, key: &str) -> Option<NodeId> {
         self.live_named(None, key).map(|index| self.tree.nodes[index].id)
     }

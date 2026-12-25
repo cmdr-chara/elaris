@@ -742,7 +742,9 @@ impl RuntimeCore {
             false
         };
         let tinted = !self.pointer.left() && self.pointer.tint_path() == Some(n.path.as_str()) && self.pointer.pos.is_some_and(|(x, y)| self.node_contains(i, x, y));
-        self.allowed(i) && ((captured == Some(n.path.as_str()) && capture_inside) || tinted)
+        let held = captured == Some(n.path.as_str()) || (n.vis.cold.interactive_glass
+            && captured.and_then(|path| self.tree.index_of_path(path)).is_some_and(|child| self.tree.is_descendant(child, i)));
+        self.allowed(i) && ((held && capture_inside) || tinted)
     }
 
     /// Whether `update_interaction` would retarget any hover, press or press-scale track from

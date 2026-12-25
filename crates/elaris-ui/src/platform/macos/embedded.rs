@@ -88,7 +88,7 @@ struct Embedded {
     panel: Panel,
     device: crate::compose::DeviceKey,
     srgb: bool,
-    geometry: Option<(NSRect, f64, u32, usize, crate::ColorScheme)>,
+    geometry: Option<(NSRect, f64, u32, usize, crate::ColorScheme, bool)>,
     group: Option<String>,
     pending: Option<(wgpu::SurfaceTexture, crate::runtime::SubtreeCapture)>,
     /// Drawn this frame; presented by [`Hosts::present_drawn`] inside the window's transaction.
@@ -309,13 +309,14 @@ impl Hosts {
             None => (parent.bounds(), parent.isFlipped()),
         };
         let frame = frame_in_parent(bounds, flipped, capture.origin_px, capture.size, scale);
-        let geometry = (frame, scale, radius, order, scheme);
+        let interactive = rt.glass_interactive(key);
+        let geometry = (frame, scale, radius, order, scheme, interactive);
         let style = rt.glass_style();
         let changed = host.geometry != Some(geometry) || host.panel.style() != style;
         let resize = (host.config.width, host.config.height) != capture.size;
         if resize
             || host.panel.style() != style
-            || host.geometry.is_none_or(|(_, s, r, _, palette)| s != scale || r != radius || palette != scheme)
+            || host.geometry.is_none_or(|(_, s, r, _, palette, _)| s != scale || r != radius || palette != scheme)
         {
             host.presented = None;
         }
@@ -327,6 +328,15 @@ impl Hosts {
             let Some(mtm) = MainThreadMarker::new() else { return false };
             if host.panel.update(mtm, style, frame, scale, radius, order).is_none() {
                 return false;
+            }
+            if style == GlassStyle::Liquid && let Some(effect) = host.panel.container().subviews().firstObject() {
+                // SAFETY: The retained AppKit effect is on the main thread; macOS 27 added this BOOL setter.
+                unsafe {
+                    let supported: bool = msg_send![&*effect, respondsToSelector: objc2::sel!(setEffectIsInteractive:)];
+                    if supported {
+                        let _: () = msg_send![&*effect, setEffectIsInteractive: interactive];
+                    }
+                }
             }
             host.geometry = Some(geometry);
         }
