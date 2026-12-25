@@ -30,7 +30,7 @@ pub(in crate::ui) fn address_bar(
 ) -> El {
     let editing = editing(state);
     let radius = field_radius(state);
-    let horizontal = state.horizontal_tabs();
+    let horizontal = state.horizontal_bar();
     let field = if state.connected_tabs() {
         theme.address_field.alpha(1.0)
     } else if horizontal {
@@ -261,13 +261,13 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
         .help(state.status().or(address).unwrap_or("Search or type a URL"))
         .focusable(true)
         .command_hint(crate::shortcuts::Shortcut::FocusOmnibox)
-        .press_scale(if reduced || state.horizontal_tabs() {
+        .press_scale(if reduced || state.horizontal_bar() {
             1.0
         } else {
             theme::PRESS_SCALE
         })
         .on_press_tx(app::open_from_launcher);
-    let bar = if state.horizontal_tabs() {
+    let bar = if state.horizontal_bar() {
         bar.press_on_down()
     } else {
         bar
@@ -343,7 +343,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
             .map(|url| sidebar::copy_link(state, url, theme, reduced));
         bar.children(tab.map(|_| {
             let button = sidebar::site_controls(theme, theme::CLOSE_BUTTON).press_scale(1.0);
-            if state.horizontal_tabs() {
+            if state.horizontal_bar() {
                 button
                     .radius(theme::HORIZONTAL_CONTROL_RADIUS)
                     .continuous_corners()
@@ -375,7 +375,7 @@ fn launcher(bar: El, state: &AppState, theme: &Theme, reduced: bool, overlays: &
 }
 
 fn field_radius(state: &AppState) -> f32 {
-    if state.horizontal_tabs() {
+    if state.horizontal_bar() {
         theme::HORIZONTAL_TAB_RADIUS
     } else {
         theme::TOOLBAR_FIELD_RADIUS
@@ -406,7 +406,7 @@ fn suggestions_panel(
     // Flush with the field, which has no border while the suggestions hang from it.
     let top = y + height;
     let available = (cx.window_size().1 - top).min(theme::OMNIBOX_MAX_HEIGHT);
-    let radius = if state.horizontal_tabs() {
+    let radius = if state.horizontal_bar() {
         theme::HORIZONTAL_TAB_RADIUS + theme::TOOLBAR_RESULTS_PADDING
     } else {
         DROPDOWN_RADIUS
@@ -427,7 +427,7 @@ fn suggestions_panel(
             theme,
             available - 2.0 * theme::TOOLBAR_RESULTS_PADDING,
         ));
-    let panel = if state.horizontal_tabs() {
+    let panel = if state.horizontal_bar() {
         panel
     } else {
         panel.shadow(

@@ -122,7 +122,7 @@ fn a_collapsed_sidebar_floats_over_the_page_while_the_pointer_is_on_its_edge() {
     let inset = runtime.state.page_inset();
     assert_eq!(
         [panel[0], panel[1]],
-        [inset, crate::ui::theme::HEADER_HEIGHT],
+        [inset, crate::ui::theme::HORIZONTAL_STRIP_HEIGHT],
         "the floating sidebar starts directly below the visible toolbar"
     );
     let body = element_rect(&runtime, "sidebar-body").unwrap();
@@ -141,6 +141,27 @@ fn a_collapsed_sidebar_floats_over_the_page_while_the_pointer_is_on_its_edge() {
     settle_peek(&mut runtime, 0.2);
     assert!(element_rect(&runtime, "sidebar-peek").is_none());
     assert!(element_rect(&runtime, "sidebar-peek-zone").is_some());
+}
+
+#[test]
+fn a_floating_sidebar_leaves_out_the_buttons_its_toolbar_shows() {
+    let mut state = AppState::new(Some("one.example"));
+    state.settings.collapsed_toolbar = true;
+    state.settings.hide_idle_downloads_button = false;
+    state.sidebar.collapsed = true;
+    let runtime = peeking_runtime(state);
+    let labelled = |label: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .filter(|item| !item.exiting && item.role == "button")
+            .filter(|item| item.label.as_deref() == Some(label))
+            .count()
+    };
+    assert_eq!(labelled("Downloads"), 1);
+    let panel = element_rect(&runtime, "sidebar-peek").unwrap();
+    let settings = element_rect(&runtime, "sidebar-settings").expect("the sidebar keeps Settings");
+    assert!(settings[0] >= panel[0] && settings[0] + settings[2] <= panel[0] + panel[2]);
 }
 
 #[test]

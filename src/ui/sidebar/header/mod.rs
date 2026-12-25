@@ -73,6 +73,15 @@ pub(crate) fn shown(state: &AppState) -> bool {
     }
 }
 
+/// The toolbar row's height above the page.
+pub(in crate::ui) fn height(state: &AppState) -> f32 {
+    if state.collapsed_bar() {
+        theme::HORIZONTAL_STRIP_HEIGHT
+    } else {
+        theme::HEADER_HEIGHT
+    }
+}
+
 /// The toolbar's buttons atop the floating sidebar, while the hidden sidebar took the toolbar along.
 /// `layer` holds the bookmarks menu.
 pub(in crate::ui) fn peek_row(
@@ -114,8 +123,18 @@ pub(in crate::ui) fn peek_row(
         .child(lead)
 }
 
+/// Whether the sidebar is hidden and the toolbar's start area has no toggle to show it again.
+pub(in crate::ui) fn lacks_toggle(state: &AppState) -> bool {
+    state.sidebar.collapsed
+        && !state
+            .settings
+            .toolbar
+            .area(ToolbarArea::Start)
+            .contains(&ToolbarItem::SidebarToggle)
+}
+
 /// Leads a hidden sidebar's row with the toggle its toolbar lacks.
-fn with_toggle(lead: El, state: &AppState, theme: &Theme) -> El {
+pub(in crate::ui) fn with_toggle(lead: El, state: &AppState, theme: &Theme) -> El {
     lead.child(toggle_button(state, theme))
         .child(el().w(theme::HEADER_GROUP_GAP - theme::NAV_GAP))
 }
@@ -289,6 +308,9 @@ fn header_content(
     overlays: &mut Vec<El>,
     reduced: bool,
 ) -> El {
+    if state.collapsed_bar() {
+        return crate::ui::horizontal_tabs::collapsed_bar(state, cx, theme, overlays, reduced);
+    }
     let collapsed = state.sidebar.collapsed;
     // The toggle and navigation keep their place whether or not the Linux window controls show:
     // with the sidebar open they span its width, and the controls take the rest of the row.
@@ -306,13 +328,7 @@ fn header_content(
         lead = lead.pl(theme::SIDEBAR_PADDING + theme::ICON_BUTTON_INSET);
     }
     // A hidden sidebar always leaves its toggle here, wherever the toolbar keeps it.
-    if collapsed
-        && !state
-            .settings
-            .toolbar
-            .area(ToolbarArea::Start)
-            .contains(&ToolbarItem::SidebarToggle)
-    {
+    if lacks_toggle(state) {
         lead = with_toggle(lead, state, theme);
     }
     lead = lead.children(private_label(state, theme));

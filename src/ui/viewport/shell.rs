@@ -4,7 +4,7 @@ use super::layout;
 use super::overlay::header_above_page;
 use super::toolbar;
 use crate::app::AppState;
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::Theme;
 use elaris_ui::El;
 
 pub(in crate::ui) fn top_inset(state: &AppState) -> f32 {
@@ -20,7 +20,7 @@ pub(in crate::ui) fn top_inset(state: &AppState) -> f32 {
             state.page_inset()
         }
     } else if !state.compact_toolbar() && header_above_page(state) {
-        theme::HEADER_HEIGHT
+        crate::ui::sidebar::header::height(state)
     } else {
         state.page_inset()
     }

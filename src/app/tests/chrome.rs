@@ -355,10 +355,22 @@ fn hiding_the_sidebar_moves_its_address_bar_into_the_toolbar() {
     runtime.update(|state, _| state.sidebar.collapsed = true);
     runtime.frame(2.0);
     runtime.frame(3.0);
+    // It is the horizontal layout's toolbar, without tabs and with the sidebar's toggle.
     let address = rect(&runtime, "toolbar-address-bar");
-    assert!(address[1] + address[3] <= theme::HEADER_HEIGHT);
-    assert!(runtime.presented("site-controls").is_some());
-    assert!(runtime.presented("copy-link").is_some());
+    let header = rect(&runtime, "header");
+    assert_eq!(header[3], theme::HORIZONTAL_STRIP_HEIGHT);
+    assert_eq!(address[3], theme::HORIZONTAL_FIELD_HEIGHT);
+    assert!(address[1] >= 0.0 && address[1] + address[3] <= header[3]);
+    let page = rect(&runtime, "page-layout");
+    assert_eq!(page[1], header[3]);
+    assert_eq!(page[..2], crate::ui::viewport::page_origin(&runtime.state));
+    assert!(runtime.presented("horizontal-tab-strip").is_none());
+    for key in ["toggle-sidebar", "back", "site-controls", "copy-link"] {
+        assert!(runtime.presented(key).is_some(), "{key}");
+    }
+    for key in ["horizontal-extensions", "toolbar-profile", "toolbar-menu"] {
+        assert!(rect(&runtime, key)[0] >= address[0] + address[2], "{key}");
+    }
 
     // Showing the sidebar again returns the address bar to it.
     runtime.update(|state, _| state.sidebar.collapsed = false);

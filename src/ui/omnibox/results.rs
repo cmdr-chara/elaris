@@ -29,7 +29,7 @@ fn row_padding(state: &AppState) -> f32 {
 }
 
 fn row_radius(state: &AppState) -> f32 {
-    if state.horizontal_tabs() {
+    if state.horizontal_bar() {
         theme::HORIZONTAL_TAB_RADIUS
     } else if state.inline_omnibox() {
         theme::TOOLBAR_INNER_RADIUS
@@ -56,14 +56,14 @@ pub(super) fn results(
     theme: &Theme,
     results_limit: f32,
 ) -> El {
-    let height = if state.horizontal_tabs() {
+    let height = if state.horizontal_bar() {
         theme::HORIZONTAL_FIELD_HEIGHT
     } else if state.inline_omnibox() {
         theme::ROW_HEIGHT
     } else {
         theme::OMNIBOX_ROW_HEIGHT
     };
-    let bottom = if state.horizontal_tabs() {
+    let bottom = if state.horizontal_bar() {
         row_radius(state)
     } else {
         bottom_radius(height)
@@ -166,7 +166,7 @@ fn result_row(
             state.choose_suggestion(choice.clone(), tx);
         });
     let panel = !state.inline_omnibox();
-    if state.horizontal_tabs() && selected {
+    if state.horizontal_bar() && selected {
         result = result
             .fill(theme.text.alpha(0.10))
             .border(0.0, elaris_ui::Color::TRANSPARENT);
@@ -193,7 +193,7 @@ fn result_row(
         (suggestion.title.as_str(), suggestion.detail.as_str())
     };
     let primary = text(title)
-        .font(theme::row_type(selected && !state.horizontal_tabs()))
+        .font(theme::row_type(selected && !state.horizontal_bar()))
         .color(theme.text)
         .single_line()
         .truncate();
@@ -201,7 +201,7 @@ fn result_row(
     // only, while keeping every category in the accessible name above.
     let command = matches!(suggestion.action, Action::RunCommand(_));
     let secondary = || {
-        text(if state.horizontal_tabs() && !command {
+        text(if state.horizontal_bar() && !command {
             format!("– {detail}")
         } else {
             detail.to_owned()

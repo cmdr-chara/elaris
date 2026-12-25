@@ -72,7 +72,7 @@ pub(crate) fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         if state.horizontal_tabs() {
             theme::HORIZONTAL_STRIP_HEIGHT
         } else {
-            theme::HEADER_HEIGHT
+            sidebar::header::height(state)
         },
         sidebar::peek_controls_inset(state),
     ));

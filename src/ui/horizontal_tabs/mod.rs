@@ -18,7 +18,7 @@ use crate::ui::toolbar::{self as areas, Bar};
 use elaris_core::settings::{ToolbarArea, ToolbarItem};
 pub(in crate::ui) use tab::{active_tab, icon_only};
 use tab::{divider, section_view};
-use toolbar::{navigation, new_tab_button, overflow_menu};
+use toolbar::{navigation, navigation_contents, new_tab_button, overflow_menu};
 pub(in crate::ui) use widths::full_tab;
 use widths::{fixed_width, joined, regular_widths, unit_width};
 
@@ -72,6 +72,38 @@ fn titlebar_row(key: &'static str, inset: f32, theme: &Theme) -> El {
     }
     let _ = (inset, theme);
     bar.pl(theme::HORIZONTAL_VIEWPORT_INSET)
+}
+
+/// The toolbar a hidden vertical sidebar leaves above the page: this layout's toolbar in the title
+/// bar, without the tabs, led by the sidebar's toggle.
+pub(super) fn collapsed_bar(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    theme: &Theme,
+    overlays: &mut Vec<El>,
+    reduced: bool,
+) -> El {
+    #[cfg(elaris_ui = "macos")]
+    let inset = cx.titlebar_inset();
+    #[cfg(not(elaris_ui = "macos"))]
+    let inset = 0.0;
+    let mut bar = titlebar_row("header", inset, theme)
+        .role("toolbar")
+        .label("Browser controls")
+        .absolute(0.0, 0.0)
+        // The field ends level with the page below it.
+        .pr(theme::VIEWPORT_INSET);
+    if header::lacks_toggle(state) {
+        bar = header::with_toggle(bar, state, theme);
+    }
+    bar = bar
+        .children(header::private_label(state, theme))
+        .children(navigation_contents(state, cx, theme, overlays, reduced));
+    #[cfg(elaris_ui = "linux")]
+    {
+        bar = bar.children(header::linux_window_controls(state, theme));
+    }
+    bar
 }
 
 pub(super) fn view(

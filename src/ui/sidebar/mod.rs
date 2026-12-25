@@ -290,7 +290,7 @@ pub(crate) fn peek(
     let top = if show_peek_header {
         0.0
     } else {
-        theme::HEADER_HEIGHT
+        header::height(state)
     };
     // Pinned to the window's edges, so a window resize carries them along without a view run.
     let along_edge = |el: El| {

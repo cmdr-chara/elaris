@@ -96,6 +96,7 @@ fn settings_screenshots() {
                 "horizontal-overflow",
                 "address-idle",
                 "sidebar-address-idle",
+                "sidebar-collapsed",
                 "address-loading",
                 "sidebar-player",
                 "sidebar-player-live",
@@ -631,6 +632,7 @@ pub(super) fn fixture(key: &'static str) -> AppState {
             }
             state.browser.activate_tab(active);
         }
+        "sidebar-collapsed" => state.sidebar.collapsed = true,
         "sidebar-address-idle" => {
             state.set_address_bar(elaris_core::settings::AddressBarPosition::Sidebar);
         }

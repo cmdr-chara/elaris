@@ -119,6 +119,20 @@ impl super::AppState {
                 || (self.sidebar.collapsed && self.settings.collapsed_toolbar))
     }
 
+    /// Whether a hidden sidebar leaves the horizontal layout's toolbar, without its tabs, in the
+    /// title bar. The compact toolbar keeps its own style.
+    pub(crate) fn collapsed_bar(&self) -> bool {
+        self.sidebar.collapsed
+            && !self.horizontal_tabs()
+            && self.toolbar_address_bar()
+            && !self.compact_toolbar()
+    }
+
+    /// Whether the address bar takes the horizontal layout's style.
+    pub(crate) fn horizontal_bar(&self) -> bool {
+        self.horizontal_tabs() || self.collapsed_bar()
+    }
+
     /// Whether the hidden sidebar takes the toolbar with it, leaving the page the whole window.
     pub(crate) fn toolbar_hidden(&self) -> bool {
         self.sidebar.collapsed && !self.is_mini() && !self.toolbar_address_bar()

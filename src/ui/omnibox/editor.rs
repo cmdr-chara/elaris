@@ -100,7 +100,7 @@ pub(super) fn editor(state: &AppState, suggestions: &[Suggestion], theme: &Theme
         .caret(theme.text, theme.selection)
         .selection_style(SelectionStyle::new(theme.selection).ink(theme.text))
         .placeholder(
-            if state.horizontal_tabs() && state.omnibox.scope == Scope::All {
+            if state.horizontal_bar() && state.omnibox.scope == Scope::All {
                 ""
             } else {
                 placeholder.as_str()

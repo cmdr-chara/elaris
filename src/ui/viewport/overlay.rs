@@ -3,7 +3,7 @@
 //! Where the page sits in the window, and the overlays drawn over it.
 
 use crate::app::AppState;
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::Theme;
 use elaris_ui::tok::type_;
 use elaris_ui::{El, el, text};
 
@@ -66,7 +66,7 @@ pub(crate) fn page_origin(state: &AppState) -> [f32; 2] {
     let top = if state.compact_toolbar() {
         inset + super::toolbar::reserved_height(state)
     } else if header_above_page(state) {
-        theme::HEADER_HEIGHT
+        crate::ui::sidebar::header::height(state)
     } else {
         inset
     };

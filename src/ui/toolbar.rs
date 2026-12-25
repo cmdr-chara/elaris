@@ -140,15 +140,17 @@ pub(in crate::ui) fn area_with_glass(
     layer: &mut Vec<El>,
     mut glass_cx: Option<&mut elaris_ui::Cx<AppState>>,
 ) -> Option<El> {
-    let items = state.toolbar().area(area);
+    let items = area_items(state, area, bar);
     let reserved = reserved(state, area);
     let Some(customizing) = &state.toolbar_customize else {
         let mut pins = visible_pins(state, false);
-        let shown = shown(state, items, bar);
+        let shown = shown(state, area, bar);
         let size = RowSize::measure(shown.iter().map(|&(_, item)| item));
+        // A hidden sidebar's toolbar keeps the dock its start area had.
+        let docks = bar == Bar::Vertical || (state.collapsed_bar() && area == ToolbarArea::Start);
         let minimum_dock = minimum_dock_width(state, bar);
         let spacer = size.spacer_width(reserved, &[SPACER], minimum_dock, bar);
-        let dock_width = if bar == Bar::Vertical && size.docks > 0 {
+        let dock_width = if docks && size.docks > 0 {
             let count = state.browser.spaces().len() as f32;
             // A Start row outside the sidebar is not constrained by the remembered sidebar width.
             let budget = if area == ToolbarArea::Start && !header::start_in_sidebar(state) {
@@ -167,7 +169,7 @@ pub(in crate::ui) fn area_with_glass(
                     let index = pins.next().expect("visible toolbar pin");
                     return (item, pinned_extension_button(state, theme, index));
                 }
-                if item == ToolbarItem::Spaces && bar == Bar::Vertical {
+                if item == ToolbarItem::Spaces && docks {
                     return (
                         item,
                         spaces::dock(state, theme, dock_width, glass_cx.as_deref_mut())
@@ -305,18 +307,44 @@ fn arrange(
     }
 }
 
+/// The buttons `area` holds in `bar`. A hidden sidebar's toolbar keeps the start area of the
+/// vertical layout and ends like the horizontal one.
+fn area_items(state: &AppState, area: ToolbarArea, bar: Bar) -> &[ToolbarItem] {
+    if state.collapsed_bar() && bar == Bar::Horizontal && area == ToolbarArea::End {
+        state.settings.horizontal_toolbar.area(area)
+    } else {
+        state.toolbar().area(area)
+    }
+}
+
+/// Whether a hidden sidebar's toolbar already shows `item`, so that `area` leaves it out: its end
+/// skips what its start has, and the floating sidebar's bottom row skips what its end has.
+fn shown_elsewhere(state: &AppState, area: ToolbarArea, bar: Bar, item: ToolbarItem) -> bool {
+    if !state.collapsed_bar() || area != ToolbarArea::End || item == ToolbarItem::Spacer {
+        return false;
+    }
+    match bar {
+        Bar::Horizontal => state.settings.toolbar.start.contains(&item),
+        // The sidebar's dock of spaces is more than the toolbar's menu of them.
+        Bar::Vertical => {
+            item != ToolbarItem::Spaces && state.settings.horizontal_toolbar.end.contains(&item)
+        }
+    }
+}
+
 /// Buttons the current layout and settings leave visible, at their original indices.
-fn visible_items<'a>(
-    state: &'a AppState,
-    items: &'a [ToolbarItem],
+fn visible_items(
+    state: &AppState,
+    area: ToolbarArea,
     bar: Bar,
-) -> impl Iterator<Item = (usize, ToolbarItem)> + 'a {
-    items
+) -> impl Iterator<Item = (usize, ToolbarItem)> + '_ {
+    area_items(state, area, bar)
         .iter()
         .copied()
         .enumerate()
+        .filter(move |&(_, item)| !shown_elsewhere(state, area, bar, item))
         .filter(move |&(_, item)| match item {
-            ToolbarItem::SidebarToggle => bar == Bar::Vertical,
+            ToolbarItem::SidebarToggle => !state.horizontal_tabs(),
             ToolbarItem::Spaces => state.has_spaces(),
             ToolbarItem::Back | ToolbarItem::Forward | ToolbarItem::Reload => {
                 !state.compact_toolbar()
@@ -330,8 +358,8 @@ fn visible_items<'a>(
 }
 
 /// A horizontal toolbar also has no spacer at either end or beside another.
-fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, ToolbarItem)> {
-    let mut shown: Vec<_> = visible_items(state, items, bar)
+fn shown(state: &AppState, area: ToolbarArea, bar: Bar) -> Vec<(usize, ToolbarItem)> {
+    let mut shown: Vec<_> = visible_items(state, area, bar)
         .flat_map(|(index, item)| {
             let copies = match item {
                 ToolbarItem::Extensions if bar == Bar::Vertical => {
@@ -357,8 +385,7 @@ fn shown(state: &AppState, items: &[ToolbarItem], bar: Bar) -> Vec<(usize, Toolb
 
 /// Whether `area` shows anything but spacers in the vertical layout.
 pub(in crate::ui) fn has_buttons(state: &AppState, area: ToolbarArea) -> bool {
-    visible_items(state, state.toolbar().area(area), Bar::Vertical)
-        .any(|(_, item)| item != ToolbarItem::Spacer)
+    visible_items(state, area, Bar::Vertical).any(|(_, item)| item != ToolbarItem::Spacer)
 }
 
 /// The width of `count` buttons side by side.
@@ -506,12 +533,12 @@ fn customize_width(items: &[ToolbarItem], reserved: Option<f32>) -> f32 {
 /// The width an area takes in a horizontal toolbar, each button with the gap after it, for rows
 /// that lay out by measure.
 pub(in crate::ui) fn area_width(state: &AppState, area: ToolbarArea) -> f32 {
-    let items = state.toolbar().area(area);
+    let items = area_items(state, area, Bar::Horizontal);
     let step = theme::ICON_BUTTON + theme::NAV_GAP;
     if state.toolbar_customize.is_some() {
         return items.len().max(1) as f32 * step;
     }
-    shown(state, items, Bar::Horizontal)
+    shown(state, area, Bar::Horizontal)
         .into_iter()
         .map(|(_, item)| match item {
             ToolbarItem::Spacer => SPACER + theme::NAV_GAP,
@@ -565,7 +592,7 @@ pub(crate) fn sidebar_min_width(state: &AppState) -> f32 {
             let width = if state.toolbar_customize.is_some() {
                 customize_width(items, Some(reserved))
             } else {
-                let size = RowSize::measure(visible_items(state, items, Bar::Vertical).flat_map(
+                let size = RowSize::measure(visible_items(state, area, Bar::Vertical).flat_map(
                     |(_, item)| {
                         let copies = if item == ToolbarItem::Extensions {
                             visible_pins(state, false).count()
@@ -720,7 +747,7 @@ fn horizontal_pin_width(state: &AppState) -> f32 {
         // Count the actual toolbar items without recursively measuring the pin strip itself.
         let fixed: f32 = [ToolbarArea::Start, ToolbarArea::End]
             .into_iter()
-            .flat_map(|area| shown(state, state.toolbar().area(area), Bar::Horizontal))
+            .flat_map(|area| shown(state, area, Bar::Horizontal))
             .map(|(_, item)| {
                 if item == ToolbarItem::Spacer {
                     SPACER + theme::NAV_GAP
