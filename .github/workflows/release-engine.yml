@@ -61,7 +61,7 @@ jobs:
             linux-x86_64|linux-aarch64) test "$(uname -sm)" = "Linux $ELARIS_LINUX_ARCH" ;;
             *) exit 1 ;;
           esac
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - id: native-source
@@ -98,7 +98,7 @@ jobs:
         # docs/release.md.
         if: steps.engine-key.outputs.cacheable == 'true' && env.REBUILD_ENGINE != 'true'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-engine-cache
           key: ${{ steps.engine-key.outputs.key }}
@@ -118,7 +118,7 @@ jobs:
       - name: Restore Ladybird compiler and vcpkg archives
         id: native-cache
         if: steps.validated.outputs.hit != 'true' && env.REBUILD_ENGINE != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .release-ccache
@@ -178,7 +178,7 @@ jobs:
       - name: Save a warmed engine only after its relocation and launch checks
         if: inputs.warm && github.ref == 'refs/heads/main' && steps.development.outputs.name != '' && steps.build.outcome == 'success' && steps.engine-cache.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-engine-cache
           key: ${{ steps.engine-key.outputs.key }}
@@ -228,7 +228,7 @@ jobs:
         if: >-
           always() && github.ref == 'refs/heads/main' && env.REBUILD_ENGINE != 'true' && steps.native-cache.outputs.cache-hit != 'true' &&
           (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .release-ccache

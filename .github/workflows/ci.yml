@@ -29,7 +29,7 @@ jobs:
       skip-framework: ${{ steps.changes.outputs.skip-framework }}
       skip-updater: ${{ steps.changes.outputs.skip-updater }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -72,7 +72,7 @@ jobs:
       matrix:
         os: [macos-15, ubuntu-26.04, ubuntu-26.04-arm]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - run: bash .github/fetch-engine.sh ladybird
@@ -83,12 +83,12 @@ jobs:
       - name: Install clang-format for the shared formatting check
         if: matrix.os == 'ubuntu-26.04' && needs.ui-source.outputs.skip-bridge != 'true'
         run: sudo apt-get install -y --no-install-recommends clang-format
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.98.0
           components: rustfmt, clippy
       # Pull requests restore main's cache but do not save their own: it saved a gigabyte per job per push.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Refresh workspace lockfile version
@@ -138,15 +138,15 @@ jobs:
       # As `./elaris check` does: fail when what a frame copies from the last one differs from a fresh paint.
       RUNE_PAINT_KEEP_STRICT: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install Linux system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.98.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo update --workspace
@@ -165,14 +165,14 @@ jobs:
           - {runner: ubuntu-24.04-arm, arch: aarch64}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.98.0
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test authenticated AppImage acquisition

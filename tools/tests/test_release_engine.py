@@ -1,6 +1,7 @@
 import argparse
 import contextlib
 import os
+import re
 import plistlib
 import shutil
 import subprocess
@@ -227,7 +228,9 @@ class ExactReleaseEngine(unittest.TestCase):
         workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
         producer = (workflows / "release-engine.yml").read_text()
         self.assertIn("steps.engine-key.outputs.cacheable == 'true' && steps.build.outcome == 'success'", producer)
-        cache = "uses: actions/cache/save@v4\n        with:\n          path: build/release-engine-cache"
+        cache = re.search(
+            r"uses: actions/cache/save@\S+(?: # \S+)?\n        with:\n          path: build/release-engine-cache", producer,
+        ).group(0)
         self.assertLess(producer.index("id: development"), producer.index(cache))
         self.assertIn("inputs.warm && github.ref == 'refs/heads/main' && steps.development.outputs.name != ''",
                       producer.split(cache)[0])

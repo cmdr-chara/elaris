@@ -56,7 +56,7 @@ jobs:
             *) echo "Unsupported Linux release architecture: $ELARIS_LINUX_ARCH" >&2; exit 1 ;;
           esac
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - run: bash .github/fetch-engine.sh ladybird
@@ -86,12 +86,12 @@ jobs:
         id: app-cache
         if: ${{ steps.app-key.outputs.key != '' }}
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-app-cache
           key: ${{ steps.app-key.outputs.key }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         # Cargo dependencies and build output are only rebuilt when the exact executable cache missed.
         if: ${{ steps.app-cache.outputs.cache-hit != 'true' }}
         with:
@@ -176,7 +176,7 @@ jobs:
       - name: Save the engine after packaged-browser checks
         if: github.ref == 'refs/heads/main' && needs.engine.outputs.save-key != ''
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-engine-cache
           key: ${{ needs.engine.outputs.save-key }}
@@ -184,7 +184,7 @@ jobs:
       - name: Save verified Elaris executable
         if: ${{ steps.bundle.outputs.app-cache-ready == 'true' && steps.app-cache.outputs.cache-hit != 'true' && hashFiles('build/release-app-cache/manifest.json') != '' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-app-cache
           key: ${{ steps.app-key.outputs.key }}
@@ -270,7 +270,7 @@ jobs:
 
       - name: Keep the install prefix even if packaging failed
         if: always() && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: elaris-linux-${{ env.ELARIS_LINUX_ARCH }}-build
           path: build/linux/Elaris

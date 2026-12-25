@@ -64,7 +64,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
       - name: Check out Elaris and pinned Ladybird
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - id: native-source
@@ -144,7 +144,7 @@ jobs:
       - name: Restore Ladybird dependency and compiler caches
         if: steps.runtime.outputs.hit != 'true'
         id: native-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .git/modules/Build/caches/vcpkg-binary-cache
@@ -328,7 +328,7 @@ jobs:
 
       - name: Upload Linux build diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ladybird-bridge-linux-diagnostics
           if-no-files-found: ignore
@@ -344,7 +344,7 @@ jobs:
         if: >-
           always() && github.ref == 'refs/heads/main' && steps.native-cache.outputs.cache-hit != 'true' &&
           (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .git/modules/Build/caches/vcpkg-binary-cache

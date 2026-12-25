@@ -87,7 +87,7 @@ jobs:
           fi
           echo "release_route=$route" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -132,11 +132,11 @@ jobs:
             exit 1
           }
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.98.0
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: browser-tests
           save-if: false
@@ -173,7 +173,7 @@ jobs:
       ELARIS_JOBS: "2"
       CARGO_BUILD_JOBS: "2"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - run: bash .github/fetch-engine.sh ladybird
@@ -203,12 +203,12 @@ jobs:
         id: app-cache
         if: ${{ steps.app-key.outputs.key != '' }}
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-app-cache
           key: ${{ steps.app-key.outputs.key }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         # Cargo dependencies and build output are only rebuilt when the exact executable cache missed.
         if: ${{ steps.app-cache.outputs.cache-hit != 'true' }}
         with:
@@ -217,7 +217,7 @@ jobs:
 
       - name: Cache the pinned Sparkle SDK
         if: startsWith(github.ref, 'refs/tags/v') && inputs.channel != 'canary' && vars.ELARIS_ENABLE_PUBLIC_UPDATES == 'approved' && !contains(github.ref_name, '-alpha.')
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/elaris-sparkle-sdk
           key: sparkle-${{ hashFiles('packaging/macos/sparkle.py') }}
@@ -289,7 +289,7 @@ jobs:
       - name: Save the engine after packaged-browser checks
         if: github.ref == 'refs/heads/main' && needs.engine.outputs.save-key != ''
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-engine-cache
           key: ${{ needs.engine.outputs.save-key }}
@@ -297,7 +297,7 @@ jobs:
       - name: Save verified Elaris executable
         if: ${{ steps.bundle.outputs.app-cache-ready == 'true' && steps.app-cache.outputs.cache-hit != 'true' && hashFiles('build/release-app-cache/manifest.json') != '' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/release-app-cache
           key: ${{ steps.app-key.outputs.key }}
@@ -377,7 +377,7 @@ jobs:
 
       - name: Upload the short-lived signing input
         if: contains(fromJSON('["canary", "tag", "signed-test"]'), needs.verify.outputs.release_route)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: elaris-macos-signing-input
           path: ${{ runner.temp }}/elaris-macos-signing-input.tar
@@ -401,11 +401,11 @@ jobs:
     env:
       ELARIS_VERSION: ${{ needs.verify.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: elaris-macos-signing-input
           path: ${{ runner.temp }}/signing-input
@@ -509,8 +509,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Download the verified macOS package files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -592,8 +591,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Download the verified macOS package files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
