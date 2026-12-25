@@ -153,12 +153,44 @@ impl Service {
 
     pub fn poll(&self, window: &mut Window, lists: &mut Vec<CustomContentBlockerList>) -> bool {
         let state = self.state.lock().unwrap();
-        if state.revision == window.revision {
+        // A new window can poll the shared policy before its on-ready callback asks to
+        // start the engine. An already published policy must satisfy that request too.
+        #[cfg(feature = "ladybird-bridge")]
+        let starting_with_policy = window.starting && state.revision != 0;
+        #[cfg(not(feature = "ladybird-bridge"))]
+        let starting_with_policy = false;
+        if state.revision == window.revision && !starting_with_policy {
             return false;
         }
         window.revision = state.revision;
         window.status.clone_from(&state.status);
         lists.clone_from(&state.lists);
         true
+    }
+}
+
+#[cfg(all(test, feature = "ladybird-bridge"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starting_a_window_after_it_polled_the_policy_does_not_wait_for_another_revision() {
+        let service = Service::default();
+        let mut window = Window::default();
+        let mut lists = Vec::new();
+        // A window waiting on the first publication must not start with an empty policy.
+        window.starting = true;
+        assert!(!service.poll(&mut window, &mut lists));
+
+        // A window may observe an existing profile's policy before its on-ready callback.
+        window.starting = false;
+        service.state.lock().unwrap().revision = 1;
+        assert!(service.poll(&mut window, &mut lists));
+        assert!(!service.poll(&mut window, &mut lists));
+        window.starting = true;
+        assert!(service.poll(&mut window, &mut lists));
+        // Consuming the start request must not keep producing change notifications.
+        window.starting = false;
+        assert!(!service.poll(&mut window, &mut lists));
     }
 }
