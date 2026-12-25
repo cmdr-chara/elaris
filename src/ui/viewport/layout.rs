@@ -56,7 +56,12 @@ fn page_layout(state: &AppState) -> El {
                 tx.live_only();
             }
             state.split_rect = rect;
-            state.browser.set_viewport([rect[2], rect[3]]);
+            let size = [rect[2], rect[3]];
+            if crate::ui::sidebar::resize::active(state) {
+                state.browser.resize_viewport_async(size);
+            } else {
+                state.browser.set_viewport(size);
+            }
         })
         .h(0.0)
         .grow(1.0)

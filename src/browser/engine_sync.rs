@@ -535,6 +535,10 @@ impl Browser {
     /// Tells the engine what changed about each tab: whether it is shown and focused, the
     /// viewport it lays out in, and its first page.
     pub(super) fn sync_engine(&mut self) {
+        self.sync_engine_with_resize(true);
+    }
+
+    pub(super) fn sync_engine_with_resize(&mut self, _wait_for_frame: bool) {
         let Some(engine) = &self.engine else {
             return;
         };
@@ -694,7 +698,7 @@ impl Browser {
                         || leaving.is_some())
                 {
                     #[cfg(all(feature = "ladybird-bridge", target_os = "macos"))]
-                    if hosted && on_screen && applied.viewport.is_some() {
+                    if _wait_for_frame && hosted && on_screen && applied.viewport.is_some() {
                         elaris::ladybird::schedule_resize(
                             id.raw(),
                             width,

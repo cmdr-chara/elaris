@@ -151,12 +151,16 @@ pub(crate) fn settle(state: &mut AppState, tx: &mut Tx) -> bool {
     true
 }
 
+pub(crate) fn active(state: &AppState) -> bool {
+    let motion = &state.sidebar.resize_motion;
+    motion.dragging || motion.spring.is_some()
+}
+
 /// Widens a sidebar at rest that is too narrow for its toolbar rows, as a saved width can be, or
 /// one from before the toolbar changed. The settings keep the width the user chose. True when the
 /// view needs building for it.
 pub(crate) fn widen(state: &mut AppState, tx: &mut Tx) -> bool {
-    let motion = &state.sidebar.resize_motion;
-    if motion.dragging || motion.spring.is_some() || state.horizontal_tabs() || state.is_mini() {
+    if active(state) || state.horizontal_tabs() || state.is_mini() {
         return false;
     }
     let min = toolbar::sidebar_min_width(state);

@@ -7,6 +7,22 @@ use elaris_ui::{Key as RuneKey, KeyEvent, Mods};
 use std::sync::Arc;
 
 #[test]
+fn asynchronous_viewport_changes_reach_the_page_without_waiting_for_poll() {
+    let (mut browser, fake) = ready();
+    let tab = browser.open_tab("example.com").unwrap();
+    browser.poll();
+    let _ = sent(&fake);
+    for width in [96, 91, 94] {
+        browser.resize_viewport_async([width as f32, 50.0]);
+        assert_eq!(sent(&fake), [view(tab, resize(width, 50, 1.0))]);
+        browser.poll();
+        assert!(sent(&fake).is_empty());
+    }
+    browser.set_viewport([110.0, 50.0]);
+    assert_eq!(sent(&fake), [view(tab, resize(110, 50, 1.0))]);
+}
+
+#[test]
 fn only_the_active_tab_is_shown_resized_and_focused() {
     let (mut browser, fake) = ready();
     browser.set_viewport_focus(true);
