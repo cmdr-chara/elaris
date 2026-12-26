@@ -124,7 +124,8 @@ jobs:
             .release-ccache
             .git/modules/Build/caches/vcpkg-binary-cache
           key: ${{ steps.linux.outputs.prefix || steps.macos.outputs.prefix }}-${{ steps.native-source.outputs.trees }}
-          restore-keys: ${{ steps.linux.outputs.prefix || steps.macos.outputs.prefix }}-
+          # Only cache warming falls back to the newest compiler archives; release builds restore an exact match.
+          restore-keys: ${{ inputs.warm && format('{0}-', steps.linux.outputs.prefix || steps.macos.outputs.prefix) || '' }}
 
       - name: Compile the pinned engine, Elaris bridge and helpers
         id: build
