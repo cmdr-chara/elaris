@@ -754,9 +754,12 @@ def release(
             _sign_target(target, identity, keychain)
         verify_application(app, credentials.team_id)
 
-        _run([ROOT / "packaging" / "macos" / "make-dmg.sh", app, dmg, volume_name])
+    # The disk image tool runs with no signing keychain; a second one is opened only to sign the image.
+    _run([ROOT / "packaging" / "macos" / "make-dmg.sh", app, dmg, volume_name])
+    with TemporaryKeychain(credentials) as keychain:
+        identity = _identity_for_team(keychain, credentials.team_id)
         _run(["codesign", "--force", "--sign", identity, "--keychain", keychain, "--timestamp", dmg])
-        _verify_dmg_signature(dmg, credentials.team_id)
+    _verify_dmg_signature(dmg, credentials.team_id)
     # Do not launch the browser while the temporary signing keychain is unlocked.
     _smoke_test_signed_application(app)
     submission_id = _notarize(dmg, credentials, public_output=public_output)

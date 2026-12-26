@@ -472,6 +472,39 @@ class CredentialAndSigningTests(unittest.TestCase):
         ]
         self.assertEqual(commands[commands.index(validation) + 1], assessment)
 
+    def test_disk_image_is_built_without_an_open_signing_keychain(self):
+        events = []
+
+        class Keychain:
+            def __enter__(self):
+                events.append("open")
+                return Path("temporary.keychain-db")
+
+            def __exit__(self, *_args):
+                events.append("close")
+
+        def run(command, *_args, **_kwargs):
+            if str(command[0]).endswith("make-dmg.sh"):
+                events.append("make-dmg")
+            elif command[0] == "codesign" and "--sign" in command:
+                events.append("sign-dmg")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(signing, "load_credentials", return_value=self.credentials()), \
+             patch.object(signing, "signing_plan", return_value=[]), \
+             patch.object(signing, "TemporaryKeychain", side_effect=lambda _credentials: Keychain()), \
+             patch.object(signing, "_identity_for_team", return_value="identity"), \
+             patch.object(signing, "verify_application"), \
+             patch.object(signing, "_smoke_test_signed_application"), \
+             patch.object(signing, "_verify_dmg_signature"), \
+             patch.object(signing, "_notarize", return_value="submission-id"), \
+             patch.object(signing, "_verify_mounted_image"), \
+             patch.object(signing, "_write_release_metadata"), \
+             patch.object(signing, "_run", side_effect=run):
+            signing.release(Path("Elaris.app"), Path("entitlements"), Path(directory) / "Elaris.dmg", "Elaris")
+        self.assertEqual(events, ["open", "close", "make-dmg", "open", "sign-dmg", "close"])
+
     def test_public_notarization_failure_does_not_log_private_response(self):
         submission = subprocess.CompletedProcess(
             ["xcrun"], 65, '{"id":"private-submission","status":"Rejected"}', "private-detail",
@@ -498,7 +531,7 @@ class CredentialAndSigningTests(unittest.TestCase):
              patch.object(signing, "_write_release_metadata"), \
              patch.object(signing, "_run"):
             def smoke(_app):
-                keychain.return_value.__exit__.assert_called_once()
+                self.assertEqual(keychain.return_value.__exit__.call_count, 2)
                 self.assertFalse(set(signing.REQUIRED_CREDENTIALS) & os.environ.keys())
 
             with patch.object(signing, "_smoke_test_signed_application", side_effect=smoke) as run:

@@ -328,7 +328,7 @@ jobs:
         if: needs.verify.outputs.release_route == 'unsigned-test'
         run: |
           mkdir -p dist
-          brew install create-dmg
+          PATH="$(bash packaging/macos/install-create-dmg.sh "$RUNNER_TEMP/create-dmg"):$PATH"
           image="dist/Elaris-${ELARIS_VERSION}-macos-arm64-unsigned-test.dmg"
           packaging/macos/make-dmg.sh build/Elaris.app "$image" Elaris
           echo "Package status: unsigned development test image; not for distribution" > dist/BUILD-INFO.txt
@@ -416,8 +416,8 @@ jobs:
       - name: Prepare release metadata
         run: mkdir -p dist && cp build/BUILD-INFO.txt dist/BUILD-INFO.txt
 
-      - name: Install DMG packaging tool
-        run: brew install create-dmg
+      - name: Install the pinned DMG packaging tool
+        run: bash packaging/macos/install-create-dmg.sh "$RUNNER_TEMP/create-dmg" >> "$GITHUB_PATH"
 
       - name: Sign, package, notarize, staple and verify
         env:

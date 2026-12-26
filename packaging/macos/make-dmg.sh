@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Elaris disk image: the app beside an Applications link, in a 660x400 window.
 # Usage: make-dmg.sh <Elaris.app> <output.dmg> [volume name]
-# Needs create-dmg (brew install create-dmg).
+# Needs create-dmg (brew install create-dmg, or packaging/macos/install-create-dmg.sh for the pinned release).
 set -euo pipefail
 
 app="$1"
