@@ -47,7 +47,8 @@ the website does not store installers or decide what an installed application tr
 signed updater feeds above are independent of the website.
 
 For a prompt rebuild after publication, set a fine-grained token scoped to the landing
-repository (Contents: write) as the browser repository secret `LANDING_DISPATCH_TOKEN`.
+repository (Contents: write) as the secret `LANDING_DISPATCH_TOKEN` of the browser's
+`landing-dispatch` environment. Limit that environment's deployment branches and tags to `v*`.
 Set `DEPLOY_HOOK_URL` in the landing repository to its hosting provider's deploy hook.
 The browser workflow verifies that a published beta or stable release is immutable before
 sending `release-published` to the landing workflow. If no dispatch token is configured,
