@@ -13,7 +13,8 @@ cd "$(git rev-parse --show-toplevel)"
 version="${1:?usage: scripts/vendor-naga.sh <version>}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://static.crates.io/crates/naga/naga-$version.crate" -o "$tmp/crate.tar.gz"
+source scripts/lib/fetch-crate.sh
+fetch_crate naga "$version" "$tmp/crate.tar.gz"
 tar -xzf "$tmp/crate.tar.gz" -C "$tmp"
 rm -rf vendor/naga
 mv "$tmp/naga-$version" vendor/naga

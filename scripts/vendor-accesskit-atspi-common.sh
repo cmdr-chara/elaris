@@ -15,7 +15,8 @@ cd "$(git rev-parse --show-toplevel)"
 version="${1:?usage: scripts/vendor-accesskit-atspi-common.sh <version>}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://static.crates.io/crates/accesskit_atspi_common/accesskit_atspi_common-$version.crate" -o "$tmp/crate.tar.gz"
+source scripts/lib/fetch-crate.sh
+fetch_crate accesskit_atspi_common "$version" "$tmp/crate.tar.gz"
 tar -xzf "$tmp/crate.tar.gz" -C "$tmp"
 rm -rf vendor/accesskit_atspi_common
 mv "$tmp/accesskit_atspi_common-$version" vendor/accesskit_atspi_common

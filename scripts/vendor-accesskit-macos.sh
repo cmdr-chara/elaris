@@ -20,7 +20,8 @@ cd "$(git rev-parse --show-toplevel)"
 version="${1:?usage: scripts/vendor-accesskit-macos.sh <version>}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://static.crates.io/crates/accesskit_macos/accesskit_macos-$version.crate" -o "$tmp/crate.tar.gz"
+source scripts/lib/fetch-crate.sh
+fetch_crate accesskit_macos "$version" "$tmp/crate.tar.gz"
 tar -xzf "$tmp/crate.tar.gz" -C "$tmp"
 rm -rf vendor/accesskit_macos
 mv "$tmp/accesskit_macos-$version" vendor/accesskit_macos

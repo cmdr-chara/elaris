@@ -13,7 +13,8 @@ cd "$(git rev-parse --show-toplevel)"
 version="${1:?usage: scripts/vendor-wgpu-hal.sh <version>}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://static.crates.io/crates/wgpu-hal/wgpu-hal-$version.crate" -o "$tmp/crate.tar.gz"
+source scripts/lib/fetch-crate.sh
+fetch_crate wgpu-hal "$version" "$tmp/crate.tar.gz"
 tar -xzf "$tmp/crate.tar.gz" -C "$tmp"
 rm -rf vendor/wgpu-hal
 mv "$tmp/wgpu-hal-$version" vendor/wgpu-hal

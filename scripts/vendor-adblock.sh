@@ -11,7 +11,8 @@ cd "$(git rev-parse --show-toplevel)"
 version="${1:?usage: scripts/vendor-adblock.sh <version>}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://static.crates.io/crates/adblock/adblock-$version.crate" -o "$tmp/crate.tar.gz"
+source scripts/lib/fetch-crate.sh
+fetch_crate adblock "$version" "$tmp/crate.tar.gz"
 tar -xzf "$tmp/crate.tar.gz" -C "$tmp"
 rm -rf bridge/vendor/adblock
 mv "$tmp/adblock-$version" bridge/vendor/adblock
