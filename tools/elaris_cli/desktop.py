@@ -3,6 +3,7 @@
 import argparse
 import os
 import platform
+import re
 
 from . import ui
 from .common import ROOT, require, run
@@ -12,6 +13,13 @@ DESKTOP_DIR = ROOT / "tools" / "desktop"
 IMAGE = "elaris-desktop:latest"
 CONTAINER = "elaris-desktop"
 VIEWER_URL = "http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale"
+
+
+def _rust_toolchain() -> str:
+    match = re.search(r'^channel\s*=\s*"([^"]+)"', (ROOT / "rust-toolchain.toml").read_text(), re.MULTILINE)
+    if not match:
+        raise SystemExit("elaris: rust-toolchain.toml does not name a toolchain channel")
+    return match.group(1)
 
 
 def desktop(args: argparse.Namespace) -> None:
@@ -30,6 +38,8 @@ def desktop(args: argparse.Namespace) -> None:
         f"USER_UID={os.getuid()}",
         "--build-arg",
         f"USER_GID={os.getgid()}",
+        "--build-arg",
+        f"RUST_TOOLCHAIN={_rust_toolchain()}",
         "--tag",
         IMAGE,
         str(DESKTOP_DIR),
