@@ -126,6 +126,27 @@ jobs:
         if: runner.os == 'macOS' && needs.ui-source.outputs.skip-framework != 'true'
         run: python3 tools/check_ui_lints.py
 
+  advisories:
+    name: Dependency advisories
+    needs: ui-source
+    if: needs.ui-source.outputs.source-only != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.98.0
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.23.0
+      # Fails on published vulnerabilities; unmaintained and yanked crates are reported as warnings.
+      - name: Check the browser and content blocker lockfiles
+        run: |
+          cargo audit --file Cargo.lock
+          cargo audit --file bridge/content-blocker/Cargo.lock
+
   # Link the browser tests in parallel with workspace Clippy. Neither the
   # Ladybird checkout nor the native SDK is needed for the default features.
   browser-tests:
