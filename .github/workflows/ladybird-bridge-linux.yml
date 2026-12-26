@@ -78,7 +78,12 @@ jobs:
         run: |
           apt-get update -o APT::Update::Error-Mode=any
           apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release
-          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
+          key="$(mktemp)"
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$key"
+          # Primary fingerprint of apt.llvm.org's signing key, also pinned in tools/elaris_cli/dependencies.py.
+          fingerprint="$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1 == "pub" { primary = 1; next } $1 == "fpr" && primary { print $10; primary = 0 }')"
+          test "$fingerprint" = 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+          gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg "$key"
           llvm_release="$(lsb_release -sc)"
           echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] https://apt.llvm.org/${llvm_release}/ llvm-toolchain-${llvm_release}-22 main" > /etc/apt/sources.list.d/llvm.list
           apt-get update -o APT::Update::Error-Mode=any

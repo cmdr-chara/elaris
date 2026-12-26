@@ -4,6 +4,7 @@ from contextlib import redirect_stderr
 import io
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -198,3 +199,35 @@ class SetupTests(unittest.TestCase):
         with patch.dict(os.environ, {"CARGO_TARGET_DIR": "alternate-target"}):
             self.assertEqual(project._executable("debug").parent, project.ROOT / "alternate-target" / "debug")
             self.assertEqual(project._build_stamp(True, "debug").parent, project._executable("debug").parent)
+
+
+class RepositoryKeyTests(unittest.TestCase):
+    @staticmethod
+    def listing(*fingerprints):
+        lines = []
+        for fingerprint in fingerprints:
+            lines += ["pub:-:4096:1:0000000000000000:1:::-:::scESC::::::23::0:", f"fpr:::::::::{fingerprint}:"]
+            lines += ["sub:-:4096:1:1111111111111111:1:::-:::e::::::23:", f"fpr:::::::::{'B' * 40}:"]
+        return subprocess.CompletedProcess(["gpg"], 0, "\n".join(lines) + "\n", "")
+
+    def test_pinned_primary_fingerprint_is_accepted(self):
+        with patch.object(dependencies.subprocess, "run", return_value=self.listing("A" * 40)):
+            dependencies._require_key_fingerprint(Path("key.asc"), "A" * 40, "LLVM")
+
+    def test_other_or_additional_primary_keys_are_rejected(self):
+        for listing in (self.listing("C" * 40), self.listing("A" * 40, "C" * 40), self.listing()):
+            with self.subTest(listing=listing.stdout), \
+                 patch.object(dependencies.subprocess, "run", return_value=listing), \
+                 self.assertRaisesRegex(SystemExit, "expected fingerprint"):
+                dependencies._require_key_fingerprint(Path("key.asc"), "A" * 40, "LLVM")
+
+    def test_unexpected_llvm_key_stops_before_it_is_installed(self):
+        listing = self.listing("C" * 40)
+        with patch.object(dependencies, "_install_linux_packages"), \
+             patch.object(dependencies, "run") as run, \
+             patch.object(dependencies.subprocess, "run", side_effect=[
+                 subprocess.CompletedProcess(["lsb_release"], 0, "noble\n", ""), listing,
+             ]), \
+             self.assertRaisesRegex(SystemExit, "LLVM package signing key"):
+            dependencies._install_apt_dependencies(("sudo",), ())
+        self.assertEqual([command.args[0] for command in run.call_args_list], ["curl"])

@@ -1,12 +1,16 @@
-FROM ghcr.io/ladybirdbrowser/ladybird-ci:2026.11.12
+FROM ghcr.io/ladybirdbrowser/ladybird-ci:2026.11.12@sha256:85d78805ed766a8cd8f7188a2229bc6fc95b764b2d5a149bbbcb87a13d28b619
 
 ARG USER_UID=1000
 ARG USER_GID=1000
+# Primary fingerprint of apt.llvm.org's signing key, also pinned in tools/elaris_cli/dependencies.py.
+ARG LLVM_KEY_FINGERPRINT=6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
 
 RUN set -eu; \
     apt-get update -o APT::Update::Error-Mode=any; \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release; \
     curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm-snapshot.gpg.key; \
+    test "$(gpg --batch --show-keys --with-colons /tmp/llvm-snapshot.gpg.key | awk -F: '$1 == "pub" { primary = 1; next } $1 == "fpr" && primary { print $10; primary = 0 }')" \
+        = "${LLVM_KEY_FINGERPRINT}"; \
     gpg --dearmor --yes -o /usr/share/keyrings/llvm-snapshot.gpg /tmp/llvm-snapshot.gpg.key; \
     llvm_release="$(lsb_release -sc)"; \
     printf 'deb [signed-by=%s] https://apt.llvm.org/%s/ llvm-toolchain-%s-22 main\n' \

@@ -277,6 +277,33 @@ def _install_linux_packages(privileged: tuple[str, ...], manager: str, packages:
         raise ValueError(f"unknown package manager: {manager}")
 
 
+# Primary key fingerprints of the package repositories setup adds. Update them when the
+# publisher announces a key rotation.
+LLVM_APT_KEY_FINGERPRINT = "6084F3CF814B57C1CF12EFD515CF4D18AF4F7421"
+KITWARE_APT_KEY_FINGERPRINT = "4DBEBE3EEC96E7B8C6EC5BE99E92FDC6C5B9BA75"
+
+
+def _require_key_fingerprint(key_file: Path, expected: str, name: str) -> None:
+    """Accept a downloaded repository key only when its single primary key has the pinned fingerprint."""
+    with tempfile.TemporaryDirectory(prefix="elaris-gpg-") as home:
+        result = subprocess.run(
+            ["gpg", "--batch", "--show-keys", "--with-colons", str(key_file)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "GNUPGHOME": home},
+        )
+    primary = []
+    previous = ""
+    for line in result.stdout.splitlines():
+        fields = line.split(":")
+        if fields[0] == "fpr" and previous == "pub":
+            primary.append(fields[9].upper())
+        previous = fields[0]
+    if result.returncode or primary != [expected]:
+        raise SystemExit(f"elaris: the downloaded {name} package signing key does not have the expected fingerprint")
+
+
 def _install_apt_dependencies(privileged: tuple[str, ...], packages: tuple[str, ...]) -> None:
     _install_linux_packages(privileged, "apt-get", packages)
 
@@ -300,6 +327,7 @@ def _install_apt_dependencies(privileged: tuple[str, ...], packages: tuple[str, 
             "--output",
             str(key_file),
         )
+        _require_key_fingerprint(key_file, LLVM_APT_KEY_FINGERPRINT, "LLVM")
         run(
             *privileged,
             "install",
@@ -354,6 +382,7 @@ def _install_apt_dependencies(privileged: tuple[str, ...], packages: tuple[str, 
             "--output",
             str(key_file),
         )
+        _require_key_fingerprint(key_file, KITWARE_APT_KEY_FINGERPRINT, "Kitware")
         run(
             *privileged,
             "gpg",
